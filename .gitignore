@@ -81,3 +81,9 @@ CHECKPOINT.md
 CONSEGNA.md
 *.verdicts.jsonl
 *.bundle
+
+# I documenti del council: piani rivali, attacchi, arbitrati e piani finali.
+# Materiale di lavoro, non parte del progetto pubblico. Era protetto soltanto da
+# .git/info/exclude, che non viaggia col repo: in un clone nuovo .council/
+# sarebbe tracciabile.
+.council/
