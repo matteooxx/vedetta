@@ -6,18 +6,40 @@ platform claims about dates.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from vedetta import db as db_mod
 from vedetta import insights, triage
 
 
+def _run_date(days_ago: int) -> str:
+    """A run's clock, placed relative to today.
+
+    These dates were fixed strings - 2026-01-01, -10-01 and -10-06 - chosen so that
+    the first run fell outside every window and the other two inside the eight-week
+    one. `insights._today()` is the real clock
+    (`datetime.now(timezone.utc).date()`, insights.py:28-29), so the calendar walked
+    the second run out of its window and the suite went red on 2026-11-27 with nothing
+    changed: eight weeks back had passed 1 October. A test whose meaning depends on the
+    date it is run is a test that rots.
+
+    The three offsets below carry what the fixture means, and each is checked by a
+    test: the first run must be more than 200 days old (`days_open > 200`) and outside
+    the eight-week window; the second inside that window and under the 90 days that
+    make a posting stale; the third inside the window and after the second.
+    """
+    return (datetime.now(timezone.utc).date() - timedelta(days=days_ago)).isoformat() \
+        + "T00:00:00+00:00"
+
+
 @pytest.fixture()
 def conn(tmp_path):
     c = db_mod.connect(tmp_path / "t.db")
-    c.execute("INSERT INTO run (id, started_at, trigger) VALUES (1,'2026-01-01T00:00:00+00:00','t')")
-    c.execute("INSERT INTO run (id, started_at, trigger) VALUES (2,'2026-10-01T00:00:00+00:00','t')")
-    c.execute("INSERT INTO run (id, started_at, trigger) VALUES (3,'2026-10-06T00:00:00+00:00','t')")
+    c.execute("INSERT INTO run (id, started_at, trigger) VALUES (1,?,'t')", (_run_date(300),))
+    c.execute("INSERT INTO run (id, started_at, trigger) VALUES (2,?,'t')", (_run_date(30),))
+    c.execute("INSERT INTO run (id, started_at, trigger) VALUES (3,?,'t')", (_run_date(20),))
     c.execute("INSERT INTO employer (id, key, display_name) VALUES (1,'alpha','Alpha')")
     c.execute("INSERT INTO employer (id, key, display_name) VALUES (2,'beta','Beta')")
 
@@ -28,10 +50,10 @@ def conn(tmp_path):
                VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (pid, emp, title, title.lower(), "Dublin", "dublin", first, 3, closed, workable))
 
-    posting(1, 1, "Cloud Engineer", 1)            # open since January - stale
+    posting(1, 1, "Cloud Engineer", 1)            # 300 days old - stale
     posting(2, 1, "Platform Engineer", 2)         # appeared in the window
     posting(3, 1, "SRE", 2, closed=3)             # appeared and closed in the window
-    posting(4, 2, "Data Engineer", 1)             # Beta: old, still open, nothing new
+    posting(4, 2, "Data Engineer", 1)             # Beta: 300 days old, still open
     c.commit()
     return c
 
@@ -112,8 +134,8 @@ def test_an_employer_with_nothing_new_shows_zero_appeared(conn):
 def test_stale_finds_the_long_open_posting(conn):
     stale = insights.stale(conn, days=90)
     ids = {s["posting_id"] for s in stale}
-    assert 1 in ids and 4 in ids      # both open since January
-    assert 2 not in ids               # opened in October
+    assert 1 in ids and 4 in ids      # both open for 300 days
+    assert 2 not in ids               # 30 days old, under the 90
 
 
 def test_stale_reports_how_long(conn):
@@ -123,7 +145,7 @@ def test_stale_reports_how_long(conn):
 
 def test_a_repost_is_a_closed_posting_coming_back_afterwards(conn):
     # posting 3 (SRE) closed in run 3; an equivalent appears later
-    conn.execute("INSERT INTO run (id, started_at, trigger) VALUES (4,'2026-10-07T00:00:00+00:00','t')")
+    conn.execute("INSERT INTO run (id, started_at, trigger) VALUES (4,?,'t')", (_run_date(10),))
     conn.execute(
         """INSERT INTO posting (id, employer_id, title, title_norm, location,
                 location_norm, first_seen_run, last_seen_run, workable)
@@ -148,7 +170,7 @@ def test_two_concurrent_listings_are_not_a_repost(conn):
 def test_a_repost_carries_what_you_decided_last_time(conn):
     """The pointed case: a role you were turned down for, open again."""
     triage.set_stage(conn, 3, "rejected")
-    conn.execute("INSERT INTO run (id, started_at, trigger) VALUES (4,'2026-10-07T00:00:00+00:00','t')")
+    conn.execute("INSERT INTO run (id, started_at, trigger) VALUES (4,?,'t')", (_run_date(10),))
     conn.execute(
         """INSERT INTO posting (id, employer_id, title, title_norm, location,
                 location_norm, first_seen_run, last_seen_run, workable)
