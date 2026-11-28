@@ -118,6 +118,9 @@ stays title-only. `raw` is stored JSON-serialised and cut at 200,000 characters
 (`run.py:260`); `relabel` no longer reads it, and `backfill-text` rebuilds Greenhouse
 only (`backfill.py:3-9`, `78-80`).
 
+Past the detail budget a new posting is **deferred** with `self.deferred(url, detail_budget)`
+(`base.py:176`), never emitted from the listing alone.
+
 ## 6. What starts by itself
 
 `tests/test_adapter_contract.py` is parametrized over `ADAPTERS` itself

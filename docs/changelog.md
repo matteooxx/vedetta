@@ -572,3 +572,24 @@ Append-only. One line per change, newest at the bottom.
   commit: this file, `docs/improvements-backlog.md` under A2, `docs/adding-a-sector.md`,
   and the docstring of `tests/test_nontech_fixture.py` which pointed at the removed
   `xfail`. **This closes Phase 2.**
+- 2026-11-29 — **D3 Window 1: a spent detail budget now defers a new posting, and D3 is
+  partly addressed, not closed** (branch `d3-finestra-1`, not pushed and not deployed).
+  Past the detail budget Workday, SmartRecruiters and the sitemap adapter no longer emit a
+  new posting from its listing row: it is left out through the new `Adapter.deferred`
+  (`base.py:176-201`) and the poll carries one note, "3 adverts were
+  not read and not recorded on this poll: the detail budget of 150 was spent. A later poll
+  reads them: <url>, <url> and 1 more". `deferred()` never sets `incomplete`, because a `partial` poll
+  suspends closures for the employer; whether to flip that waits for the first real
+  deferral notes. Seeding stays unlimited and a budget of `0` now means "defer
+  everything". Measured on production on 2026-11-27: **no budget-thin row at all**; the 20
+  listing-only rows (19 open, 1 closed) are all from source 39, runs 67 and 70, with `429`
+  in the poll notes, so they come from refusals, not a spent budget, which is what Window 2
+  is aimed at. **Not closed, three residues**: sitemap starvation (a binding budget leaves
+  no row, so the measurement cannot see it; new backlog item D8); the detail-failure path
+  still records a listing text for a body never read (`workday.py:228`, `:231`,
+  `smartrecruiters.py:135`, `:138`, deliberately, as both docstrings say; the archive is
+  Window 2's `reread-text`); and the note
+  carries two links and a count, not every URL. The durable queue that would make this a
+  guarantee is Window 3 or later and needs its own council. Suite: **621 passed, 4
+  skipped, 4 xfailed**. `docs/improvements-backlog.md` (D3, D8) and
+  `docs/adding-an-adapter.md` section 5 record the same.

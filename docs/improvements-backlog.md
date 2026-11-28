@@ -560,7 +560,7 @@ appears nowhere in the insert (`config.py:164-185`) at all. The watchlist valida
 accepts both keys (`configstore.py:181-182`), so an operator can write them, see them
 saved, and believe the database follows. **P3 does not fix either.**
 
-### D3 — Workday and SmartRecruiters, with the detail budget spent, record the posting without its body
+### D3 — Workday and SmartRecruiters, with the detail budget spent, record the posting without its body **partly addressed 2026-11-29, not done: a spent budget now defers a new posting, three residues stay open**
 
 When `spent` reaches `detail_budget` the adapter skips the second request and still emits
 the posting: Workday builds its text from `[title, location]` only (`workday.py:73`,
@@ -575,6 +575,53 @@ seen before, none on a first pass (`run.py:131`).
 
 The sitemap adapter does the right thing: past the budget it skips the posting, so it
 arrives, whole, on a later run (`sitemap.py:112-116`).
+
+The account above is what the code did before D3 Window 1 and is kept because it is still
+the correct description of the defect. What follows says what changed and what did not.
+
+**What Window 1 changed** (2026-11-29, branch `d3-finestra-1`). Past the detail budget a
+**new** posting is no longer emitted from its listing row: it is left out, and the poll
+carries one note. The three adapters with a budget are Workday (`vedetta/adapters/workday.py:82`),
+SmartRecruiters (`smartrecruiters.py:64`) and the sitemap adapter (`sitemap.py:117`), each
+calling the new helper `Adapter.deferred` (`vedetta/adapters/base.py:176-201`). For three
+deferrals with a budget of 150 the note reads:
+
+    3 adverts were not read and not recorded on this poll: the detail budget of 150 was
+    spent. A later poll reads them: <url>, <url> and 1 more
+
+`deferred()` **never sets `incomplete`**, on purpose: a `partial` poll suspends closures for
+that employer (`vedetta/run.py:178-179`, and `close_missing` at `run.py:395-397`), and a
+board that regularly publishes more than the budget would then never close a posting again.
+Whether to flip that is an open decision the operator takes after the first real deferral
+notes. Seeding passes `detail_budget=None` (`run.py:134`) and stays unlimited; a budget of
+`0` now means "defer everything".
+
+**The residue, in three items.** Without them "D3" reads as "no thin postings any more",
+which is not so.
+
+1. **Sitemap starvation.** On the sitemap adapter a binding budget leaves **no row at
+   all**, so the measurement below cannot see it there and says nothing about it. It has
+   its own entry, D8.
+2. **The detail-failure path still records a body never read.** A detail request that
+   fails, as opposed to a budget that is spent, still emits the listing text: both
+   `_detail` methods return empty on a non-200 and on an exception
+   (`workday.py:228`, `:231`; `smartrecruiters.py:135`, `:138`) and the caller emits the
+   posting anyway. It is deliberate, and both docstrings say so - *"a failure here is
+   survivable and silent on purpose... dropping the posting because its description would
+   not load would turn a minor fault into a missing opening"* (`workday.py:209-215`,
+   `smartrecruiters.py:126-131`). Unchanged for new postings; addressed for the archive by
+   Window 2 (`reread-text`).
+3. **The note carries two links and then a count**, not a link per posting, so the
+   operator cannot read every deferred URL out of one poll.
+
+**Measured on production, 2026-11-27.** Production held **no budget-thin row at all**. The
+20 listing-only rows that do exist - 19 open, 1 closed - are all from source 39, runs 67
+and 70, whose poll notes contain `429`: they come from **refusals**, not from a spent
+budget. This is why Window 2 is aimed at the refusal-thin rows.
+
+**Still committed to a later window.** The hard guarantee, a durable queue, is Window 3
+or later and needs its own council. Until it lands, the bound on a deferred posting is
+arithmetic plus a visible note, not a guarantee.
 
 ### D4 — `raw` is cut at 200,000 characters *after* serialisation
 
@@ -687,6 +734,23 @@ Land of Berlin, 23 postings) and Italian province codes collide too ("Cuneo, CN,
 is China, "Frosinone, FR, Italy" is France). Measured, none changes a verdict today,
 because each posting also names its real country or city. And "Chicago, IL & New York"
 now yields a place called "IL New York", because `&` does not split.
+
+### D8 — The sitemap adapter can defer the same postings indefinitely
+
+Found while writing D3 Window 1. Past the detail budget the sitemap adapter now leaves a
+new posting out (`sitemap.py:117`) and the poll carries a deferral note
+(`vedetta/adapters/base.py:176-201`). Under sustained inflow at or above the budget it can
+keep deferring the same postings poll after poll, because nothing is stored for a deferred
+posting and so nothing marks it as waiting.
+
+The symptom is a poll note that recurs with a count that does not fall. The query that
+finds it is
+
+    source_poll.note LIKE '%not read and not recorded on this poll%'
+
+The budget itself - 150 on a source seen before, `None` while seeding (`run.py:134`) -
+is out of scope of
+Window 1 and unchanged. See D3 for the rest of what is still open there.
 
 ---
 
