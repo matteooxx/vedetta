@@ -89,7 +89,7 @@ def _fetch(monkeypatch, declared, available):
     adapter = workday.WorkdayAdapter()
     monkeypatch.setattr(adapter, "client", lambda: _Client(declared, available))
     source = {"endpoint": "https://x.wd1.myworkdayjobs.com/wday/cxs/x/Site/jobs"}
-    return adapter, adapter.fetch(source, detail_budget=0)
+    return adapter, adapter.fetch(source, detail_budget=None)
 
 
 def test_a_board_one_posting_short_still_returns_its_postings(monkeypatch):

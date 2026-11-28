@@ -318,6 +318,70 @@ def test_refusals_and_ordinary_notes_coexist():
     assert linea.index("1 short") < linea.index("refused"), "notes first, then refusals"
 
 
+# --- a posting past the detail budget is declared, once -----------------------
+
+STABLE = "not read and not recorded on this poll"
+
+
+def test_one_deferral_reads_as_one():
+    a = Adapter()
+    a.deferred("https://x/job/1", 150)
+    assert len(a.notes) == 1
+    assert a.notes[0] == (
+        "1 advert was not read and not recorded on this poll: the detail budget of "
+        "150 was spent. A later poll reads it: https://x/job/1")
+    assert a.incomplete is False
+
+
+def test_two_deferrals_are_one_line_naming_both():
+    a = Adapter()
+    a.deferred("https://x/job/1", 150)
+    a.deferred("https://x/job/2", 150)
+    assert len(a.notes) == 1, "one note updated in place, not one per call"
+    assert a.notes[0] == (
+        "2 adverts were not read and not recorded on this poll: the detail budget of "
+        "150 was spent. A later poll reads them: https://x/job/1, https://x/job/2")
+    assert "more" not in a.notes[0]
+    # Each of these four tests has to stand on its own: without this line the
+    # mutation "deferred() sets incomplete" leaves this one green, and a test that
+    # cannot fail for the thing it is about is not testing it.
+    assert a.incomplete is False
+
+
+def test_twelve_deferrals_are_one_line_with_a_count_and_two_examples():
+    a = Adapter()
+    for n in range(12):
+        a.deferred(f"https://x/job/{n}", 40)
+    assert len(a.notes) == 1, a.notes
+    linea = a.notes[0]
+    assert linea.startswith("12 adverts were")
+    assert STABLE in linea
+    assert "detail budget of 40" in linea
+    assert "https://x/job/0" in linea and "https://x/job/1" in linea
+    assert "and 10 more" in linea
+    assert "https://x/job/2" not in linea and "https://x/job/11" not in linea
+    assert linea.count(STABLE) == 1, "the sentence is said once"
+    assert a.incomplete is False
+
+
+def test_deferrals_coexist_with_refusals_and_ordinary_notes():
+    a = Adapter()
+    a.note("listing was 1 short of its declared 388 postings")
+    a.deferred("https://x/job/1", 5)
+    a.refused("the advert at /job/x")
+    a.deferred("https://x/job/2", 5)
+    a.refused("the advert at /job/y")
+    a.note("a second ordinary note")
+    assert len(a.notes) == 4, a.notes
+    assert sum("short of its declared 388" in n for n in a.notes) == 1
+    assert sum("a second ordinary note" == n for n in a.notes) == 1
+    refused = [n for n in a.notes if "refused with 429" in n]
+    deferred = [n for n in a.notes if STABLE in n]
+    assert len(refused) == 1 and refused[0].startswith("2 requests were refused")
+    assert len(deferred) == 1 and deferred[0].startswith("2 adverts were")
+    assert a.incomplete is False
+
+
 def test_an_adapter_with_nothing_to_say_records_nothing():
     assert Adapter().notes == []
 

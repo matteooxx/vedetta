@@ -165,12 +165,32 @@ def test_smartrecruiters_a_known_posting_is_a_minimal_entry_and_not_reread(monke
     assert "b2" not in client.detail_calls
 
 
-def test_smartrecruiters_the_detail_budget_caps_second_requests(monkeypatch):
+def test_smartrecruiters_past_the_detail_budget_a_posting_is_left_out_and_declared(
+        monkeypatch):
     client = _SRClient(LISTING, DETAILS)
-    items = _sr(monkeypatch, client).fetch(dict(identifier="acme"), detail_budget=1)
-    assert len(items) == 3                              # all recorded, only one read
+    adapter = _sr(monkeypatch, client)
+    items = adapter.fetch(dict(identifier="acme"), detail_budget=1)
+    assert [i.platform_key for i in items] == ["a1"]
     assert client.detail_calls == ["a1"]
-    assert items[2].title == "Nurse"
+    assert len(adapter.notes) == 1, adapter.notes
+    note = adapter.notes[0]
+    assert note.startswith("2 adverts were not read and not recorded on this poll")
+    assert "detail budget of 1" in note
+    assert "https://jobs.smartrecruiters.com/acme/b2" in note
+    assert "https://jobs.smartrecruiters.com/acme/c3" in note
+    assert adapter.incomplete is False
+
+    # A later poll: a1 is known, so the budget goes to b2.
+    client = _SRClient(LISTING, DETAILS)
+    adapter = _sr(monkeypatch, client)
+    items = adapter.fetch(dict(identifier="acme"), known_keys={"a1"}, detail_budget=1)
+    assert client.detail_calls == ["b2"]
+    by_key = {i.platform_key: i for i in items}
+    assert set(by_key) == {"a1", "b2"}
+    assert by_key["a1"].resighting
+    assert "Knife skills" in by_key["b2"].text
+    assert len(adapter.notes) == 1
+    assert "https://jobs.smartrecruiters.com/acme/c3" in adapter.notes[0]
 
 
 def test_smartrecruiters_a_failed_detail_does_not_drop_the_posting(monkeypatch):

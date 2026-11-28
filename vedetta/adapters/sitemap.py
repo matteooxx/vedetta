@@ -112,7 +112,9 @@ class SitemapAdapter(Adapter):
                 if detail_budget is not None and spent >= detail_budget:
                     # Left for the next run rather than guessed at. Skipping it is
                     # safe only because the source is established by now; a first
-                    # pass runs with no budget.
+                    # pass runs with no budget. Declared, because a skip nobody hears
+                    # about looks exactly like a board with fewer openings.
+                    self.deferred(url, detail_budget)
                     continue
                 spent += 1
                 posting = self._read_detail(client, url)

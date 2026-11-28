@@ -68,11 +68,25 @@ class WorkdayAdapter(Adapter):
                                           resighting=True))
                     continue
 
+                # Past the budget a new posting is left out and declared, never
+                # recorded from the listing alone: a listing-only text is judged on a
+                # title, and the posting is not new again when its advert is read.
+                # A spent budget is waited for because it is spent in order: every
+                # entry read becomes a known key, so the backlog ahead of this one
+                # shrinks each poll and a later poll reaches it. A detail that FAILS
+                # is not waited for, because nothing says a later poll would load it,
+                # and holding the posting back for it could hide an opening for good.
+                # Path-less entries have no detail to wait for and are emitted as
+                # before.
+                if path and detail_budget is not None and spent >= detail_budget:
+                    self.deferred(url or key, detail_budget)
+                    continue
+
                 title = (entry.get("title") or "").strip()
                 location = entry.get("locationsText")
                 parts = [title, location]
 
-                if path and (detail_budget is None or spent < detail_budget):
+                if path:
                     spent += 1
                     body, detailed = self._detail(client, base, path)
                     if body:

@@ -138,6 +138,8 @@ class Adapter:
         self.incomplete = False
         self.refusals: list[str] = []
         self._refusal_note: int | None = None
+        self.deferrals: list[str] = []
+        self._deferral_note: int | None = None
 
     def refused(self, what: str) -> None:
         """A request refused outright, summed up into ONE note rather than many.
@@ -170,6 +172,33 @@ class Adapter:
             self.notes.append(line)
         else:
             self.notes[self._refusal_note] = line
+
+    def deferred(self, where: str, budget: int) -> None:
+        """A new posting left out because the detail budget was spent, in ONE note.
+
+        Built like `refused()` and for the same two reasons: a board past its budget
+        defers one posting per entry, and the note has to stay one line; and it lands
+        in `self.notes` because that is the whole surface the caller reads.
+
+        It never sets `incomplete`. A deferral is a choice about what to read, not a
+        doubt about the listing, and a `partial` that recurs whenever a board brings
+        more new postings than the budget would stop that employer ever closing one.
+        """
+        self.deferrals.append(where)
+        n = len(self.deferrals)
+        examples = ", ".join(self.deferrals[:2])
+        rest = f" and {n - 2} more" if n > 2 else ""
+        if n == 1:
+            subject, tail = "1 advert was", "it"
+        else:
+            subject, tail = f"{n} adverts were", "them"
+        line = (f"{subject} not read and not recorded on this poll: the detail budget "
+                f"of {budget} was spent. A later poll reads {tail}: {examples}{rest}")
+        if self._deferral_note is None:
+            self._deferral_note = len(self.notes)
+            self.notes.append(line)
+        else:
+            self.notes[self._deferral_note] = line
 
     def note(self, message: str, incomplete: bool = False) -> None:
         """Record something that went oddly without going wrong.
@@ -317,6 +346,13 @@ class Adapter:
         ``None`` means no cap, which is what a first pass over a source wants: a cap
         there would leave the remainder to arrive as "new" tomorrow and be mailed as
         news when it is in fact history.
+
+        Past the budget a **new** posting is left out and declared with
+        ``self.deferred(url, detail_budget)``, never emitted from the listing alone.
+        Recorded from its listing, it would be judged on a title and a location: a
+        body rule or a skill line never fires on a text that was never read, and the
+        posting is not new again when its advert finally is. Left out, it is new on
+        the poll that reads it, and recorded whole through the first-sight path.
 
         ``progress`` is called as ``progress(done, total, what)`` while the adapter
         works. It matters on the slow ones: a source with 465 detail pages to read

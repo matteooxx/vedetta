@@ -57,16 +57,23 @@ class SmartRecruitersAdapter(Adapter):
                                           resighting=True))
                     continue
 
+                # Past the budget a new posting is left out and declared, never
+                # recorded from the listing alone - see the Workday adapter for why a
+                # spent budget is waited for and a failed detail is not.
+                if detail_budget is not None and spent >= detail_budget:
+                    self.deferred(self._public_url(entry, identifier) or key,
+                                  detail_budget)
+                    continue
+
                 title = (entry.get("name") or "").strip()
                 location = _location(entry.get("location"))
                 text_parts = [title, location, _labels(entry)]
 
-                if detail_budget is None or spent < detail_budget:
-                    spent += 1
-                    body = self._detail(client, identifier, key)
-                    if body:
-                        text_parts.append(body)
-                    time.sleep(POLITE_DELAY)
+                spent += 1
+                body = self._detail(client, identifier, key)
+                if body:
+                    text_parts.append(body)
+                time.sleep(POLITE_DELAY)
 
                 out.append(RawPosting(
                     platform_key=key,
