@@ -587,14 +587,34 @@ the stored text is no longer JSON. After P4 `relabel` does not read `raw` any mo
 The operator checked production: **no `raw` there is today unreadable or truncated.** That
 is not visible from this repository.
 
-### D5 — A live `greenhouse` source has the wrong identifier and fails every run
+### D5 — A live `greenhouse` source had the wrong identifier **done 2026-11-28: closed by configuration, and the employer is now reported as unwatched**
 
-Reported from the operator's production watchlist (the identifier is private
-configuration and is not in this repository): the source fails on every run with
+Reported from the operator's production watchlist: the source failed on every run with
 `board 'doctolib' not found (404)`. The message is the one the adapter raises for a 404
 (`vedetta/adapters/greenhouse.py:42-47`), recorded as an `error` poll
-(`run.py:134-138`), so it is a daily failure line in the digest. This is
-**configuration, not code**: the identifier is wrong, not the employer quiet.
+(`run.py:134-138`), so it was a daily failure line in the digest. This was
+**configuration, not code**: the identifier was wrong, not the employer quiet.
+
+**How it was resolved**, verified against production on 2026-11-28. The greenhouse source
+was **disabled**, and its last error poll was run 60; production is now well past that, so
+the daily failure line is gone. A replacement source was added for the same employer on
+`ashby`, and left **unverified** — `verified_on` is NULL.
+
+That last detail is the part worth recording, because it is the project working as designed
+rather than a second defect. `active_sources` requires `enabled = 1 AND verified_on IS NOT
+NULL` (`run.py:58-64`), so an unverified source is never polled: it produces no error line
+and no empty poll. It does not therefore go quiet. The employer now has no source that is
+both enabled and verified, so `unwatched` lists it (`run.py:68-84`), and that list reaches
+both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:190`,
+`templates/dashboard.html:59`). Its docstring states the rule this satisfies: *an employer
+we cannot watch must appear as 'unwatched', never as 'nothing new'.*
+
+**What is still open, and it is not D5.** Watching this employer again needs either a
+correct `greenhouse` identifier or an **`ashby` adapter**, which does not exist in this
+build. Until one of the two, the employer stays correctly listed as unwatched. A source
+whose platform has no adapter *is* handled — `run.py:100-112` records an error poll saying
+the build is out of date rather than blaming the employer — but that branch is never reached
+while the source is unverified.
 
 ### D6 — A kept `seniority-threshold` is not compared with the threshold again
 
