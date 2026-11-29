@@ -628,3 +628,41 @@ Append-only. One line per change, newest at the bottom.
   never exercised `lt`, equality, a missing limit, or the kept-uncompared and
   kept-above-ceiling branches on real data. `docs/improvements-backlog.md` (D6, with four
   corrections to commit messages, and the new D10) records the same.
+- 2026-11-29 — **D3 Window 1 and D6 are released: pushed and deployed.** This entry
+  supersedes the two above it that say `d3-finestra-1` and `d6-soglia-tenuta` are not pushed
+  and not deployed; both were true when written. Published from the server with the deploy
+  key, as ADR-0017 says: both branch refs, and `main` fast-forwarded to `735046a`. GitHub's
+  `tests` check passed on `e218112` and on `735046a`. Deployed in **two steps on purpose**,
+  so that a rollback can separate them: `vedetta:rollback-pre-d3d6-20261129T2020Z` is the
+  pre-release image, `vedetta:rollback-pre-d6-20261129T2025Z` is the image built at D3's head,
+  and `tank/vedetta@pre-d3-d6-20261129T2020Z` is a snapshot of the whole dataset. The suite
+  was run inside each image before its redeploy: **664 passed, 4 xfailed** at `e218112` and
+  **685 passed, 4 xfailed** at `735046a` — four more than the 681 passed and 4 skipped on the
+  author's PC, because the production-schema fixture those four tests need exists on the
+  server and is not in git.
+  **D6's precondition was waived by the operator**: the plan says D6 ships only after D3's
+  Window 1 has shipped and a real digest has been delivered after it, and instead both
+  shipped within the same hour. The price is stated rather than hidden: if the next run
+  misbehaves, nothing in the digest will say which of the two patches caused it, and the two
+  rollback images are what make that recoverable.
+  **Step 9, on production, in order.** 9.1 `backfill-text` without `--apply`: **with text 0**,
+  unreadable 0, without text 10,303 — the step's own pass condition. 9.2 the live `rules.yaml`
+  still has exactly **one** rule with `extract` (`seniority-threshold`, `operator: gt`, limit
+  `max_years_experience: 2`, `ignore_above: 25`, still absent from `exclude_if`), and its
+  prediction is **0 dropped, 0 kept uncompared, 0 kept above the ceiling, 1,136 kept**,
+  computed twice over and agreeing: once in SQL following the rule's own operator, once by
+  calling the deployed `RuleEngine.above_ceiling` and `RuleEngine.judge_figures`. **Beside
+  Step 0's buckets of 2026-11-27**, as that step requires: the totals are identical (1,136)
+  and so is every stored figure's frequency; the only difference is the open/closed split,
+  **481/655 then against 452/684 now**, which is two days of closures and not drift in the
+  labels. 9.3 the backup, the only undo:
+  `runtime/backup/vedetta-pre-d6-relabel-20261129T2029Z.db`, taken with `VACUUM INTO` on a
+  read-only connection while the interface held the database open, `PRAGMA integrity_check`
+  **ok**. 9.5 `vedetta relabel` from the CLI, not the button. 9.6 the three counts printed
+  **0, 0 and 0**, equal to 9.2's prediction: the single pass condition, met. That the relabel
+  wrote at all is proven separately, because three zeroes are also what a relabel that did
+  nothing would print: `max(label.created_at)` moved from `2026-11-29T05:00:48Z` to
+  `2026-11-29T20:32:54Z`, while 59,197 labels, 18,997 postings, 8,694 stored texts and the
+  triage rows are unchanged, and the 1,136 kept labels are all still there with none at or
+  under the limit. 9.7 remains: **the run of 2026-11-30 05:00 UTC must deliver a real digest
+  before any other run-path patch is deployed**, which D4 is.
