@@ -675,7 +675,7 @@ whose platform has no adapter *is* handled — `run.py:100-112` records an error
 the build is out of date rather than blaming the employer — but that branch is never reached
 while the source is unverified.
 
-### D6 — A kept `seniority-threshold` is not compared with the threshold again
+### D6 — A kept `seniority-threshold` is not compared with the threshold again **done 2026-11-29: a kept numeric label's stored figure meets the rule's current `compare` again, and goes when it no longer passes**
 
 Found by the independent review of P4. For a posting without a row in `posting_text`,
 `relabel` keeps the labels its body gave (rule B, `vedetta/run.py`, `relabel`, point 3).
@@ -691,6 +691,124 @@ Not fixed in P4b, on purpose: one cause per patch. Today the rule is not in
 becomes a hiding bug the day `seniority-threshold` goes into `exclude_if`. The repair
 would re-apply `compare` to the kept `value` - for the removing direction only, which is
 the one the stored value can decide.
+
+**Closed 2026-11-29, on branch `d6-soglia-tenuta`.** The paragraph above is still the right
+account of what the code did. What it does now is below. The "becomes a hiding bug the day
+`seniority-threshold` goes into `exclude_if`" sentence has since been **measured** on a copy
+(see the hiding direction below). The direction is this: the defect hid 26 postings that
+should have been visible, and the fix makes them workable again. That is at limit 8 only;
+at the live limit of 2 it is zero.
+
+*What was built.* `RuleEngine.judge_figures` and the public `RuleEngine.above_ceiling`,
+lifted out of `_evaluate_numeric`, so a kept label reads as the engine would have written it
+**by construction** and not through a second copy of the comparison in `run.py`; and
+`run._stored_figure`. `relabel` now has four outcomes, decided in this order: a rule with no
+`extract` takes the old path and moves no counter; a value that is not a figure is kept and
+counted `kept_uncompared`; a figure above the rule's current `ignore_above` is kept, reworded,
+and counted `kept_above_ceiling`; anything else goes to `judge_figures` and is dropped and
+counted `dropped_by_compare` when it no longer passes. **The ceiling is tested before the
+comparison** because `judge_figures` reads the limit first: the other way round, a figure
+above the ceiling with the limit missing would be dropped, and it must be kept.
+
+*The operator's decision of 2026-11-27, and its price.* A stored figure **above the ceiling
+is kept and counted**, not dropped. The replica count of such rows is **zero**, so keeping
+costs nothing today and stays reversible, while dropping could take a gate from a body that
+also held a real, lower requirement, and that body is gone. The price, which a test states:
+a textless posting keeps a `"40"` where its twin **with** a text has no row at all, because
+the engine discards the implausible figure.
+
+*One-way.* A dropped label takes its stored figure with it. Lower the limit back and these
+postings are in the "absent" state, which cannot be decided without a body, so the label does
+not return; a posting with a text gets it back. The only undo is a database backup taken
+before the relabel.
+
+*Three ways a stored figure can be dropped wrongly, and nothing detects any of them.*
+(a) A figure judged on the **title alone** by a relabel from before P4: `label` records no
+provenance. (b) A figure stored under an older `extract` or a **lower ceiling** than today's,
+so the maximum the engine would find in the body now may be another number. (c) A rule whose
+**`field`** widened from `body` to `all`, which brings the title's figures into the maximum.
+The live `seniority-threshold` is `field: body`, so widening it is the edit that would set
+(c) off. This is a **release risk**, not an open measurement: it is a permanent limit.
+
+*Measured evidence.*
+
+- Suite **681 passed, 4 skipped, 4 xfailed**, from a baseline of 660 at `e218112`. 21 new
+  tests: 17 in `tests/test_relabel.py` and 4 in `tests/test_years_rule.py`.
+- **The engine split changes nothing.** Two independent comparisons loaded the previous
+  engine and the new one side by side; the wider one covered **1,319,472 cases** (operators
+  `gt`, `lt`, equality, absent and unknown; ceilings absent, `None`, 0, 5, 25, 24.5, -1,
+  booleans, infinities, a string and `nan`; `compare.value`; `compare` absent and
+  `compare: {}`; exception types compared alongside results) with **0 differences**.
+- **On the live configuration the patch drops nothing, measured on the replica.** Of the
+  **1,136** `seniority-threshold` labels on postings with no `posting_text` row, **0** are
+  above the ceiling of 25, **0** are unparseable, **0** are at or under the live limit of 2,
+  and **1,136** are above it. Values run from 3 to 18.
+- **One real run** on the replica (run 78, `finished`): 170 new postings, **all 170 with a
+  text row**, so the textless set did not grow; `triage` and `triage_event` untouched; 35
+  polls `ok`, 0 `error`. A replay of the previous engine and the new one over the stored text
+  of run 78's 170 postings **and** of runs 74-77's 497 postings gave **0 differences** against
+  each other and against the stored labels, across every rule, including 230 years-rule
+  labels with figures from 3 to 20.
+- **Copy against copy at the live configuration:** zero differences between the two codes in
+  `label`, `posting`, `posting_skill` and `posting_place`, and in every other table.
+- **The defect reproduced on real data**, with the limit raised to 8 on throwaway copies
+  only: **N = 935** labels are at or under the new limit, **160 of them at exactly 8**, which
+  exercises the `gt` boundary. The old code keeps all **935**; the new code drops **exactly
+  those 935**, checked by identity of posting ids and not by count (the identity check is
+  the measured part); `dropped_by_compare` = 935 is **inferred**, see below; label totals
+  59,674 un-relabelled, 56,387 old, 55,452 new; **0** differences on
+  postings that have a text.
+- **The hiding direction measured**, with the limit at 8 **and** `seniority-threshold` added
+  to `exclude_if` on copies only: under the old code all **935** are excluded by that gate;
+  under the new code none is, **26** become workable with `blocked_by` NULL and **909** stay
+  excluded by other rules; for all 935 the new `blocked_by` is the old one minus that one
+  explain; `posting` differs on exactly those 935 ids and `workable` on exactly those 26;
+  `posting_skill`, `posting_place` and `is_pipeline` do not move.
+
+*What the evidence does NOT establish.*
+
+- At the live limit the three printed counts are 0, 0 and 0, so they **cannot tell "compared
+  and kept" from "never compared"**; only the raised-limit comparison shows the comparison
+  branch runs.
+- The `kept_uncompared` and `kept_above_ceiling` branches are **never exercised on real
+  data**, because there are zero such rows; only unit tests cover them.
+- Only one numeric rule exists and its operator is `gt`, so `lt`, equality and a missing
+  limit are **not** exercised on real data.
+- The plan's Risk 3 case, a numeric rule with `kind: cluster` setting off `no-target-track`,
+  is still **untested on real data**, because no such rule exists. What was shown is the
+  general mechanism: a dropped numeric label moves `workable` and `blocked_by` only where its
+  rule is in `exclude_if`.
+- The **one-way property is not demonstrated on real data**.
+- **Every real-data figure was measured on the replica, not on production**, including the
+  zero-above-the-ceiling count the operator's decision rests on. The replica is production
+  plus local runs, so the figures are close but not the same database.
+- **The hiding magnitude depends on the limit.** The 26 postings that stop being hidden is
+  at limit 8 with the rule in `exclude_if`; at the live limit of 2 it is **zero**.
+- The three printed counts were **not captured to a file**, so "935 dropped, 0 kept
+  uncompared, 0 kept above the ceiling" is **inferred** from the database changes and the
+  bucket's shape, not read from saved output.
+
+*Corrections to the record.* This project never rewrites history, so errors in commit
+messages are corrected here, by a later commit.
+
+1. Commit `1835aba` says "ventuno mutazioni ... diciannove diventano rosse, due no". The table has
+   **22 rows** and **three** do not go red: the two gaps and M18, which is **equivalent**
+   (both engines share the same `profile`, and `judge_figures` takes the rule as an
+   argument) rather than vacuous.
+2. The same message describes mutation **M14** as "quasi tutti sulla via del run" and says
+   the test meant to catch it goes red at its precondition. Measured: **8 of the 14 reds are
+   engine unit tests** failing at real assertions, and **all six** relabel tests under M14
+   fail at **preconditions**, not just one, so no relabel assertion is reached under M14 at
+   all. The variant confined to the `relabel` path, M14r, is what makes a relabel assertion
+   bite.
+3. The same message's **M4** row counts 8 reds without saying that one of them, T6, fails at
+   a **precondition** rather than an assertion.
+4. Commit `fc170f4` says the counter mutation "in produzione leggerebbe 5.128". It would
+   read **315**: that mutation counts in the branch for rules **without** `extract`, which
+   is reached by the 315 kept labels whose rule has no `extract`. 5,128 is every `rules`
+   label on a textless posting, and 3,677 of those are not kept at all because their rules
+   are `field: title`. The figure in `vedetta/run.py`'s `_kept_label` docstring is correct
+   (5,128 / 1,451 / 1,136 / 315 / 3,677) and must not be changed.
 
 ### D7 — A word inside a place name is read as a country code **done 2026-11-13: CA, DE, IL and IN are a country only glued to a city**
 
@@ -859,6 +977,43 @@ answering 200; the retry is what produced this listing". Both branches share
 Out of scope here, and noted so it is not mistaken for part of the fix: whether an advert
 should be retried at all, or only the listing, is a question about politeness and poll
 duration rather than about the record. See D3 for the rest of what Window 2 left open.
+
+### D10 — The digest cannot tell "new to the world" from "new to us because the source was down"
+
+`zendesk`, `workday` and `guidewire` (Workday boards) failed on **every run from 64 to 77**,
+fourteen consecutive runs and roughly two weeks: all HTTP 429 except one transport
+`ConnectError` in run 66. Run 78 is their first successful poll since run 63. About **130 of
+the 170** postings run 78's digest presents as new are therefore a two-week backlog, and the
+digest gives no hint of it. The cost is concrete: a reader treats them as fresh openings and
+some will already be filled.
+
+Two things so nobody "fixes" the wrong one:
+
+- **Withholding the closures was correct.** While a source is failing, none of that
+  employer's postings is closed, because `close_missing` only closes for an employer with no
+  `error` and no `partial` poll on that run and at least one `ok` (an `empty` poll counts as
+  healthy). Measured on the replica: **418** postings of those boards were last sighted in
+  run 63 and were sighted again in run 78, fifteen runs later, and those boards had **zero**
+  sightings in runs 64-77; they were held open through fourteen failed runs and were still
+  live when the boards answered. (Another 24 were last sighted earlier, between runs 17 and
+  60.) Run 78 closed 163 of those boards' postings once the boards answered. That is
+  deliberate and documented in its own docstring (ADR-0012): a posting
+  absent from one source while a sibling still returns data is a source fault, not a
+  closure, and closing on a shortfall would retire an opening that is still live, the
+  expensive direction to be wrong in. **Do not change that.**
+- **The ingredients already exist.** `source_poll` holds every poll's outcome per run, so
+  "this source's previous successful poll was fifteen runs ago" is a query, not new
+  plumbing.
+
+An operator matter, not part of the defect: the digest **does** report source health. The
+three boards were listed as FAILED in all fourteen digests; the count the digest printed was
+4 on ten of them (a fourth source, `zalando`, was also answering 429), and 3 on runs 67, 70
+and 77. Run 66 is a different event and not to be folded into the same sentence: all 35
+polls failed, a total outage where no source answered. The digest was composed on all
+fourteen runs and listed those boards as failed in all fourteen, and a delivery is recorded
+for thirteen of them (runs 64-76), run 77 being the local manual run on the replica. What
+is missing is the consequence for the list of new postings. Found while checking run 78 for
+D6, and not D6's.
 
 ---
 

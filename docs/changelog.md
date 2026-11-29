@@ -599,3 +599,32 @@ Append-only. One line per change, newest at the bottom.
   for an employer in the same digest as a deferral note. Suite: **621 passed, 4
   skipped, 4 xfailed**. `docs/improvements-backlog.md` (D3, D8) and
   `docs/adding-an-adapter.md` section 5 record the same.
+- 2026-11-29 — **D6: a kept numeric label's stored figure is compared with the rule's
+  current threshold again, and the label goes when it no longer passes.** Before, `relabel`
+  kept the labels a body had given on a posting without a text and carried the old value
+  without comparing it, so raising `max_years_experience` left `seniority-threshold` on
+  postings whose figure was now at or under the limit. `RuleEngine.judge_figures` and the
+  public `RuleEngine.above_ceiling` are lifted out of `_evaluate_numeric`, so a kept label
+  reads as the engine would have written it by construction. On branch `d6-soglia-tenuta`,
+  **not pushed and not deployed**. **Operator's decision of 2026-11-27:** a stored figure
+  above the ceiling is kept and counted (`kept_above_ceiling`), not dropped; the replica
+  count of such rows is zero, so it costs nothing today and stays reversible. The price, which
+  a test states: a textless posting keeps a `"40"` where its twin with a text has no row.
+  **One-way:** a dropped label takes its figure with it, so lowering the limit back does not
+  return it on a textless posting (a posting with a text gets it back). **Take the backup
+  first: the only undo is restoring it, and restoring after new triage would lose that
+  triage.** **Provenance risk:** a figure that came from a pre-P4 title-only relabel, from an
+  older `extract` or a lower ceiling, or from a rule whose `field` has since widened (the live
+  rule is `field: body`) can be dropped wrongly; `label` records no provenance; and nothing
+  detects it. Suite: **681 passed, 4 skipped, 4 xfailed** (660 at `e218112`, 21 new tests).
+  Evidence, in two claims. **The engine split changed nothing:** 1,319,472 cases compared with
+  0 differences, run 78 (170 new postings, all with a text), and a replay over the stored
+  texts of run 78 and runs 74-77 with 0 differences; those cover postings with a text only.
+  **On the live configuration the patch drops nothing:** the bucket measurement (0 labels at
+  or under the limit of 2) and a copy-against-copy comparison (0 differences in every table,
+  the command printing 0, 0 and 0), all measured on the replica. And the defect was reproduced on
+  throwaway copies with the limit raised to 8, where the old code keeps **N = 935** labels
+  that are now at or under the limit and the new code drops exactly those 935. The branch
+  never exercised `lt`, equality, a missing limit, or the kept-uncompared and
+  kept-above-ceiling branches on real data. `docs/improvements-backlog.md` (D6, with four
+  corrections to commit messages, and the new D10) records the same.
