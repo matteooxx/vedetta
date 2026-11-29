@@ -134,7 +134,7 @@ CREATE INDEX IF NOT EXISTS posting_workable
 -- a new table needs no entry in MIGRATIONS, and a missing row is the explicit sign
 -- "never stored", which relabel treats differently (run.relabel). A table, not
 -- `raw`, because `raw` is each platform's own shape and is cut at 200,000 characters.
--- origin: first-sight | title-fallback | backfill-greenhouse.
+-- origin: first-sight | title-fallback | backfill-greenhouse | late-read.
 CREATE TABLE IF NOT EXISTS posting_text (
   posting_id INTEGER PRIMARY KEY REFERENCES posting(id) ON DELETE CASCADE,
   text       TEXT NOT NULL,

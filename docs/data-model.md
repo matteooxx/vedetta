@@ -271,12 +271,22 @@ key that collides with another field of the row (`db.py:285-303`). `job_url_patt
 `ON DELETE CASCADE`), `text`, `origin`, `stored_at` (`db.py:132-143`). It holds the text
 the rule engine read when the posting was first seen, kept whole so that `relabel` judges
 the same words again. `origin` is `first-sight`, `title-fallback` (the adapter gave no
-text, so the title was read as the body) or `backfill-greenhouse`
-(`db.py:137`; `vedetta/run.py:478-484`; `vedetta/backfill.py:26`). It is its own table, not a
+text, so the title was read as the body), `backfill-greenhouse`, or `late-read` - the
+advert was read by `reread-text` after the posting had been stored with its listing row
+as its whole text (`db.py:137`; `vedetta/run.py:508-519`; `vedetta/backfill.py:26`;
+`vedetta/reread.py:106`). It is its own table, not a
 column of `posting`, and **a missing row means "never stored"**, which `relabel` treats
 differently from a stored title: for a posting with no row, what cannot be recomputed is
 not deleted (`db.py:132-136`; `run.py:591-606`). A row stored by first sight is never
 overwritten by `backfill-text` (`backfill.py:90-93`).
+
+`reread-text` is the one command that overwrites a stored text, and it overwrites only a
+row whose text equals the adapter's own join of its listing parts - a posting whose advert
+was asked for and not obtained. Its `UPDATE` carries the old text as a guard, so the write
+is a no-op if anything changed the row since it was read. It writes no `sighting`, and it
+writes neither `posting.location` nor `posting.location_norm`: those belong to
+`label_posting` and to reconcile rule 2, and a text rewrite is no licence to move them
+(`vedetta/reread.py`).
 
 ## Reconciliation
 

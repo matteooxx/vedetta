@@ -7,6 +7,8 @@
     vedetta dedupe        postings stored twice because a source answered twice
     vedetta relabel       re-apply rules and profile to stored postings
     vedetta backfill-text store the text of older postings, where raw still has it
+    vedetta reread-text   re-read the advert of postings whose stored text is
+                          only their listing row
     vedetta digest --run N  rebuild and queue a run's digest that never went out
 """
 from __future__ import annotations
@@ -18,6 +20,7 @@ from . import backfill as backfill_mod
 from . import config as config_mod
 from . import db as db_mod
 from . import dedupe as dedupe_mod
+from . import reread as reread_mod
 from . import run as run_mod
 from .digest import dispatch as dispatch_mod
 from .digest import outbox, rebuild
@@ -284,6 +287,92 @@ def cmd_backfill_text(args) -> int:
     return 0
 
 
+def cmd_reread_text(args) -> int:
+    """Re-read the advert of postings whose stored text is only their listing row.
+
+    Reports by default; writes with --apply - `backfill-text`'s shape, with one
+    deliberate difference. BOTH paths take the run lock, where `backfill-text` takes
+    it only to write: that command's dry run reads the database alone, while this
+    one sends every request the write would send, to somebody else's server. The run
+    lock is the only thing in this project that serialises our outbound polling, and
+    a dry run beside a poll of the same tenant doubles what that tenant sees from us
+    - which `adapters/base.py:20-33` is a promise not to do.
+    """
+    cfg = _load(args)
+    conn = db_mod.connect(cfg.db_path)
+    lock_path = cfg.db_path.parent / "run.lock"
+    try:
+        with acquire(lock_path, owner="cli:reread-text"):
+            report = reread_mod.reread(conn, cfg, apply=args.apply,
+                                       limit=args.limit)
+    except RunInProgress as exc:
+        print(f"skipped: {exc}", file=sys.stderr)
+        conn.close()
+        return 3
+    conn.close()
+
+    print(f"examined {report.examined} posting(s) on "
+          f"{' and '.join(reread_mod.PLATFORMS)} with a stored text")
+    print(f"  {report.full} hold more than their listing row, left untouched")
+    print(f"  {report.unreadable} whose raw will not parse, so neither shown to be "
+          f"listing-only nor shown not to be: asked nothing")
+    print(f"  {report.thin} listing-only, which is what this command re-reads")
+    print(f"    rewritten       : {report.rewritten} (the advert was read)")
+    print(f"    still refused   : {report.refused} (a final 429: the tenant refused "
+          f"the advert again)")
+    print(f"    not heard       : {report.not_heard} (no answer at all - the "
+          f"transport failed on every attempt, or a 5xx was the last one. NOT the "
+          f"same as having no advert)")
+    print(f"    still no advert : {report.no_advert} (they answered, and the answer "
+          f"held no advert - a 404, or a 403 block page)")
+    print(f"    no advert ever  : {report.never_asked} (the stored listing row has "
+          f"no externalPath, so there was never an advert to ask for and no later "
+          f"run will change that)")
+    if report.past_limit:
+        print(f"    left for later  : {report.past_limit} (past --limit)")
+    if report.no_route:
+        print(f"    no route        : {report.no_route} (the source no longer "
+              f"carries the endpoint or identifier they were collected through)")
+    for platform, counts in sorted(report.by_platform.items()):
+        print(f"      {platform:<16} " + ", ".join(
+            f"{k.replace('_', ' ')} {v}" for k, v in counts.items() if v))
+    print(f"  limit {report.limit} row(s) per source - ROWS, not requests: with "
+          f"three attempts a row, {report.limit} rows can be about "
+          f"{report.limit * 3} requests to one tenant")
+    print()
+
+    # Printed per posting because `relabel` reports totals only: a verdict that
+    # flipped on a re-read advert would otherwise appear in no digest at all.
+    if report.flips:
+        print(f"{len(report.flips)} posting(s) whose verdict would change on the "
+              f"text just read. NO label was changed here - relabel applies them:")
+        for flip in report.flips:
+            was = "workable" if flip["was_workable"] else "excluded"
+            now = "workable" if flip["now_workable"] else "excluded"
+            rules = ", ".join([f"+{r}" for r in flip["gained"]]
+                              + [f"-{r}" for r in flip["lost"]])
+            print(f"  posting {flip['posting_id']} {was} -> {now} [{rules}] "
+                  f"{flip['title']}")
+            for reason in flip["reasons"]:
+                print(f"      blocked by: {reason}")
+    else:
+        print("No verdict would change on the texts read.")
+    print()
+
+    if args.apply:
+        print(f"{report.written} text(s) rewritten, origin '{reread_mod.ORIGIN}'.")
+        refused_guard = report.rewritten - report.written
+        if refused_guard:
+            print(f"  {refused_guard} NOT written: the row had changed since it was "
+                  f"read, so the guard refused the write. Re-run to read them again.")
+        if report.written:
+            print("Run relabel now, so the postings are judged on the new text.")
+    else:
+        print("Nothing written. Re-run with --apply to store the re-read texts; then")
+        print("relabel, so the postings are judged on them.")
+    return 0
+
+
 def cmd_outbox(args) -> int:
     """List, print or retire queued digests.
 
@@ -375,6 +464,18 @@ def main(argv=None) -> int:
     backfill_parser.add_argument("--apply", action="store_true",
                                  help="make the change (reports only without it)")
     backfill_parser.set_defaults(func=cmd_backfill_text)
+
+    reread_parser = sub.add_parser(
+        "reread-text", help="re-read the advert of postings whose stored text is "
+                            "only their listing row (Workday, SmartRecruiters)")
+    reread_parser.add_argument("--apply", action="store_true",
+                               help="make the change (reports only without it)")
+    reread_parser.add_argument(
+        "--limit", type=int, default=reread_mod.DEFAULT_LIMIT, metavar="N",
+        help=f"rows per source, NOT requests: each row can cost three attempts, so "
+             f"the default {reread_mod.DEFAULT_LIMIT} rows can be about "
+             f"{reread_mod.DEFAULT_LIMIT * 3} requests to one tenant")
+    reread_parser.set_defaults(func=cmd_reread_text)
 
     sub.add_parser("check").set_defaults(func=cmd_check)
 
