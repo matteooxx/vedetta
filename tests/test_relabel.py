@@ -775,6 +775,8 @@ def test_backfill_text_without_apply_writes_nothing(stored, capsys):
     out = capsys.readouterr().out
     assert "read 2 posting(s) with no stored text" in out
     assert "Nothing written" in out
+    # the "without text" detail line above also says "relabel", so look only after this
+    assert "relabel" in out.split("Nothing written", 1)[1]
 
 
 def test_backfill_text_apply_stores_the_text(stored, capsys):
@@ -783,6 +785,19 @@ def test_backfill_text_apply_stores_the_text(stored, capsys):
     origins = [r[0] for r in connection.execute("SELECT origin FROM posting_text")]
     connection.close()
     assert origins == ["backfill-greenhouse"]
+
+
+def test_backfill_text_apply_tells_the_reader_to_relabel(stored, capsys):
+    """The advice belongs where the texts were stored, not only in the dry run.
+
+    The report above already says "relabel" in a detail line, so the check looks
+    only at what follows the count line."""
+    assert cli_mod.main(stored["argv"] + ["backfill-text", "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "1 text(s) stored." in out
+    after_count = out.split("1 text(s) stored.", 1)[1]
+    assert "relabel" in after_count
+    assert "Nothing written" not in out
 
 
 @pytest.mark.parametrize("command", [["backfill-text", "--apply"], ["relabel"]])
