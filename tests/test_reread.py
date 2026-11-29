@@ -482,7 +482,7 @@ def test_a_place_without_an_advert_is_not_a_rewrite(tmp_path, monkeypatch,
 def test_the_smartrecruiters_path_cannot_gain_a_place_from_its_detail(no_waiting):
     """Why the case above is Workday's alone - checked here, not assumed.
 
-    `_detail` returns `(text, status)` and nothing else (`smartrecruiters.py:151`),
+    `_detail` returns `(text, status)` and nothing else (`smartrecruiters.py:151-152`),
     so the location in that platform's text comes only from the listing entry. Its
     returned text can therefore differ from the stored listing join by an appended
     body and by nothing else, and it needs no equivalent of the guard above.

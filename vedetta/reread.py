@@ -114,7 +114,7 @@ asked again next time - which is right, because a document with no description
 today may carry one tomorrow.
 
 SmartRecruiters needs none of this, and that was checked rather than assumed:
-its `_detail` returns `(text, status)` and nothing else (`smartrecruiters.py:151`),
+its `_detail` returns `(text, status)` and nothing else (`smartrecruiters.py:151-152`),
 so the location in its text comes only from the listing entry and cannot be
 substituted. Its returned text can differ from the stored listing join by an
 appended body and by nothing else. The comparison is harmless there rather than
@@ -238,6 +238,15 @@ def listing_text(platform: str, entry: dict) -> str:
         # Reached only by adding a platform to PLATFORMS and not here. Loud, because
         # falling through to another platform's join would select the wrong rows.
         raise ValueError(f"no listing join for platform '{platform}'")
+    # AND IF YOU ADD ONE HERE, read `own` in `reread()` too. It reconstructs title and
+    # location from the posting the adapter returned, and that is what tells a body
+    # apart from a location the detail document merely corrected. For a platform whose
+    # join has MORE parts than those two, `own` would under-approximate the join and a
+    # substituted location would be filed as a rewrite again - the defect this comment
+    # outlives. Today Workday's join is exactly those two parts and SmartRecruiters'
+    # adapter cannot substitute a location at all; neither will stay true by itself.
+    # No test can catch it without changing an adapter, which is why it is written here
+    # rather than asserted somewhere.
     return " \n".join(p for p in parts if p)
 
 
