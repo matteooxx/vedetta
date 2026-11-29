@@ -730,3 +730,54 @@ Append-only. One line per change, newest at the bottom.
   `reread-text` command. `a63b9ee` added two tests, one on the function and one end to end,
   both dying to that mutation with that `TypeError`; the gap was a missing test, where the
   plan asked for a comment that already existed.
+- 2026-11-29 — **Run 79: the first production run with the new image delivered a real
+  digest; two entries of the record corrected.** `trigger=schedule`, `finished`, started
+  22:41:04Z and finished 22:41:59Z, **`digest_sent=1`**; the log says the digest was
+  queued for the host transport and then delivered through it, so both the delivery and
+  the recording of it worked. It was triggered by hand with the machine's own runner,
+  which is what cron executes, instead of waiting for 05:00 UTC. Measured read-only by
+  the orchestrator, before and after: postings 18,997 to 19,016 (19 new); `posting_text`
+  rows 8,694 to 8,713, all 19 new postings having one; postings with no stored text
+  10,303 before and after; `triage` rows 2 before and after; open postings 8,842 to
+  8,822 (76 closed, so by arithmetic 37 reopened); labels 59,197 to 59,253. None of the
+  19 new postings has a NULL or empty `raw`. D6's invariant holds: zero
+  `seniority-threshold` labels at or under the limit on postings with no stored text.
+  **D6's step 9.7 is satisfied**, so the gate on deploying a further run-path patch is
+  closed. **D4 is still not deployed**; tasks 13 to 17 of its plan (the replica run, the
+  pre-deploy census with its stop condition, the deploy, the post-release census) have
+  not run.
+
+  **Corrections.** Three times this day a fact measured on the replica was written into
+  the record as a fact about production, and a fourth error of the same kind was made
+  while writing this correction and caught before it reached a reader; the replica is
+  production plus one hand-triggered run and its run numbering collides with
+  production's (production's run 78 ran at 05:00:04Z, the replica's at 13:18 by hand),
+  so "run 78" was true of both and meant different things. (1) D3's decision 2 was said
+  to wait for deferral notes that did not exist: on production there are exactly six
+  notes on every run from 70 through 79, the same six each time, four of them deferrals.
+  (2) D10 called `workday`, `zendesk` and `guidewire` dead for fourteen runs. They
+  answer HTTP 429 with no `Retry-After` (`workday` and `zendesk` at offset 0 of the
+  listing, `guidewire` at offset 60), for sixteen consecutive runs, 64 through 79, last
+  successful poll at run 63. (3) The operator was told sixteen times, not thirteen of
+  fourteen: `digest_sent` is 1 on all of runs 64 to 79. (4) Production's run 78 brought
+  29 new postings, not 170; the two-week backlog is a replica result and has not arrived
+  in production. (5) Run 66 was a total outage on production (0 ok, 35 errors, 0 new)
+  and still delivered a digest. (6) Production's own figure for the set the replica's
+  418 described, which was correctly labelled and had no production counterpart: 581
+  open postings last sighted in run 63, all from the four Workday sources, and 733 with
+  no sighting since run 64, the other 152 being last sighted in run 49, cause not yet
+  established and no source named; the throttling explains 581 of 733. The unlabelled
+  "Run 78 closed 163" is the live example of the run numbering collision. The table of
+  runs 62 to 79 is in D10. Observed, no conclusion: since run 64 `zalando` answered `ok`
+  on all three runs started off the 05:00 slot (67, 70, 79) and `error` on all thirteen
+  started at 05:00; the other three sources fail off-slot too. A figure in the record
+  should name its database and, for a run, whose run it is.
+
+  **Found: a silent gap inside a successful read.** On run 79 `zalando` reported
+  `outcome=ok`, `item_count=176`, with a note that 12 requests were refused with 429 and
+  not asked again; nothing marks the run or the source incomplete. Across runs 70 to 79
+  `ok` with a 429 deferral note occurred twice, run 70 (11 deferred, 182 items) and run
+  79 (12 deferred, 176 items); on the other eight runs `zalando` errored outright. Run
+  79 ran at 22:41 UTC rather than 05:00 and is one of those two runs. Whether to set
+  `incomplete` is the operator's decision; none is taken. Recorded under D3's decision 2
+  and D10 in `docs/improvements-backlog.md`.

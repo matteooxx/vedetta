@@ -598,7 +598,33 @@ deferrals with a budget of 150 the note reads:
 that employer (`vedetta/run.py:178-179`, and `close_missing` at `run.py:395-397`), and a
 board that regularly publishes more than the budget would then never close a posting again.
 Whether to flip that is an open decision the operator takes after the first real deferral
-notes. Seeding passes `detail_budget=None` (`run.py:134`) and stays unlimited; a budget of
+notes.
+
+**Decision 2 and the evidence it was waiting for (recorded 2026-11-29, nothing
+decided).** Decision 2 is whether Workday and SmartRecruiters should mark a read
+`incomplete` while deferring requests. This record said it waited for the first real
+deferral notes and that none existed. **That was wrong as a statement about
+production.** It was measured on the replica, where a run produced none because the
+detail budget is 150 and no source exceeded it, and it was then carried over as if it
+were true of production: a replica measurement reported as a production fact. On
+production there are **exactly six notes on every run from 70 through 79**, the same six
+each time, four of them deferrals. The evidence had been there for at least ten runs.
+
+The case this decision exists for is live. On **run 79** the source `zalando` reported
+`outcome=ok` with `item_count=176`, while its note says **12 requests were refused with
+429 and no `Retry-After`, so they were not asked again**: twelve adverts never fetched,
+on a poll the digest treats as a complete read. Nothing marks that run or that source as
+incomplete. Across runs 70 to 79 the shape `ok` **with** a 429 deferral note occurred
+**twice**: run 70 (11 deferred, 182 items) and run 79 (12 deferred, 176 items). On the
+other eight runs `zalando` errored outright, and an error is visible to the reader; so
+the case that matters is the rare one, a silent gap inside a successful read. As
+observed, and without interpretation: run 79 ran at 22:41 UTC rather than at 05:00, and
+it is one of the two runs where `zalando` answered `ok`. One observation is not a
+pattern; the production runs 62 to 79 are tabulated in D10, and the figures here are
+production's. Whether `incomplete` should be set is the operator's decision and is not
+taken here.
+
+Seeding passes `detail_budget=None` (`run.py:134`) and stays unlimited; a budget of
 `0` now means "defer everything".
 
 **The residue, in three items.** Without them "D3" reads as "no thin postings any more",
@@ -1183,6 +1209,101 @@ fourteen consecutive runs and roughly two weeks: all HTTP 429 except one transpo
 the 170** postings run 78's digest presents as new are therefore a two-week backlog, and the
 digest gives no hint of it. The cost is concrete: a reader treats them as fresh openings and
 some will already be filled.
+
+**Correction (2026-11-29), and it is a correction of this entry's database, not only of
+its diagnosis.** The figures above about run 78 (its first successful poll, its 170 new
+postings, the backlog, and the digest count) were measured on the **replica**
+(production plus one hand-triggered run), not on production, and the replica's run
+numbering collides with production's. Production's run 78 ran at 2026-11-29 05:00:04Z on
+schedule; the replica's run 78 was a run triggered by hand on a throwaway copy at 13:18
+the same day, and the copy's numbering happened to land on 78 too. The paragraphs above
+describe the replica's run 78. The 163 closures and the "another 24" below belong to the
+replica's run 78 and were not re-measured on production here. The sentence "Run 78
+closed 163 of those boards' postings once the boards answered" does not name a database,
+and on production those boards never answered, so no such closure happened there: it is
+a live example of what the method paragraph below is about. Measured on **production**,
+runs 62 to 79 (counts and source identifiers only):
+
+| run | started (UTC) | new | guidewire | workday | zendesk | zalando | ok/err |
+|---|---|---|---|---|---|---|---|
+| 62 | 2026-11-15 05:00 | 38 | ok | ok | ok | ok | 35/0 |
+| 63 | 2026-11-16 05:00 | 24 | ok | ok | ok | ok | 35/0 |
+| 64 | 2026-11-17 05:00 | 176 | error | error | error | error | 31/4 |
+| 65 | 2026-11-18 05:00 | 167 | error | error | error | error | 31/4 |
+| 66 | 2026-11-19 05:00 | 0 | error | error | error | error | 0/35 |
+| 67 | 2026-11-19 09:08 | 189 | error | error | error | ok | 32/3 |
+| 68 | 2026-11-20 05:00 | 145 | error | error | error | error | 31/4 |
+| 69 | 2026-11-21 05:00 | 207 | error | error | error | error | 31/4 |
+| 70 | 2026-11-21 16:35 | 55 | error | error | error | ok | 32/3 |
+| 71 | 2026-11-22 05:00 | 7 | error | error | error | error | 31/4 |
+| 72 | 2026-11-23 05:00 | 14 | error | error | error | error | 31/4 |
+| 73 | 2026-11-24 05:00 | 180 | error | error | error | error | 31/4 |
+| 74 | 2026-11-25 05:00 | 169 | error | error | error | error | 31/4 |
+| 75 | 2026-11-26 05:00 | 137 | error | error | error | error | 31/4 |
+| 76 | 2026-11-27 05:00 | 103 | error | error | error | error | 31/4 |
+| 77 | 2026-11-28 05:00 | 84 | error | error | error | error | 31/4 |
+| 78 | 2026-11-29 05:00 | 29 | error | error | error | error | 31/4 |
+| 79 | 2026-11-29 22:41 | 19 | error | error | error | ok | 32/3 |
+
+What this changes, point by point; each corrects an earlier claim in this record or adds
+an observation:
+
+1. **The three boards are not dead, they are refused with HTTP 429.** On run 79
+   `workday` has `outcome=error`, `http_status=429` and a note of one request refused
+   with 429 and no `Retry-After`, "the listing at offset 0", the very first listing
+   request; `zendesk` is the same, offset 0; `guidewire` is the same at offset 60, so it
+   reads part of the board before being throttled. The same shape was read on runs 78
+   and 70. A 429 with no `Retry-After` is what the adapters already handle by deferring
+   rather than retrying.
+2. **It is sixteen consecutive runs, not fourteen**: 64 through 79, the last successful
+   poll at run 63 (2026-11-16). "Run 78 is their first successful poll since run 63" is
+   true of the replica only; on production the three boards have not answered since run
+   63.
+3. **The operator was told sixteen times, not fourteen.** On production `digest_sent` is
+   1 on all sixteen of runs 64 to 79. The earlier "thirteen of fourteen, run 77 unsent"
+   is the replica, where a manual run does not set the flag.
+4. **Production's run 78 brought 29 new postings, not 170.** The claim that about 130 of
+   170 were a returning two-week backlog is a replica result. That backlog has **not
+   arrived in production at all**. The real question of this entry is untouched: the
+   digest cannot tell "new to the world" from "new to us because the source was down",
+   and when the three boards do come back the question becomes live.
+5. **Run 66 was a total outage on production**: 0 ok, 35 errors, 0 new postings. It
+   still delivered a digest, and its own "sources failed" signal was the entire content.
+6. **Observed, no conclusion drawn.** Since the throttling began at run 64, `zalando`
+   has answered `ok` on all three runs started outside the 05:00 UTC slot (67 at 09:08,
+   70 at 16:35, 79 at 22:41) and `error` on all thirteen runs started at 05:00. Before
+   run 64 it was `ok` at 05:00 too. The other three sources fail off-slot as well, so
+   this distinguishes `zalando` from them and says nothing about them. Whether to move
+   the scheduled hour is the operator's decision and is not taken here.
+7. **Production's own figure for the set the 418 describes.** The 418 below is correctly
+   labelled as the replica's count ("Measured on the replica"); what was missing was
+   production's figure for the same set, which nobody had measured until now. Measured
+   on production after run 79: **581** open postings whose latest sighting is run 63,
+   the last run in which the three throttled boards answered, all 581 from the four
+   Workday sources. **733** open postings have no sighting at all since run 64: the 581
+   plus **152** whose latest sighting is run 49. The open set has only three
+   latest-sighting values: run 49 (152), run 63 (581) and run 79 (8,089), nothing in
+   between. The throttling therefore explains **581 of 733** stale-open postings, not
+   all of them.
+8. **Open observation, not a diagnosis: 152 open postings last sighted in run 49.** They
+   have been held open since run 49 and nothing in this record mentioned them. Their
+   cause is not yet established, and no source is named for them here; they are a
+   separate set from the 581 the throttling explains.
+
+**Method, so it is not repeated.** Three times on 2026-11-29 a fact measured on the
+replica was written into this record as a fact about production: the deferral notes "not
+existing" (D3, decision 2), run 78's 170 new postings and its backlog, and the
+thirteen-of-fourteen digest count. The 418 is not one of them: it names the replica in
+its own sentence. **A fourth error of the same kind was made the same night while
+writing this very correction**: the orchestrator instructed this record that the 418
+needed correcting and had "four times" written. It never reached a reader, because it
+was caught by going back to read the sentence it was meant to fix. A failure mode that
+recurs inside the correction written for it is the evidence that the discipline has to
+be mechanical rather than remembered. The replica is production plus one hand-triggered
+run, and **its run numbering collides with production's**: that is what let one of the
+errors survive a review, because "run 78" was true of both databases and meant different
+things in each. **A figure in this record should name its database and, where it names a
+run, say which database's run.**
 
 Two things so nobody "fixes" the wrong one:
 
