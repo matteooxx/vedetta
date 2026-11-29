@@ -6,9 +6,10 @@ Re-apply Rules button (`web/app.py` `relabel_now`), which call the same function
 
 What it gets wrong today: the table `posting` keeps no text, only `raw`, and
 `relabel` rebuilds a body only from `raw["content"]` / `raw["description"]`, the
-Greenhouse shape. Workday and SmartRecruiters store the listing entry as `raw`, the
-sitemap adapter drops `description` from it on purpose, and a `raw` cut at 200,000
-characters is no longer JSON. For all of those `relabel` judges the title alone, and
+Greenhouse shape. Workday and SmartRecruiters store the listing entry as `raw` and the
+sitemap adapter drops `description` from it on purpose. Historically a `raw` cut at
+200,000 characters was also no longer JSON; the run no longer cuts it, so such a cell
+can only predate the patch that removed the cut. For the first three `relabel` judges the title alone, and
 since it deletes every label first, whatever the body said is gone without a word.
 
 How this file is built, and why:
@@ -83,7 +84,8 @@ TITLE = "Platform Engineer"
 LOCATION = "Dublin, Ireland"
 BODY = ("You will run Kubernetes clusters for our customers, write Python every day "
         "and review Terraform. Candidates must hold an active security clearance.")
-# Long enough that `json.dumps(raw)` passes the 200,000-character cut (run.py:260).
+# Long enough that `json.dumps(raw)` is longer than 200,000 characters: an oversized
+# payload, which the run now stores whole (it used to cut it).
 PADDING = "Lorem ipsum dolor sit amet. " * 8000
 
 
@@ -427,9 +429,11 @@ LOSSY_FORMS = {
     # Content empty: the adapter's text is still "title \nlocation" (greenhouse.py:72),
     # while relabel falls back to the title alone (run.py:541, :546).
     "greenhouse-empty-content": lambda: ("greenhouse", [_gh_job(1, TITLE, "")]),
-    # Content so long that `raw` is cut mid-JSON (run.py:260): relabel's json.loads
-    # fails and `except Exception: pass` (run.py:550) leaves the title alone.
-    "greenhouse-truncated-raw": lambda: ("greenhouse", [_gh_job(1, TITLE, BODY + PADDING)]),
+    # Content so long that the serialised `raw` is over 200,000 characters. It is not
+    # forged: the run stores it whole and it parses. `relabel` does not read `raw` at
+    # all (the column is touched only by the `INSERT INTO posting` in `reconcile`), so
+    # this form checks that an oversized cell changes nothing for it.
+    "greenhouse-oversize-raw": lambda: ("greenhouse", [_gh_job(1, TITLE, BODY + PADDING)]),
 }
 
 
@@ -448,9 +452,13 @@ def _collect(conn, tmp_path, monkeypatch, form: str, cfg=None,
         _serve_greenhouse(monkeypatch, jobs)
     _run(conn, cfg or _config(tmp_path))
     pid = _id(conn, TITLE)
-    if form == "greenhouse-truncated-raw":
+    if form == "greenhouse-oversize-raw":
         raw = conn.execute("SELECT raw FROM posting WHERE id=?", (pid,)).fetchone()[0]
-        _precondition(len(raw) == 200000, "raw was cut at 200,000 characters")
+        _precondition(len(raw) > 200000, "raw is not oversized")
+        try:
+            json.loads(raw)
+        except ValueError:
+            _precondition(False, "raw was stored whole but does not parse")
     return pid
 
 
@@ -468,7 +476,7 @@ def test_relabel_at_unchanged_configuration_changes_nothing(
     assert _state(conn, pid) == before
 
 
-@pytest.mark.parametrize("form", ["workday", "greenhouse-truncated-raw"])
+@pytest.mark.parametrize("form", ["workday", "greenhouse-oversize-raw"])
 def test_a_posting_without_recoverable_text_keeps_what_its_body_said(
         conn, tmp_path, monkeypatch, form):
     """(b) What cannot be recomputed is not deleted: the labels of `body` rules and
@@ -699,7 +707,11 @@ def test_backfill_rebuilds_what_greenhouse_first_sight_stored_and_counts_the_res
         conn, tmp_path, monkeypatch):
     """The Greenhouse formula (greenhouse.py:72), empty content included, gives back
     the text first sight stored. Every other platform has no body in `raw` and is left
-    to rule B; a `raw` cut mid-JSON is counted apart. The three add up to what was read."""
+    to rule B; a `raw` cut mid-JSON is counted apart. The three add up to what was read.
+
+    The cut `raw` is the archive's legacy: the cut happened before this patch, and the
+    run can no longer produce one. Job 3's `raw` is therefore forged after the run, to
+    the exact shape the old run path stored."""
     _watch(conn, "workday")
     _serve(monkeypatch, "workday", [_workday_item("Workday Engineer")])
     _watch(conn, "greenhouse")
@@ -709,6 +721,17 @@ def test_backfill_rebuilds_what_greenhouse_first_sight_stored_and_counts_the_res
     _run(conn, _config(tmp_path))
     ids = {t: _id(conn, t) for t in (TITLE, "Data Engineer", "Site Reliability Engineer",
                                      "Workday Engineer")}
+    conn.execute("UPDATE posting SET raw = substr(raw, 1, 200000) WHERE id=?",
+                 (ids["Site Reliability Engineer"],))
+    conn.commit()
+    cut = conn.execute("SELECT raw FROM posting WHERE id=?",
+                       (ids["Site Reliability Engineer"],)).fetchone()[0]
+    try:
+        json.loads(cut)
+    except ValueError:
+        pass
+    else:
+        _precondition(False, "the forged cut still parses")
     first_sight = _texts(conn)
     for pid in ids.values():
         _forget_text(conn, pid)

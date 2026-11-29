@@ -26,6 +26,7 @@ How this file is built, and why:
 from __future__ import annotations
 
 import copy
+import json
 import sqlite3
 
 import httpx
@@ -105,8 +106,9 @@ ADVERT = ("You will run Kubernetes clusters for our customers. Candidates must h
 # have nothing to turn red.
 FULL_BODY = "You will run Kubernetes clusters. No clearance is required."
 
-# `json.dumps(raw)[:200000]` (`run.py:278`) cuts this mid-value, and what is stored
-# is then not JSON - the one `raw` this command must not crash on.
+# Makes the serialised `raw` longer than 200,000 characters. The run now stores it
+# whole; the test that uses it cuts the stored cell to 200,000 itself, which is the
+# shape the old run path left behind - the one `raw` this command must not crash on.
 PADDING = "Lorem ipsum dolor sit amet. " * 8000
 
 
@@ -539,7 +541,9 @@ def test_a_path_less_row_is_filed_as_having_no_advert_to_read(tmp_path, monkeypa
 
 def test_a_raw_that_will_not_parse_is_counted_apart_and_asked_nothing(
         tmp_path, monkeypatch, no_waiting):
-    """`raw` cut at 200,000 characters is no longer JSON (`run.py:278`).
+    """A `raw` cut at 200,000 characters is no longer JSON, and such a cell can only
+    predate the patch that removed the cut from the run. This test forges that legacy
+    shape deliberately, after the run, before it takes its snapshot.
 
     Such a row cannot be shown to be listing-only and cannot be shown not to be, so
     it gets a count of its own and no request: any bucket would claim something about
@@ -549,8 +553,15 @@ def test_a_raw_that_will_not_parse_is_counted_apart_and_asked_nothing(
     thin = _thin_workday()
     thin.raw = dict(WD_ENTRY, padding=PADDING)
     conn, cfg = _setup(tmp_path, monkeypatch, workday=[thin])
+    conn.execute("UPDATE posting SET raw = substr(raw, 1, 200000)")
+    conn.commit()
     stored_raw = conn.execute("SELECT raw FROM posting").fetchone()[0]
-    _precondition(len(stored_raw) == 200000, "the raw was not cut: it is readable")
+    try:
+        json.loads(stored_raw)
+    except ValueError:
+        pass
+    else:
+        _precondition(False, "the forged raw is still readable")
     before = _dump(cfg.db_path)
     tenant = _Tenant([ADVERT_200])
 

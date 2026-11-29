@@ -269,13 +269,27 @@ def reconcile(conn, run_id: int, source: dict, item) -> tuple[int, bool]:
     if row:
         dup_of = row[0]
 
+    # raw is stored whole. It used to be sliced to 200,000 characters after
+    # json.dumps, so an oversized payload was cut wherever that character fell,
+    # usually inside a value: bounded text that is not JSON, which no reader could
+    # tell apart from a whole payload. Now raw is readable JSON or absent; "{}" means
+    # the adapter had nothing, and a cut cell can only predate this change.
+    # The bound was removed, not lowered: an unbounded cell was judged better than a
+    # payload silently damaged. The price is that nothing caps this column - no note,
+    # no count, no check - and its growth shows only as a larger database, which
+    # nothing reports. Measured read-only on production after run 78, 2026-11-29: all
+    # of posting.raw was 93.1 MiB of characters across 18,997 postings, about 89% of
+    # it Greenhouse, whose payload repeats the advert body posting_text already
+    # stores whole and unbounded; the largest cell was 50,515 characters, so no cut
+    # cell existed there. Same rule as the posting_text insert in execute_in: a
+    # stored text shorter than the one read would be judged differently.
     cur = conn.execute(
         """INSERT INTO posting (employer_id, title, title_norm, location, location_norm,
                 url, published_at, first_seen_run, last_seen_run, dup_of, raw)
            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (employer_id, item.title, title_norm, item.location, location_norm, item.url,
          item.published_at, run_id, run_id, dup_of,
-         json.dumps(item.raw, ensure_ascii=False)[:200000]),
+         json.dumps(item.raw, ensure_ascii=False)),
     )
     return cur.lastrowid, True
 
