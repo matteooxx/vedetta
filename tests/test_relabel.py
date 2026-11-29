@@ -848,6 +848,12 @@ def test_the_interface_says_how_many_had_no_stored_text(stored, monkeypatch):
     assert any("2 without a stored text" in m for m in messages), messages
     assert any("rules that read the body were not re-evaluated" in m
                for m in messages), messages
+    assert any("with one exception: a kept numeric label whose stored figure no "
+               "longer passes its rule's current compare is removed" in m
+               for m in messages), messages
+    # M10 (revert the flash wording): the old sentence is false since 9b408b3, and the
+    # substring above alone stays green when it comes back. This absence is what bites.
+    assert not any("so their stored verdicts stay." in m for m in messages), messages
 
 
 # --- D6: a kept numeric label is compared with the current threshold again ---
@@ -1196,3 +1202,28 @@ def test_d6_a_rule_with_no_ceiling_is_still_compared(conn, tmp_path, monkeypatch
     assert stats.get("dropped_by_compare") == 1
     assert stats.get("kept_above_ceiling") == 0
     assert stats.get("kept_uncompared") == 0
+
+
+def test_d6_the_three_counts_are_present_and_zero_when_every_posting_has_its_text(
+        conn, tmp_path, monkeypatch):
+    """The three D6 counts exist, at 0, on a database where no posting is textless.
+    Every other D6 test has a textless posting, so counts created lazily inside the
+    textless branch would pass them all and then make `vedetta relabel` - which prints
+    the three unconditionally - raise KeyError here. Read with [] for that reason."""
+    _watch(conn, "greenhouse")
+    _serve_greenhouse(monkeypatch, [_gh_job(1, TWIN_TITLE, YEARS_BODY)])
+    _run(conn, _years_config(tmp_path, 2))
+    pid = _id(conn, TWIN_TITLE)
+    _precondition(conn.execute("SELECT COUNT(*) FROM posting_text WHERE posting_id=?",
+                               (pid,)).fetchone()[0] == 1,
+                  "the posting kept its posting_text row")
+    _precondition((_years_row(conn, pid) or (None,) * 3)[2] == "5",
+                  "the numeric rule fired on the body at first sight")
+
+    # Raised to 5, so the same label would be dropped and counted had the text gone.
+    stats = run_mod.relabel(conn, _years_config(tmp_path, 5))
+    _precondition(stats["postings"] == 1 and stats["without_text"] == 0,
+                  f"one posting, judged on its text, got {stats}")
+    assert stats["dropped_by_compare"] == 0
+    assert stats["kept_uncompared"] == 0
+    assert stats["kept_above_ceiling"] == 0

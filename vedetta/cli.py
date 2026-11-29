@@ -242,8 +242,19 @@ def cmd_relabel(args) -> int:
     print(f"  excluded : {stats['excluded']} (folded out of the default view, not deleted)")
     print(f"  {stats['without_text']} without a stored text: the profile and the "
           f"`field: title` rules judged on the title; rules that read the body NOT "
-          f"re-evaluated on these - their stored verdicts stay, labels and their "
-          f"absence, and their skills are left as they were")
+          f"re-evaluated on these - their stored verdicts stay (labels and their "
+          f"absence), and their skills are left as they were, with one exception: "
+          f"a kept numeric label whose stored figure no longer passes its rule's "
+          f"current `compare` is removed. No body-rule label is ever added to these")
+    print(f"  numeric labels found stored on these: {stats['dropped_by_compare']} dropped "
+          f"(the stored figure no longer passes the current limit), "
+          f"{stats['kept_uncompared']} kept uncompared (no figure stored), "
+          f"{stats['kept_above_ceiling']} kept above the ceiling (figure above the "
+          f"rule's current `ignore_above`, kept and not compared)")
+    print("  before putting a limit back: a drop is one-way. A dropped label takes "
+          "its stored figure with it, so "
+          "putting the limit back will NOT bring it back on a posting without a "
+          "text - only a posting with a text gets it back, at the next relabel")
     return 0
 
 

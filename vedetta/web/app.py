@@ -494,7 +494,10 @@ def create_app() -> Flask:
               f"{stats['excluded']} excluded and still listed. "
               f"{stats['without_text']} without a stored text: on these only the "
               f"profile and the title rules were re-evaluated; rules that read the "
-              f"body were not re-evaluated, so their stored verdicts stay.", "ok")
+              f"body were not re-evaluated, so their stored verdicts, labels and "
+              f"skills are left as they were, with one exception: a kept numeric "
+              f"label whose stored figure no longer passes its rule's current "
+              f"compare is removed, and it does not come back.", "ok")
         return redirect(request.referrer or url_for("postings"))
 
     @app.post("/views")
