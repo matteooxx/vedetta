@@ -31,6 +31,19 @@ PAGE = 20             # the server's cap, regardless of what you ask for
 MAX_PAGES = 40        # 800 postings
 POLITE_DELAY = 0.25
 
+# The status `_read_entry` reports when no detail request was made AT ALL, because the
+# listing entry carried no `externalPath` and so has no advert to ask for.
+#
+# It exists because `None` is spoken for and must stay so: `None` means a request was
+# sent and the transport failed on every attempt (`base.py:281-282`), which a caller
+# re-reading adverts files as "we never heard back". Saying that about an entry nobody
+# asked about would report a row as unreachable that was never reached for. Zero is
+# not a status any server can answer with, which is the point of it.
+#
+# Only `fetch` can see this: it is the one caller that walks a whole listing, and a
+# caller re-reading one known advert has the path already.
+NOT_ASKED = 0
+
 
 class WorkdayAdapter(Adapter):
     platform = "workday"
@@ -82,31 +95,10 @@ class WorkdayAdapter(Adapter):
                     self.deferred(url or key, detail_budget)
                     continue
 
-                title = (entry.get("title") or "").strip()
-                location = entry.get("locationsText")
-                parts = [title, location]
-
                 if path:
                     spent += 1
-                    body, detailed = self._detail(client, base, path)
-                    if body:
-                        parts.append(body)
-                    # The listing's "2 Locations" carries no place at all, so the
-                    # detail document's version replaces it when there is one.
-                    if detailed and (not location or _IS_COUNT.match(location)):
-                        location = detailed
-                        parts[1] = location
-                    time.sleep(POLITE_DELAY)
-
-                out.append(RawPosting(
-                    platform_key=key,
-                    title=title,
-                    location=location,
-                    url=url,
-                    published_at=_posted_on(entry.get("postedOn")),
-                    text=" \n".join(p for p in parts if p),
-                    raw=entry,
-                ))
+                posting, _status = self._read_entry(client, base, entry, key, url)
+                out.append(posting)
                 if progress is not None and spent:
                     progress(spent, to_read, "adverts read")
         return out
@@ -203,10 +195,68 @@ class WorkdayAdapter(Adapter):
                 f"pagination is incomplete, which is not the same as a small board")
         return collected
 
+    # ------------------------------------------------------------------ one entry
+    def _read_entry(self, client: httpx.Client, base: str, entry: dict, key: str,
+                    url: str | None) -> tuple[RawPosting, int | None]:
+        """One listing entry read whole, and the status its advert came back with.
+
+        Lifted out of `fetch` so that `fetch` and the command that re-reads a posting
+        whose stored text is only its listing row share ONE formula - the reason
+        `backfill.py:11-14` gives for the same choice there. A second formula for the
+        same text is a second answer to "what does this posting say", and the two
+        drift silently: the posting keeps whichever text was written last.
+
+        The second element is the final HTTP status of the detail request:
+
+        * an `int`, which includes a 200 whose body would not parse - that is a 200
+          that held no advert, not a silence;
+        * `None`, and only this, when the transport failed on the last attempt and
+          `retrying` raised `AdapterError` (`base.py:281-282`), so that no response
+          was ever in hand;
+        * `NOT_ASKED`, when the entry has no `externalPath` and there was no advert to
+          ask for. See the constant: this is the case `None` must not be stretched to
+          cover.
+
+        Nothing here decides what a status means. A caller that re-reads adverts has
+        to tell "they refused us" from "we never reached them" from "they answered and
+        had no advert", and those are three statuses, not three labels invented here.
+
+        `key` and `url` are passed in rather than re-derived. `fetch` has worked them
+        out already to decide whether this entry is known or past the budget, and a
+        second derivation of the platform key is the one duplication that could
+        attribute a re-read advert to a different posting than the one asked about.
+        """
+        path = entry.get("externalPath") or ""
+        title = (entry.get("title") or "").strip()
+        location = entry.get("locationsText")
+        parts = [title, location]
+        status: int | None = NOT_ASKED
+
+        if path:
+            body, detailed, status = self._detail(client, base, path)
+            if body:
+                parts.append(body)
+            # The listing's "2 Locations" carries no place at all, so the
+            # detail document's version replaces it when there is one.
+            if detailed and (not location or _IS_COUNT.match(location)):
+                location = detailed
+                parts[1] = location
+            time.sleep(POLITE_DELAY)
+
+        return RawPosting(
+            platform_key=key,
+            title=title,
+            location=location,
+            url=url,
+            published_at=_posted_on(entry.get("postedOn")),
+            text=" \n".join(p for p in parts if p),
+            raw=entry,
+        ), status
+
     # --------------------------------------------------------------------- detail
     def _detail(self, client: httpx.Client, base: str,
-                path: str) -> tuple[str | None, str | None]:
-        """Return (advert text, real location).
+                path: str) -> tuple[str | None, str | None, int | None]:
+        """Return (advert text, real location, the status it came back with).
 
         A failure is survivable and deliberately quiet: the posting is still recorded
         and still shown, just with fewer labels. Discarding it because its
@@ -216,6 +266,12 @@ class WorkdayAdapter(Adapter):
         multi-site postings behind "2 Locations" — 42 of 127 on the first board
         tested, a third of it — and a posting with no parseable place cannot be
         filtered by the facet that matters most.
+
+        The status is returned rather than collapsed, and the three failures that used
+        to share one `except` clause no longer do. A body that will not parse is a
+        RESPONSE: the platform answered, with something that holds no advert, and
+        reporting it as the `None` of a transport failure would have a caller say "we
+        never reached them" about a row where we did.
         """
         try:
             # Retried like the listing, but AdapterError is caught here rather than
@@ -224,11 +280,17 @@ class WorkdayAdapter(Adapter):
             # would turn that into the whole employer failing for the day.
             response = self.retrying(lambda: client.get(f"{base}{path}"),
                                      what=f"the advert at {path}")
-            if response.status_code != 200:
-                return None, None
+        except (AdapterError, httpx.HTTPError):
+            # No response in hand either way, so no status.
+            return None, None, None
+        status = response.status_code
+        if status != 200:
+            return None, None, status
+        try:
             payload = response.json()
-        except (AdapterError, httpx.HTTPError, ValueError):
-            return None, None
+        except ValueError:
+            # They answered. The answer just held no readable advert.
+            return None, None, status
         info = payload.get("jobPostingInfo") or {}
 
         text = _plain(info.get("jobDescription") or "") or None
@@ -242,7 +304,7 @@ class WorkdayAdapter(Adapter):
                 places.append(extra.strip())
         if info.get("remoteType"):
             places.append("Remote")
-        return text, "; ".join(dict.fromkeys(places)) or None
+        return text, "; ".join(dict.fromkeys(places)) or None, status
 
 
 def _tolerable(total: int) -> int:

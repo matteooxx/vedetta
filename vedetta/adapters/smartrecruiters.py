@@ -65,25 +65,9 @@ class SmartRecruitersAdapter(Adapter):
                                   detail_budget)
                     continue
 
-                title = (entry.get("name") or "").strip()
-                location = _location(entry.get("location"))
-                text_parts = [title, location, _labels(entry)]
-
                 spent += 1
-                body = self._detail(client, identifier, key)
-                if body:
-                    text_parts.append(body)
-                time.sleep(POLITE_DELAY)
-
-                out.append(RawPosting(
-                    platform_key=key,
-                    title=title,
-                    location=location,
-                    url=self._public_url(entry, identifier),
-                    published_at=entry.get("releasedDate") or entry.get("createdOn"),
-                    text=" \n".join(p for p in text_parts if p),
-                    raw=entry,
-                ))
+                posting, _status = self._read_entry(client, identifier, entry, key)
+                out.append(posting)
                 if progress is not None and spent:
                     progress(spent, to_read, "adverts read")
         return out
@@ -121,21 +105,93 @@ class SmartRecruitersAdapter(Adapter):
             time.sleep(POLITE_DELAY)
         return collected
 
-    # --------------------------------------------------------------------- detail
-    def _detail(self, client: httpx.Client, identifier: str, posting: str) -> str | None:
-        """The advert text. A failure here is survivable and silent on purpose.
+    # ------------------------------------------------------------------ one entry
+    def _read_entry(self, client: httpx.Client, identifier: str, entry: dict,
+                    key: str) -> tuple[RawPosting, int | None]:
+        """One listing entry read whole, and the status its advert came back with.
 
-        Without it the posting is still recorded and still shown; it just carries
-        fewer labels. Dropping the posting because its description would not load
-        would turn a minor fault into a missing opening.
+        Lifted out of `fetch` so that `fetch` and the command that re-reads a posting
+        whose stored text is only its listing row share ONE formula - the reason
+        `backfill.py:11-14` gives for the same choice there. A second formula for the
+        same text is a second answer to "what does this posting say", and the two
+        drift silently: the posting keeps whichever text was written last.
+
+        The second element is the final HTTP status of the detail request:
+
+        * an `int`, which includes a 200 whose body would not parse - that is a 200
+          that held no advert, not a silence;
+        * `None`, and only this, when the transport failed on the last attempt and
+          `retrying` raised `AdapterError` (`base.py:281-282`), so that no response
+          was ever in hand.
+
+        Nothing here decides what a status means. A caller that re-reads adverts has
+        to tell "they refused us" from "we never reached them" from "they answered and
+        had no advert", and those are three statuses, not three labels invented here.
+        """
+        title = (entry.get("name") or "").strip()
+        location = _location(entry.get("location"))
+        text_parts = [title, location, _labels(entry)]
+
+        body, status = self._detail(client, identifier, key)
+        if body:
+            text_parts.append(body)
+        time.sleep(POLITE_DELAY)
+
+        return RawPosting(
+            platform_key=key,
+            title=title,
+            location=location,
+            url=self._public_url(entry, identifier),
+            published_at=entry.get("releasedDate") or entry.get("createdOn"),
+            text=" \n".join(p for p in text_parts if p),
+            raw=entry,
+        ), status
+
+    # --------------------------------------------------------------------- detail
+    def _detail(self, client: httpx.Client, identifier: str,
+                posting: str) -> tuple[str | None, int | None]:
+        """The advert text, and the status the platform answered with.
+
+        A failure here is survivable and silent on purpose. Without the text the
+        posting is still recorded and still shown; it just carries fewer labels.
+        Dropping the posting because its description would not load would turn a minor
+        fault into a missing opening.
+
+        Through `retrying` now, where this used to call `client.get` directly, and
+        that changes a DAILY path and not only the re-read command's: an ordinary poll
+        of this platform now retries a detail that drops the connection or answers
+        5xx, and stops after ONE request on a 429 with no `Retry-After` - which is a
+        refusal rather than a throttle - leaving the note that says so
+        (`base.py:291-308`).
+
+        `AdapterError` is caught for the reason Workday catches it
+        (`workday.py:230`): `retrying` raises once the attempts are spent, and letting
+        that out of here would fail the WHOLE poll for the employer instead of costing
+        this one posting its labels.
+
+        The two failures sit in SEPARATE clauses on purpose. A body that will not
+        parse is a response: the platform answered, with something that holds no
+        advert. Collapsing it into the `None` of a transport failure would have the
+        re-read command report "we never reached them" about a row where we did.
         """
         try:
-            response = client.get(DETAIL.format(identifier=identifier, posting=posting))
-            if response.status_code != 200:
-                return None
+            response = self.retrying(
+                lambda: client.get(DETAIL.format(identifier=identifier,
+                                                 posting=posting)),
+                what=f"the advert for {posting}")
+        except (AdapterError, httpx.HTTPError):
+            # No response in hand either way, so no status: `retrying` turns the
+            # transport failure of a last attempt into AdapterError, and a bare httpx
+            # error could only arrive here from a caller that bypassed it.
+            return None, None
+        status = response.status_code
+        if status != 200:
+            return None, status
+        try:
             payload = response.json()
-        except (httpx.HTTPError, ValueError):
-            return None
+        except ValueError:
+            # They answered. The answer just held no readable advert.
+            return None, status
 
         sections = (payload.get("jobAd") or {}).get("sections") or {}
         chunks: list[str] = []
@@ -145,7 +201,7 @@ class SmartRecruitersAdapter(Adapter):
             text = section.get("text")
             if text:
                 chunks.append(_plain(text))
-        return " \n".join(chunks) or None
+        return " \n".join(chunks) or None, status
 
     @staticmethod
     def _public_url(entry: dict, identifier: str) -> str | None:

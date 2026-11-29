@@ -5,12 +5,14 @@ test_partial_listings.py.
 """
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from vedetta.adapters import smartrecruiters
 from vedetta.adapters.base import AdapterError
 from vedetta.adapters.greenhouse import GreenhouseAdapter
 from vedetta.adapters.smartrecruiters import SmartRecruitersAdapter
+from vedetta.adapters.workday import WorkdayAdapter
 
 
 class _Response:
@@ -207,3 +209,278 @@ def test_smartrecruiters_a_404_listing_is_an_error(monkeypatch):
     with pytest.raises(AdapterError) as err:
         _sr(monkeypatch, Gone()).fetch(dict(identifier="nope"))
     assert err.value.http_status == 404
+# --- SmartRecruiters: the advert read goes through `retrying` ----------------
+#
+# `_detail` used to call `client.get` directly, the only detail read in the project
+# that did not go through `Adapter.retrying`. It does now, and that changes an
+# ORDINARY poll of this platform as much as it changes the command that re-reads a
+# refused advert: these two tests are about the ordinary poll.
+#
+# They drive `run.poll` rather than `fetch` directly, because what is at stake is what
+# the poll is RECORDED as - `ok` with the posting kept, against `error` with the whole
+# employer failed for the day - and that distinction does not exist at `fetch` level.
+
+
+class _SRDetailResponse:
+    """A detail answer that also has `headers`, which `_Response` above does not.
+
+    No stand-in in the suite needed them until now: `retrying` reads
+    `response.headers` only inside `_retry_after` (`base.py:66`), which is reached
+    past the `status not in RETRY_ON` check (`base.py:286`), and every other stand-in
+    answers 200 or 404. A 429 reaches it, so this one carries them.
+    """
+
+    def __init__(self, status, headers=None):
+        self.status_code = status
+        self.headers = headers or {}
+
+    def json(self):
+        return {}
+
+
+ONE = [dict(id="a1", name="Data Analyst", location=dict(city="Berlin", country="de"),
+            releasedDate="2026-04-01")]
+
+
+class _SROneAdvert(_Base):
+    """One posting on the listing, so "how many times was the advert asked for" is a
+    count of requests and not an average. The listing always answers; what the advert
+    does is the subclass's business."""
+
+    def __init__(self):
+        self.detail_calls = []
+
+    def get(self, url, params=None):
+        if params is not None:
+            return _Response(dict(content=list(ONE), totalFound=len(ONE)))
+        self.detail_calls.append(url)
+        return self.advert()
+
+
+class _SRRefusing(_SROneAdvert):
+    def advert(self):
+        return _SRDetailResponse(429)            # and no Retry-After: a refusal
+
+
+class _SRUnreachable(_SROneAdvert):
+    def advert(self):
+        raise httpx.ConnectError("no route to host")
+
+
+@pytest.fixture
+def no_waiting(monkeypatch):
+    """Record the backoff instead of serving it.
+
+    `retrying` sleeps BACKOFF, doubled each time, between attempts
+    (`base.py:312`); without this the second test waits 4.5 real seconds. Copied from
+    tests/test_retry_and_user_agent.py, which patches the same one place.
+    """
+    from vedetta.adapters import base as base_mod
+
+    slept: list[float] = []
+    monkeypatch.setattr(base_mod.time, "sleep", lambda s: slept.append(s))
+    return slept
+
+
+def _poll(tmp_path, monkeypatch, client):
+    """Run one `run.poll` of a SmartRecruiters source over `client`.
+
+    Returns (outcome, items, note, the adapter the poll used, the recorded row).
+    """
+    from vedetta import db as db_mod
+    from vedetta import run as run_mod
+
+    monkeypatch.setattr(smartrecruiters, "POLITE_DELAY", 0)
+    used = []
+
+    def _client(self):
+        used.append(self)
+        return client
+
+    monkeypatch.setitem(run_mod.ADAPTERS, "smartrecruiters",
+                        type("_SROffline", (SmartRecruitersAdapter,),
+                             {"client": _client}))
+
+    conn = db_mod.connect(tmp_path / "t.db")
+    conn.execute("INSERT INTO employer (id, key, display_name, channel, enabled) "
+                 "VALUES (1, 'acme', 'Acme', 'private', 1)")
+    conn.execute("INSERT INTO source (id, employer_id, platform, identifier, endpoint, "
+                 "enabled, verified_on) VALUES (1, 1, 'smartrecruiters', 'acme', "
+                 "'https://api.smartrecruiters.com/', 1, '2026-01-01')")
+    conn.commit()
+    run_id = run_mod.start_run(conn, trigger="test", seeding=False)
+    outcome, items, note = run_mod.poll(
+        conn, run_id, {"id": 1, "employer_id": 1, "platform": "smartrecruiters",
+                       "identifier": "acme", "endpoint": None,
+                       "employer_name": "Acme", "params": None})
+    row = conn.execute("SELECT outcome, item_count FROM source_poll WHERE run_id=?",
+                       (run_id,)).fetchone()
+    return outcome, items, note, used[-1], tuple(row)
+
+
+def test_smartrecruiters_an_advert_refused_with_429_is_asked_for_once(
+        tmp_path, monkeypatch, no_waiting):
+    """A 429 with no `Retry-After` is a refusal, and it is asked for ONCE.
+
+    Before the detail went through `retrying` this was the one read in the project
+    that would have asked a refusing tenant three times - the exact behaviour
+    `RETRY_ON`'s comment calls "how a polite crawler becomes a blocked one".
+
+    The requests are COUNTED. Reading it off the note would prove the note and not the
+    number of times somebody else's server was knocked on.
+    """
+    client = _SRRefusing()
+    outcome, items, note, adapter, row = _poll(tmp_path, monkeypatch, client)
+
+    assert len(client.detail_calls) == 1, client.detail_calls
+    assert [s for s in no_waiting if s] == [], "nothing was slept over either"
+    # And stopping early did not stop saying so: for a swallowed non-200 this note is
+    # the only trace that the advert was refused rather than absent.
+    assert note and "refused with 429 and no Retry-After" in note
+    assert "not asked again" in note
+    assert "the advert for a1" in note, "and it says which request was refused"
+    # The posting is kept, with fewer labels. A refusal is not a failed poll.
+    assert outcome == "ok" and row == ("ok", 1)
+    assert [i.platform_key for i in items] == ["a1"]
+
+
+def test_smartrecruiters_an_advert_that_never_connects_leaves_the_poll_ok(
+        tmp_path, monkeypatch, no_waiting):
+    """Three dropped connections cost one posting its labels, not the employer its day.
+
+    This is the case that needs `AdapterError` caught in `_detail`. `retrying` RAISES
+    it only when the transport fails on the last attempt (`base.py:281-282`); a run of
+    5xx answers is returned instead (`base.py:286-289`), so a 5xx stand-in would leave
+    the catch unproven. Without the catch the exception reaches `run.poll`, the source
+    is recorded `error`, the digest reports the employer as failing, and
+    `close_missing` will not retire any of its postings - all for one advert.
+    """
+    client = _SRUnreachable()
+    outcome, items, note, adapter, row = _poll(tmp_path, monkeypatch, client)
+
+    assert len(client.detail_calls) == 3, "three attempts, as RETRIES says"
+    assert [s for s in no_waiting if s] == [1.5, 3.0], "BACKOFF, doubled, between them"
+    assert outcome == "ok", (outcome, note)
+    assert row == ("ok", 1), "and the poll is recorded with its posting"
+    assert [i.platform_key for i in items] == ["a1"]
+    assert items[0].title == "Data Analyst", "recorded whole, minus the advert"
+    # Not `partial`: the LISTING was complete. Setting incomplete over an unread
+    # advert would stop this source ever closing a posting again.
+    assert adapter.incomplete is False
+# --- the status contract of the shared advert read ---------------------------
+#
+# `_read_entry` returns the posting AND the final status of the detail request, and
+# the coming `reread-text` command tells "they refused us" from "we never reached
+# them" from "they answered and had no advert" by that status alone. So the status is
+# asserted HERE, as a returned value, and not through a downstream effect: there is no
+# downstream yet, which is exactly why it needs its own test.
+#
+# `None` means one thing: the transport failed on the last attempt and `retrying`
+# raised `AdapterError` (`base.py:281-282`). Everything else carries the status the
+# platform answered with. The trap this pins is the one that was live until Window 2:
+# `_detail` handled a malformed body in the SAME `except` clause as a transport
+# failure, so a 200 whose JSON is broken came back indistinguishable from silence -
+# and a row where the tenant DID answer would be reported as never reached.
+#
+# Both adapters, because both had that clause and both were split.
+
+
+class _Advert:
+    """One canned answer to an advert request.
+
+    It carries `headers` because `retrying` reads them through `_retry_after`
+    (`base.py:66`) for any status in `RETRY_ON`, and 503 below is one.
+    """
+
+    def __init__(self, status, unparsable=False):
+        self.status_code = status
+        self.headers = {}
+        self._unparsable = unparsable
+
+    def json(self):
+        if self._unparsable:
+            # What a body that is not JSON really raises: httpx's JSONDecodeError is
+            # a ValueError. An HTML interstitial served with status 200 is the shape
+            # this was measured in.
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+        return {}
+
+
+class _OneAdvert(_Base):
+    """Answers every advert request with the same thing, and counts the requests."""
+
+    def __init__(self, advert):
+        self.advert = advert
+        self.calls = 0
+
+    def get(self, url, params=None):
+        self.calls += 1
+        return self.advert
+
+
+def _sr_reads(client):
+    """SmartRecruiters' shared read of one listing entry. Returns (posting, status,
+    the text the listing alone produces)."""
+    entry = dict(id="a1", name="Data Analyst",
+                 location=dict(city="Berlin", country="de"),
+                 releasedDate="2026-04-01")
+    posting, status = SmartRecruitersAdapter()._read_entry(client, "acme", entry, "a1")
+    return posting, status, " \n".join(["Data Analyst", "Berlin, de"])
+
+
+def _wd_reads(client):
+    """Workday's shared read of one listing entry, same three things."""
+    entry = {"title": "Role 1", "externalPath": "/job/Dublin/Role-1",
+             "locationsText": "Dublin, Ireland", "postedOn": "Posted Today"}
+    posting, status = WorkdayAdapter()._read_entry(
+        client, "https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/Careers", entry,
+        "/job/Dublin/Role-1",
+        "https://acme.wd3.myworkdayjobs.com/Careers/job/Dublin/Role-1")
+    return posting, status, " \n".join(["Role 1", "Dublin, Ireland"])
+
+
+BOTH = pytest.mark.parametrize("reads", [_sr_reads, _wd_reads],
+                               ids=["smartrecruiters", "workday"])
+
+
+@BOTH
+def test_an_advert_whose_200_will_not_parse_keeps_its_200(reads, no_waiting):
+    """A body that will not parse is a RESPONSE, and its status is 200.
+
+    The platform answered; the answer held no advert. Reporting that as the `None` of
+    a transport failure would have the re-read command say "we never reached them"
+    about a tenant that did answer - a row filed under the one bucket that means the
+    opposite of what happened. This is the assertion the re-merged `except` clause
+    dies to, and nothing else in the suite makes it.
+    """
+    client = _OneAdvert(_Advert(200, unparsable=True))
+    posting, status, listing_only = reads(client)
+
+    assert status == 200, "the status the platform answered with, not a silence"
+    assert status is not None, "and emphatically not None, which means no response"
+    assert client.calls == 1, "a 200 is not retried"
+    # The posting survives with fewer labels, which is the whole reason a failed
+    # detail is swallowed: dropping it would turn a minor fault into a missing opening.
+    assert posting.text == listing_only, (
+        "the posting keeps the text its listing row produced, and nothing more")
+
+
+@BOTH
+@pytest.mark.parametrize("status, requests", [(404, 1), (503, 3)],
+                         ids=["404-never-retried", "503-attempts-spent"])
+def test_an_advert_that_answers_a_non_200_keeps_that_status(reads, status, requests,
+                                                            no_waiting):
+    """A non-200 keeps its own status, which is the other half of the contract.
+
+    The 503 case is the one worth spelling out: a run of 5xx that lasts past the last
+    attempt is RETURNED by `retrying` (`base.py:286-289`), not raised, so it has a
+    real status of its own. Collapsing it to `None` would file a board that answered
+    "temporarily unavailable" three times as a board we never reached.
+    """
+    client = _OneAdvert(_Advert(status))
+    posting, got, listing_only = reads(client)
+
+    assert got == status
+    assert got is not None
+    assert client.calls == requests
+    assert posting.text == listing_only
