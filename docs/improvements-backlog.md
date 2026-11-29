@@ -817,6 +817,23 @@ speaks of "Once P4 stores the text" when P4 has shipped. The paragraph needs rew
 what `relabel` does **now**, and the four `strict=False` xfails it calls known defects should
 be re-checked at the same time.
 
+**Three imprecisions left in D4's own record belong with this rewrite**, and were left
+deliberately rather than corrected in a round of their own: the final reviewer judged none of
+them false and none worth another pass, and that judgement was asked for rather than taken by
+the author, who had by then been wrong about this record four times.
+
+- D4's test paragraph says four of the new tests are in `tests/test_raw_bound.py`. That is
+  true of the five written before the patch, which is the scope its opening sentence sets,
+  but the file now holds five because the commit that closed the surviving mutation added one
+  there. A reader who counts the file will see the difference.
+- D4 says only one of the four `[prod]` migration tests compares the schema text SQLite
+  stores "for tables the schema knows". The one that does compares the **whole**
+  `sqlite_master` snapshot between two connects, the orphan table included. The record is
+  narrower than the truth, not wrong.
+- A commit message says the code has not moved since the patch itself. That holds for
+  behaviour: since then only docstrings, comments and one line of CLI output changed. That
+  line is text an operator reads, so "no code" is loose, though no logic moved.
+
 ### D14 — An obsolete comment in `tests/test_migrate_existing_db.py` **open, comment only**
 
 It says both frozen schemas already have every column in `MIGRATIONS`. That is false for
