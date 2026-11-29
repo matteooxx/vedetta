@@ -640,11 +640,51 @@ def relabel(conn, config) -> dict:
        from before P4 may have judged them on the title alone, and what it wrote
        stays;
     3. a label from point 1 is kept while its rule still exists and reads the body -
-       worded as the rule is now, with only `value` from the old row;
+       worded as the rule is now, with only `value` from the old row. Unless that
+       rule, as it reads now, is numeric (a truthy `extract`, whatever its id: rules
+       are data): then the stored figure meets the current `compare` again, in this
+       order. A value that is not a figure (`_stored_figure`) is kept uncompared. A
+       figure above the current ceiling (`RuleEngine.above_ceiling`) is kept and not
+       compared. Anything else goes to `RuleEngine.judge_figures`, and is dropped
+       when it no longer passes. The ceiling comes before the comparison because
+       `judge_figures` reads the limit first: the other way round, a figure above
+       the ceiling with the limit missing would be dropped, and it is kept.
+       - Removal only, never addition. The engine stores `str(max(found))` and
+         compares nothing but that maximum, so a stored figure that fails the
+         current operator and limit proves the engine, given the body, would not
+         write the label either (with the rule's `extract`, `field` and ceiling as
+         they were - see the last point). A miss writes no row, so an absent label
+         left nothing to compare: nothing is ever added.
+       - A missing limit drops the label. `judge_figures` returns None when the
+         limit is None, for any body, so the twin with a text loses it too: the
+         behaviour matches, and that agreement is what the tests hold it to.
+         Nothing validates `compare` (configstore whitelists the key names only),
+         so the case is reachable. A figure above the ceiling with the limit
+         missing stays kept, by the order above;
     4. `no-target-track`, `blocked_by` and `workable` are decided on 2 and 3 together,
        or a cluster found only in the body would hand the posting `no-target-track`;
     5. its skills are left as they are: no matcher, so nothing deleted or added;
-    6. it is counted, as `without_text`, so the reader is told how many.
+    6. it is counted, as `without_text`, so the reader is told how many; and the
+       outcomes of point 3's comparison are counted as `dropped_by_compare`,
+       `kept_uncompared` and `kept_above_ceiling`, present and zero when no posting
+       lacks a text, because the command prints all three.
+       - Removal is one-way. A dropped label takes its value with it. Lower the
+         limit back and these postings are in the "absent" state, which cannot be
+         decided without a body, so the label does not return; a posting with a
+         text gets it back. The only undo is a database backup taken before the
+         relabel.
+       - The stored figure is not always the body's maximum, and nothing detects
+         when it is not. A relabel from before P4 may have judged these postings on
+         the title alone (point 2), and the `label` table records no provenance
+         (db.py, `CREATE TABLE label`). So a title-derived figure at or under a new
+         limit can be dropped wrongly. The same holds for a figure stored under an
+         older `extract` or a lower ceiling than today's: the maximum the engine
+         would find in the body now may be another number. And for a `field`
+         widened from `body` to `all` (or removed, which means `all`): the title's
+         figures join the maximum, so the stored one was the maximum of a smaller
+         text than the comparison now presumes. The live `seniority-threshold` is
+         `field: body`, so widening it is the edit that would set this off. None of
+         the three is detected. This is a permanent limit, not an open measurement.
     """
     engine = RuleEngine(config.rules)
     profile = config.profile
@@ -657,7 +697,7 @@ def relabel(conn, config) -> dict:
         if rule.get("id") and rule.get("field", "all") != "title":
             body_rules.setdefault(rule["id"], rule)
     # Point 2: the same rules in the same order, the body ones reduced to their id. A
-    # rule with no `when` and no `extract` never fires (engine.py:109-113), and the
+    # rule with no `when` and no `extract` never fires (RuleEngine._evaluate), and the
     # id keeps its place: label_posting sorts `kept` into rules.yaml order, and
     # `blocked_by` is written in label order.
     title_engine = RuleEngine({**config.rules, "rules": [
@@ -670,7 +710,8 @@ def relabel(conn, config) -> dict:
            FROM posting p JOIN employer e ON e.id = p.employer_id
            ORDER BY p.id""").fetchall()
 
-    stats = {"postings": 0, "workable": 0, "excluded": 0, "without_text": 0}
+    stats = {"postings": 0, "workable": 0, "excluded": 0, "without_text": 0,
+             "dropped_by_compare": 0, "kept_uncompared": 0, "kept_above_ceiling": 0}
     for row in rows:
         stored = conn.execute("SELECT text FROM posting_text WHERE posting_id=?",
                               (row["id"],)).fetchone()
@@ -684,8 +725,35 @@ def relabel(conn, config) -> dict:
             old = conn.execute(                                          # 1
                 "SELECT rule_id, value FROM label "
                 "WHERE posting_id=? AND produced_by='rules'", (row["id"],)).fetchall()
-            kept = [_kept_label(body_rules[r["rule_id"]], r["value"])   # 3
-                    for r in old if r["rule_id"] in body_rules]
+            kept = []                                                    # 3
+            for r in old:
+                if r["rule_id"] not in body_rules:
+                    continue
+                rule = body_rules[r["rule_id"]]  # the rule as it reads now
+                if not rule.get("extract"):
+                    kept.append(_kept_label(rule, r["value"]))
+                    continue
+                figure = _stored_figure(r["value"])
+                if figure is None:
+                    kept.append(_kept_label(rule, r["value"]))
+                    stats["kept_uncompared"] += 1
+                elif engine.above_ceiling(rule, figure):
+                    kept.append(_kept_label(rule, r["value"]))
+                    stats["kept_above_ceiling"] += 1
+                else:
+                    # `engine`, the one `rule` came from. `title_engine` would answer
+                    # the same today - the rule is passed in, and both read the limit
+                    # from the same rules.yaml `profile:` block - but its own rules
+                    # are bare ids, so it is the wrong engine to reason from.
+                    # A label that passes comes back with the engine's
+                    # `value=str(max(found))`, so a stored "05" would be re-stored
+                    # as "5". Step 0 found every stored value on production already
+                    # in that form, with no exception.
+                    label = engine.judge_figures(rule, [figure])
+                    if label is None:
+                        stats["dropped_by_compare"] += 1
+                    else:
+                        kept.append(label)
             conn.execute("DELETE FROM label WHERE posting_id=?", (row["id"],))
             labels = label_posting(conn, title_engine, row["id"], row["title"],  # 2, 4
                                    title=row["title"], profile=profile,
@@ -702,11 +770,38 @@ def relabel(conn, config) -> dict:
     return stats
 
 
+def _stored_figure(value: str | None) -> int | None:
+    """The figure a numeric label stored, or None if `value` is not one.
+
+    The engine writes `str(int)` of a non-negative figure, so only ASCII digits are
+    read. Not `isdigit()`: it is True on a superscript two, on which `int()` raises,
+    and relabel would stop mid-command. Not a bare `try` around `int()` either:
+    that reads " 5" as 5 and "-3" as -3.
+    """
+    if value and value.isascii() and value.isdecimal():
+        return int(value)
+    return None
+
+
 def _kept_label(rule: dict, value: str | None) -> Label:
     """A label carried over from a body that is gone, worded as its rule is now.
 
-    The defaults are RuleEngine's (engine.py:121-123 for `when`, :164-166 for
-    `extract`): a kept label must read exactly as the engine would have written it.
+    The defaults are RuleEngine's (`RuleEngine._evaluate` for a `when` rule,
+    `RuleEngine.judge_figures` for an `extract` one): a kept label must read exactly
+    as the engine would have written it. Cited by function, not by line: the line
+    citations that stood here drifted twice.
+
+    It words every kept label except a numeric one that is compared, which comes
+    from `judge_figures` instead; a numeric label kept uncompared or above the
+    ceiling is still worded here. Measured read-only on the replica on 2026-11-29
+    (configuration identical to production, same label rows): of the 5,128
+    `produced_by='rules'` labels on postings with no text, 1,451 are kept - the rule
+    still exists and reads the body. Of those, 1,136 are numeric
+    (`seniority-threshold`) and go through the comparison in `relabel`, so this
+    function words the remaining 315: `language-gate` 188, `enrolment-required` 49,
+    `clearance-required` 42, `talent-pipeline` 29, `coding-test-gate` 6,
+    `visa-not-sponsored` 1. The other 3,677 are not kept at all: their rules are
+    `field: title` in the live rules.yaml, and relabel recomputes them on the title.
     """
     numeric = bool(rule.get("extract"))
     return Label(rule_id=rule["id"],
