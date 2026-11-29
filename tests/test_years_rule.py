@@ -111,3 +111,55 @@ def test_without_a_ceiling_the_largest_figure_still_wins():
     engine = RuleEngine({"profile": {"max_years_experience": 4}, "rules": [rule]})
     assert engine.apply("40 years of innovation. 7 years of experience.",
                         title="x")[0].value == "40"
+
+
+def test_a_figure_exactly_at_the_ceiling_is_compared_not_dropped():
+    """The ceiling discards what is ABOVE it: the filter keeps `v <= ceiling`. A
+    figure equal to it is a requirement like any other, and is compared."""
+    rule = {"id": "y", "kind": "gate", "severity": "warning", "explain": "years:",
+            "extract": r"(\d{1,3})\s*years",
+            "compare": {"operator": "gt", "field": "max_years_experience",
+                        "ignore_above": 25}}
+    engine = RuleEngine({"profile": {"max_years_experience": 4}, "rules": [rule]})
+    labels = engine.apply("25 years of experience.", title="x")
+    assert [l.value for l in labels] == ["25"]
+
+
+def test_operator_lt_fires_only_below_the_limit():
+    """`operator: lt` is the other direction of the same comparison: a label when
+    the figure is below the limit, silence at it and above it."""
+    rule = {"id": "y", "kind": "gate", "severity": "warning", "explain": "years:",
+            "extract": r"(\d{1,3})\s*years",
+            "compare": {"operator": "lt", "field": "max_years_experience"}}
+    engine = RuleEngine({"profile": {"max_years_experience": 4}, "rules": [rule]})
+    assert [l.value for l in engine.apply("3 years of experience.", title="x")] == ["3"]
+    assert engine.apply("4 years of experience.", title="x") == []
+    assert engine.apply("5 years of experience.", title="x") == []
+
+
+def test_compare_value_is_the_limit_when_compare_field_is_absent():
+    """Without `compare.field` the limit is `compare.value`, a number written in the
+    rule itself. The profile is empty here, so the limit can come from nowhere
+    else."""
+    rule = {"id": "y", "kind": "gate", "severity": "warning", "explain": "years:",
+            "extract": r"(\d{1,3})\s*years",
+            "compare": {"operator": "gt", "value": 4}}
+    engine = RuleEngine({"profile": {}, "rules": [rule]})
+    assert [l.value for l in engine.apply("5 years of experience.", title="x")] == ["5"]
+    assert engine.apply("4 years of experience.", title="x") == []
+
+
+def test_a_nan_ceiling_drops_every_figure():
+    """A nan ceiling drops every figure, so the rule never fires: the filter keeps
+    `v <= ceiling`, and nothing is `<= nan`. Written `figure > ceiling`, the ceiling
+    test would be False for every figure too, and they would all be compared - which
+    is why the predicate is spelled as the negation of `<=`, not as `>`."""
+    rule = {"id": "y", "kind": "gate", "severity": "warning", "explain": "years:",
+            "extract": r"(\d{1,3})\s*years",
+            # In practice this arrives as `.nan` in rules.yaml, and nothing validates
+            # it: configstore.py:153 whitelists the key name only. Written as
+            # float("nan") so the test does not depend on the YAML library's spelling.
+            "compare": {"operator": "gt", "field": "max_years_experience",
+                        "ignore_above": float("nan")}}
+    engine = RuleEngine({"profile": {"max_years_experience": 4}, "rules": [rule]})
+    assert engine.apply("7 years of experience required.", title="x") == []

@@ -56,7 +56,7 @@ class Label:
 
 
 # What a rule's top-level `field` may name: the scopes `apply` builds. Not
-# `compare.field`, which is read by `_evaluate_numeric` and names a profile number.
+# `compare.field`, which is read by `judge_figures` and names a profile number.
 FIELDS = ("title", "body", "all")
 
 
@@ -162,6 +162,31 @@ class RuleEngine:
         found: list[int] = []
         for pattern in item["extract"]:
             found.extend(int(m) for m in pattern.findall(text) if m.isdigit())
+        return self.judge_figures(rule, found)
+
+    @staticmethod
+    def above_ceiling(rule: dict, figure: int) -> bool:
+        """Whether ``figure`` is above this rule's ceiling (see the module docstring).
+
+        The only place the ceiling is read. It is optional, and a rule without one
+        has no ceiling to be above: False, so its figure is compared. A figure
+        exactly at the ceiling is not above it, and is compared too.
+        """
+        ceiling = (rule.get("compare") or {}).get("ignore_above")
+        # Not `figure > ceiling`: the two differ when the ceiling is nan, which
+        # a ceiling of `.nan` in the YAML produces and nothing validates. The filter
+        # this replaced kept `v <= ceiling`, so a nan ceiling dropped every figure
+        # and the rule never fired; `>` would compare them instead. Simplifying
+        # this changes judgement on that configuration.
+        return ceiling is not None and not figure <= ceiling
+
+    def judge_figures(self, rule: dict, found: list[int]) -> Label | None:
+        """The verdict of a numeric rule on the figures a text yielded.
+
+        Public because ``relabel`` also calls it, with the single value stored on a
+        label whose text is gone, so that a kept label reads exactly as the engine
+        would have written it rather than through a second copy of this comparison.
+        """
         if not found:
             return None
         compare = rule.get("compare") or {}
@@ -182,12 +207,10 @@ class RuleEngine:
         # has to insist on the word experience, which it now does. This is the second
         # line, kept because every pattern here has eventually been wrong about
         # something.
-        ceiling = compare.get("ignore_above")
-        if ceiling is not None:
-            plausible = [v for v in found if v <= ceiling]
-            if not plausible:
-                return None
-            found = plausible
+        plausible = [v for v in found if not self.above_ceiling(rule, v)]
+        if not plausible:
+            return None
+        found = plausible
         value = max(found)
         op = compare.get("operator", "gt")
         hit = (value > limit) if op == "gt" else (value < limit) if op == "lt" else (value == limit)
