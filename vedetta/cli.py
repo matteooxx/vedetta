@@ -276,7 +276,8 @@ def cmd_backfill_text(args) -> int:
     print()
     if args.apply:
         print(f"{report.with_text} text(s) stored.")
-        print("Run relabel now, so the postings are judged on them.")
+        if report.with_text:
+            print("Run relabel now, so the postings are judged on them.")
     else:
         print("Nothing written. Re-run with --apply to store the rebuilt texts; then")
         print("relabel, so the postings are judged on them.")

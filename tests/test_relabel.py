@@ -795,9 +795,18 @@ def test_backfill_text_apply_tells_the_reader_to_relabel(stored, capsys):
     assert cli_mod.main(stored["argv"] + ["backfill-text", "--apply"]) == 0
     out = capsys.readouterr().out
     assert "1 text(s) stored." in out
-    after_count = out.split("1 text(s) stored.", 1)[1]
-    assert "relabel" in after_count
+    assert "Run relabel now" in out
     assert "Nothing written" not in out
+
+
+def test_backfill_text_apply_with_nothing_to_store_does_not_advise_relabelling(stored, capsys):
+    """A second --apply finds nothing to rebuild: the count is printed, the advice is not."""
+    assert cli_mod.main(stored["argv"] + ["backfill-text", "--apply"]) == 0
+    capsys.readouterr()
+    assert cli_mod.main(stored["argv"] + ["backfill-text", "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "0 text(s) stored." in out
+    assert "Run relabel now" not in out
 
 
 @pytest.mark.parametrize("command", [["backfill-text", "--apply"], ["relabel"]])
