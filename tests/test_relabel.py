@@ -30,6 +30,7 @@ How this file is built, and why:
 from __future__ import annotations
 
 import copy
+import json
 import re
 import sqlite3
 
@@ -1235,3 +1236,35 @@ def test_d6_the_three_counts_are_present_and_zero_when_every_posting_has_its_tex
     assert stats["dropped_by_compare"] == 0
     assert stats["kept_uncompared"] == 0
     assert stats["kept_above_ceiling"] == 0
+
+
+# --- D4: a cut cell is still counted apart ----------------------------------------------
+
+def test_d4_a_forged_cut_cell_is_counted_unreadable_by_backfill(
+        conn, tmp_path, monkeypatch):
+    """After D4 the run path cannot produce a cut `raw`, so the legacy shape is forged:
+    a Greenhouse posting with no `posting_text` row (backfill reads only those) whose
+    cell is cut at 150,000, well below 200,000, so it is unparseable both before the
+    patch (cell of exactly 200,000) and after it (whole cell, longer). Backfill must
+    still count it `unreadable`, not stop and not rebuild a text from it."""
+    _watch(conn, "greenhouse")
+    _serve_greenhouse(monkeypatch, [_gh_job(1, TITLE, BODY + PADDING)])
+    _run(conn, _config(tmp_path))
+    pid = _id(conn, TITLE)
+    _forget_text(conn, pid)
+    conn.execute("UPDATE posting SET raw = substr(raw, 1, 150000) WHERE id=?", (pid,))
+    conn.commit()
+    cell = conn.execute("SELECT raw FROM posting WHERE id=?", (pid,)).fetchone()[0]
+    _precondition(len(cell) == 150000, f"the forged cell is 150000 long, got {len(cell)}")
+    try:
+        json.loads(cell)
+        parses = True
+    except ValueError:
+        parses = False
+    _precondition(not parses, "json.loads raises on the forged cell")
+
+    report = backfill_mod.backfill(conn, apply=False)
+    assert report.read == 1
+    assert report.unreadable == 1
+    assert report.with_text == 0
+    assert report.by_platform["greenhouse"]["unreadable"] == 1
