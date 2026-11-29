@@ -626,6 +626,11 @@ which is not so.
 and 70, whose poll notes contain `429`: they come from **refusals**, not from a spent
 budget. This is why Window 2 is aimed at the refusal-thin rows.
 
+**Opened by this work, and unrelated to D3's own residue:** Window 2's groundwork routed the
+SmartRecruiters advert read through `retrying`, which turned the retry note from at most one
+per poll into one per advert. That is **D9**, filed with its measurements; it is a
+consequence of closing D3, not a part of it.
+
 **Still committed to a later window.** The hard guarantee, a durable queue, is Window 3
 or later and needs its own council. Until it lands, the bound on a deferred posting is
 arithmetic plus a visible note, not a guarantee.
@@ -795,7 +800,7 @@ no such collapsing, and until Window 2 that barely showed - the only thing retri
 was the listing, one request, so at most one note.
 
 **Window 2 routed the detail read through `retrying` on SmartRecruiters too**
-(`smartrecruiters.py:181`; Workday's has gone through it all along, `workday.py:300`), and a
+(`smartrecruiters.py:181`; Workday's has gone through it all along, `workday.py:299`), and a
 poll reads up to one advert per new posting. The note count is now bounded by the detail
 budget rather than by one.
 
@@ -819,12 +824,37 @@ employer.
 
 **The fix is `refused()`'s pattern applied to the retry note**, and it **changes Workday as
 well as SmartRecruiters**, because both adapters' detail reads now share that writer - so it
-is not foldable into a SmartRecruiters change and **needs its own window**. The suite also
-asserts the present single-advert wording in two places
-(`tests/test_retry_and_user_agent.py:113` and `:129-130`), which that window has to move
-rather than work around. The query that finds it:
+is not foldable into a SmartRecruiters change and **needs its own window**.
 
-    source_poll.note LIKE '%the attempts were spent and this is the answer we kept%'
+**What that window costs, measured rather than guessed.** An earlier version of this entry
+said the suite asserts the present single-advert wording at
+`tests/test_retry_and_user_agent.py:113` and `:129-130` and that the window would have to
+move those assertions. **That is false.** The prescribed fix was implemented and measured:
+the suite stays at **634 passed** with both assertions untouched, because a `refused()`-style
+dedup keeps each request's sentence **verbatim** as an example, so `notes[0]` still contains
+"the retry is what produced this listing" and "the attempts were spent". On the same
+20-advert flapping board the flood drops from **20 notes and 2,188 characters to 1 note of
+249**.
+
+So nothing has to be moved. What is **missing** is the other thing: **no test in this suite
+asserts the note *count***. Removing the retry-note write turns eight tests red, every one of
+them on the note's *text*, and none on how many notes there are - which is exactly why the
+flood could arrive unnoticed. That window has to **add** such an assertion, not move one.
+
+And one constraint on its implementation, since the shape is load-bearing: the 503 case of
+`test_an_advert_that_answers_a_non_200_keeps_that_status` asserts that one note exists, that
+it names the status and that it names the posting's platform key. Those three survive a dedup
+that keeps verbatim examples; a dedup that summarised the statuses away would break them.
+
+The query that finds the floods:
+
+    source_poll.note LIKE '%the advert %answered%'
+
+An earlier version of this entry greped for `the attempts were spent and this is the answer
+we kept`, which **cannot find the scenario this entry is built on**: `_retry_note` has two
+branches (`base.py:234-238`), and a 503, 503, 200 advert writes the other one - "before
+answering 200; the retry is what produced this listing". Both branches share
+`f"{what} answered {tried}"`, so the anchor above catches either.
 
 Out of scope here, and noted so it is not mistaken for part of the fix: whether an advert
 should be retried at all, or only the listing, is a question about politeness and poll

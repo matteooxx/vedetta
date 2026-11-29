@@ -511,6 +511,8 @@ def test_an_advert_that_answers_a_non_200_keeps_that_status(reads, status, reque
             "the note says which advert it is about")
     else:
         assert adapter.notes == [], "a 404 is not retried, so there is nothing to note"
+
+
 def test_a_workday_entry_with_no_path_is_never_asked_about(no_waiting):
     """A listing entry with no `externalPath` has no advert, so none is requested.
 
