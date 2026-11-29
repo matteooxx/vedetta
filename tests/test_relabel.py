@@ -30,6 +30,7 @@ How this file is built, and why:
 from __future__ import annotations
 
 import copy
+import re
 import sqlite3
 
 import pytest
@@ -847,3 +848,351 @@ def test_the_interface_says_how_many_had_no_stored_text(stored, monkeypatch):
     assert any("2 without a stored text" in m for m in messages), messages
     assert any("rules that read the body were not re-evaluated" in m
                for m in messages), messages
+
+
+# --- D6: a kept numeric label is compared with the current threshold again ---
+
+# The test-local numeric rule. Its limit lives in rules.yaml's `profile:` block
+# (engine.py: `self.profile = config.get("profile")`), not in profile.yaml: a limit put
+# in PROFILE reads as None, which means "no label at all" and would make every case
+# below pass or fail for the wrong reason.
+YEARS_GATE = {"id": "years-gate", "kind": "gate", "severity": "warning", "field": "body",
+              "extract": r"(\d{1,2})\s*years of experience",
+              "explain": "asks for more years than you have",
+              "compare": {"operator": "gt", "field": "max_years_experience",
+                          "ignore_above": 25}}
+# The same rule as a relabel finds it: reworded, so "the rule's current wording" is a
+# claim the row can fail.
+YEARS_GATE_NOW = {**YEARS_GATE, "severity": "blocking",
+                  "explain": "asks for more years than you have, as worded today"}
+# Kubernetes makes `platform-track` (no `field`) fire from the body, so every textless
+# posting below also keeps a `when`-rule label: a counter wired to every kept label,
+# rather than to kept numeric ones, cannot read 0 on these.
+YEARS_BODY = ("You will run Kubernetes clusters for our customers. "
+              "We ask for 5 years of experience.")
+TEXTLESS_TITLE = "Workday Platform Engineer"
+TWIN_TITLE = "Greenhouse Platform Engineer"
+
+
+def _years_config(tmp_path, limit, rule=None, profile=None) -> Config:
+    """The fixture's configuration plus one numeric rule. `limit=None` leaves
+    `max_years_experience` out of rules.yaml's profile block altogether."""
+    cfg = _config(tmp_path, profile)
+    cfg.rules["rules"].append(copy.deepcopy(rule or YEARS_GATE))
+    if limit is not None:
+        cfg.rules["profile"]["max_years_experience"] = limit
+    return cfg
+
+
+def _without_ceiling(rule: dict) -> dict:
+    out = copy.deepcopy(rule)
+    out["compare"].pop("ignore_above")
+    return out
+
+
+def _collect_twins(conn, tmp_path, monkeypatch, cfg, body: str,
+                   title: str = TEXTLESS_TITLE, twin_title: str | None = TWIN_TITLE):
+    """One run through execute_in: a Workday posting whose text is then forgotten, and
+    (unless `twin_title` is None) a Greenhouse twin with the same body that keeps it."""
+    _watch(conn, "workday")
+    _serve(monkeypatch, "workday", [_workday_item(title, body)])
+    if twin_title is not None:
+        _watch(conn, "greenhouse")
+        _serve_greenhouse(monkeypatch, [_gh_job(1, twin_title, body)])
+    _run(conn, cfg)
+    textless = _id(conn, title)
+    _forget_text(conn, textless)
+    twin = _id(conn, twin_title) if twin_title is not None else None
+    return textless, twin
+
+
+def _years_row(conn, posting_id: int, rule_id: str = "years-gate"):
+    """The label row a rule left on a posting, every column but the time stamp."""
+    row = conn.execute(
+        "SELECT kind, severity, value, explain, produced_by, confidence FROM label "
+        "WHERE posting_id=? AND rule_id=?", (posting_id, rule_id)).fetchone()
+    return tuple(row) if row is not None else None
+
+
+def _years_precondition(conn, textless, twin, value: str) -> None:
+    for pid, who in ((textless, "the textless posting"), (twin, "the twin")):
+        if pid is None:
+            continue
+        row = _years_row(conn, pid)
+        _precondition(row is not None and row[2] == value,
+                      f"first sight stored years-gate = {value!r} on {who}, got {row}")
+    _precondition("platform-track" in _rule_ids(conn, textless),
+                  "the textless posting also carries a non-numeric (`when`) body label")
+
+
+@pytest.mark.parametrize("limit", [2, 4, 5, 7, 1])
+def test_d6_a_kept_years_label_is_compared_with_the_current_limit(
+        conn, tmp_path, monkeypatch, limit):
+    """T1. Stored "5" at limit 2, text forgotten. Raised to 5 or 7 the label no longer
+    passes and goes; at 2, 4 or 1 it stays, worded as the rule is now. Either way the
+    textless posting ends where its twin with a text ends."""
+    textless, twin = _collect_twins(conn, tmp_path, monkeypatch,
+                                    _years_config(tmp_path, 2), YEARS_BODY)
+    _years_precondition(conn, textless, twin, "5")
+
+    stats = run_mod.relabel(conn, _years_config(tmp_path, limit, YEARS_GATE_NOW))
+    _precondition("platform-track" in _rule_ids(conn, textless),
+                  "the `when`-rule label was kept beside the numeric one")
+
+    row = _years_row(conn, textless)
+    if limit < 5:
+        assert row == ("gate", "blocking", "5", YEARS_GATE_NOW["explain"], "rules", None)
+    else:
+        assert row is None, f"5 years no longer exceeds a limit of {limit}"
+    assert row == _years_row(conn, twin), "the textless posting agrees with its twin"
+    assert stats.get("dropped_by_compare") == (0 if limit < 5 else 1)
+    assert stats.get("kept_uncompared") == 0
+    assert stats.get("kept_above_ceiling") == 0
+
+
+def test_d6_a_dropped_years_gate_no_longer_hides_the_posting(conn, tmp_path, monkeypatch):
+    """T1b. The same label listed in `exclude_if`: kept, it hides the posting behind a
+    limit the reader has since raised. The body has no "security clearance", or
+    `needs-clearance` (also in exclude_if) would keep it hidden after the fix too."""
+    _precondition("security clearance" not in YEARS_BODY.lower(),
+                  "no other excluding gate fires on this body")
+    profile = copy.deepcopy(PROFILE)
+    profile["exclude_if"] = profile["exclude_if"] + ["years-gate"]
+    textless, _ = _collect_twins(conn, tmp_path, monkeypatch,
+                                 _years_config(tmp_path, 2, profile=profile), YEARS_BODY,
+                                 twin_title=None)
+    before = _state(conn, textless)
+    _precondition(before["workable"] == 0
+                  and before["blocked_by"] == YEARS_GATE["explain"],
+                  f"years-gate alone excluded it at first sight, got {before}")
+
+    run_mod.relabel(conn, _years_config(tmp_path, 5, profile=profile))
+    after = _state(conn, textless)
+    assert (after["workable"], after["blocked_by"]) == (1, None)
+
+
+# First sight with no ceiling and a looser pattern, so a large figure is stored.
+LOOSE_YEARS = {**_without_ceiling(YEARS_GATE), "extract": r"(\d{1,2})\s*years"}
+LOOSE_YEARS_NOW = {**copy.deepcopy(YEARS_GATE_NOW), "extract": r"(\d{1,2})\s*years"}
+
+# (body, stored at first sight, relabel limit, textless value after, twin value after,
+#  kept_above_ceiling, dropped_by_compare). The relabel limit of the first two is 2,
+# below 3, or the twin could not read "3" in the second.
+CEILING_CASES = {
+    "only-an-implausible-figure": (
+        "After 40 years of innovation, we are hiring. You will run Kubernetes clusters.",
+        "40", 2, "40", None, 1, 0),
+    "an-implausible-figure-beside-a-real-one": (
+        "After 40 years of innovation, we ask for 3 years of experience. "
+        "You will run Kubernetes clusters.",
+        "40", 2, "40", "3", 1, 0),
+    # The boundary. A figure exactly at the ceiling is compared, not kept (`<=` in the
+    # engine's filter). At limit 2 a stored "25" gives a row "25" either way, so the row
+    # would prove nothing; the limit here is 25, so comparing DROPS the label (25 > 25
+    # is false) where keeping it would not - and kept_above_ceiling == 0 is asserted as
+    # well. Both of the plan's two options, not one.
+    "a-figure-exactly-at-the-ceiling": (
+        "We ask for 25 years of experience. You will run Kubernetes clusters.",
+        "25", 25, None, None, 0, 1),
+}
+
+
+@pytest.mark.parametrize("case", list(CEILING_CASES))
+def test_d6_a_figure_above_the_current_ceiling_is_kept_and_counted(
+        conn, tmp_path, monkeypatch, case):
+    """T2, operator decision 1: a stored figure above the rule's current `ignore_above`
+    is KEPT, reworded, and counted - not dropped. The price, stated: the twin with a
+    text has no row for "40", because the engine discards the implausible figure."""
+    body, stored, limit, textless_after, twin_after, above, dropped = CEILING_CASES[case]
+    textless, twin = _collect_twins(conn, tmp_path, monkeypatch,
+                                    _years_config(tmp_path, 2, LOOSE_YEARS), body)
+    _years_precondition(conn, textless, twin, stored)
+
+    stats = run_mod.relabel(conn, _years_config(tmp_path, limit, LOOSE_YEARS_NOW))
+    row = _years_row(conn, textless)
+    if textless_after is None:
+        assert row is None, "a figure at the ceiling is compared, and 25 > 25 is false"
+    else:
+        assert row == ("gate", "blocking", textless_after, YEARS_GATE_NOW["explain"],
+                       "rules", None)
+    twin_row = _years_row(conn, twin)
+    assert (twin_row[2] if twin_row else None) == twin_after
+    assert stats.get("kept_above_ceiling") == above
+    assert stats.get("dropped_by_compare") == dropped
+    assert stats.get("kept_uncompared") == 0
+
+
+def test_d6_a_stored_null_value_is_kept_uncompared(conn, tmp_path, monkeypatch):
+    """T3. Stored by a `when` rule, so `value` is NULL; the rule with that id is numeric
+    now. Nothing to compare: kept, with the numeric defaults, and counted."""
+    first = {"id": "years-gate", "kind": "note", "severity": "info", "field": "body",
+             "when": r"(?i)years of experience", "explain": "mentions experience"}
+    now = {"id": "years-gate", "field": "body", "extract": YEARS_GATE["extract"],
+           "compare": copy.deepcopy(YEARS_GATE["compare"])}
+    textless, _ = _collect_twins(conn, tmp_path, monkeypatch,
+                                 _years_config(tmp_path, None, first), YEARS_BODY,
+                                 twin_title=None)
+    _precondition(_years_row(conn, textless)
+                  == ("note", "info", None, "mentions experience", "rules", None),
+                  "first sight stored a `when` label with a NULL value")
+
+    stats = run_mod.relabel(conn, _years_config(tmp_path, 99, now))
+    assert _years_row(conn, textless) == ("gate", "warning", None, "years-gate",
+                                          "rules", None)
+    assert stats.get("kept_uncompared") == 1
+    assert stats.get("dropped_by_compare") == 0
+    assert stats.get("kept_above_ceiling") == 0
+
+
+def test_d6_stored_figure_reads_only_what_the_engine_writes():
+    """T4. The engine writes `str(int)`; anything else is not a figure."""
+    cases = {"5": 5, "05": 5, None: None, "": None, "5.0": None, "-3": None,
+             " 5": None, "five": None,
+             # Superscript two: the one input here on which isdigit() (True) and
+             # isdecimal() (False) disagree, and int() raises on it. So an isdigit()
+             # spelling with no try stops relabel; " 5" and "-3" above already
+             # forbid a bare try around int().
+             "\u00b2": None}
+    assert {value: run_mod._stored_figure(value) for value in cases} == cases
+
+
+def test_d6_a_missing_limit_drops_the_label_on_both_twins(conn, tmp_path, monkeypatch):
+    """T5. Two phases: the limit exists at first sight, or nothing is stored; it is
+    gone at relabel. The engine gives no label without a limit, so the twin loses it,
+    and the textless posting must agree."""
+    textless, twin = _collect_twins(conn, tmp_path, monkeypatch,
+                                    _years_config(tmp_path, 2), YEARS_BODY)
+    _years_precondition(conn, textless, twin, "5")
+
+    cfg = _years_config(tmp_path, None)
+    _precondition("max_years_experience" not in cfg.rules["profile"],
+                  "the limit is absent at relabel")
+    stats = run_mod.relabel(conn, cfg)
+    assert _years_row(conn, twin) is None
+    assert _years_row(conn, textless) is None, "the textless posting agrees with its twin"
+    assert stats.get("dropped_by_compare") == 1
+    assert stats.get("kept_uncompared") == 0
+    assert stats.get("kept_above_ceiling") == 0
+
+
+def test_d6_a_lowered_limit_adds_nothing_to_a_posting_without_text(
+        conn, tmp_path, monkeypatch):
+    """T6, a guard green before D6. No label at first sight (5 is not above 5); the limit
+    lowered to 2. Nothing is ever added to a textless posting. The figure is in the title
+    as well, so judging the body rules on the title with the full engine (instead of
+    `title_engine`) would add the gate and turn this red."""
+    title = "Engineer with 5 years of experience"
+    body = "We ask for 5 years of experience. You will run Kubernetes clusters."
+    textless, twin = _collect_twins(conn, tmp_path, monkeypatch,
+                                    _years_config(tmp_path, 5), body, title=title,
+                                    twin_title="Twin engineer with 5 years of experience")
+    _precondition(_years_row(conn, textless) is None and _years_row(conn, twin) is None,
+                  "5 is not above 5: first sight stored no years-gate")
+    cfg = _years_config(tmp_path, 2)
+    _precondition("years-gate" in {l.rule_id for l in run_mod.RuleEngine(
+        cfg.rules).apply(title, title=title)},
+                  "on the title alone the rule fires, so this case can catch the defect")
+
+    run_mod.relabel(conn, cfg)
+    _precondition((_years_row(conn, twin) or (None,) * 3)[2] == "5",
+                  "the lowered limit is real: the twin with a text gained the label")
+    assert _years_row(conn, textless) is None
+
+
+def test_d6_relabel_prints_the_three_counts(tmp_path, monkeypatch, capsys):
+    """T7, on the command line. The `stored` fixture's RULES has no `extract` rule, so
+    its counts would all be zero; this root carries years-gate in rules.yaml on disk.
+
+    Three textless postings: "5" dropped when the limit goes from 2 to 5, and two
+    "40"s stored with no ceiling and kept above the ceiling of 25 - so the counts are
+    1 dropped, 0 uncompared, 2 above the ceiling, all different, and a count printed in
+    another's place is caught. The wording pinned (task 6 implements it), on one line:
+    "<n> dropped", "<n> kept uncompared", "<n> kept above the ceiling"."""
+    root, cfgdir = tmp_path / "root", tmp_path / "cfg"
+    cfgdir.mkdir()
+
+    def write_rules(rule: dict, limit: int) -> dict:
+        rules = copy.deepcopy(RULES)
+        rules["rules"].append(copy.deepcopy(rule))
+        rules["profile"]["max_years_experience"] = limit
+        (cfgdir / "rules.yaml").write_text(yaml.safe_dump(rules), encoding="utf-8")
+        return rules
+
+    first = write_rules(_without_ceiling(YEARS_GATE), 2)
+    (cfgdir / "profile.yaml").write_text(yaml.safe_dump(PROFILE), encoding="utf-8")
+    cfg = Config(root=root, settings={}, rules=first, profile_doc=copy.deepcopy(PROFILE))
+    connection = db_mod.connect(cfg.db_path)
+    connection.execute(
+        "INSERT INTO employer (id, key, display_name) VALUES (1, 'acme', 'Acme')")
+    titles = {"Years Engineer": "5", "Ceiling Engineer One": "40",
+              "Ceiling Engineer Two": "40"}
+    _watch(connection, "workday")
+    _serve(monkeypatch, "workday", [
+        _workday_item(t, f"We ask for {v} years of experience. You run Kubernetes.")
+        for t, v in titles.items()])
+    _run(connection, cfg)
+    for title, value in titles.items():
+        pid = _id(connection, title)
+        _forget_text(connection, pid)
+        row = _years_row(connection, pid)
+        _precondition(row is not None and row[2] == value,
+                      f"first sight stored {value!r} on {title!r}, got {row}")
+    connection.close()
+
+    write_rules(YEARS_GATE, 5)
+    assert cli_mod.main(["--root", str(root), "--config-dir", str(cfgdir), "relabel"]) == 0
+    out = capsys.readouterr().out
+    assert "rules that read the body NOT re-evaluated" in out
+    found = {}
+    for phrase in ("dropped", "kept uncompared", "kept above the ceiling"):
+        match = re.search(rf"(\d+) {phrase}\b", out)
+        assert match, f"no '<n> {phrase}' in the relabel output:\n{out}"
+        found[phrase] = int(match.group(1))
+    assert found == {"dropped": 1, "kept uncompared": 0, "kept above the ceiling": 2}, out
+    assert any(all(p in line for p in found) for line in out.splitlines()), (
+        f"the three counts are not on one line:\n{out}")
+
+
+def test_d6_an_above_ceiling_figure_is_kept_even_when_the_limit_is_missing(
+        conn, tmp_path, monkeypatch):
+    """T8, the order of the three outcomes: the ceiling is tested before the limit is
+    ever read, so a figure above it is kept even though comparing it would drop it.
+    Two phases: first sight with the limit and no ceiling, so "40" is stored; relabel
+    with `ignore_above: 25` and the limit gone."""
+    body = "We ask for 40 years of experience. You will run Kubernetes clusters."
+    textless, _ = _collect_twins(conn, tmp_path, monkeypatch,
+                                 _years_config(tmp_path, 2, _without_ceiling(YEARS_GATE)),
+                                 body, twin_title=None)
+    _years_precondition(conn, textless, None, "40")
+
+    cfg = _years_config(tmp_path, None, YEARS_GATE_NOW)
+    _precondition("max_years_experience" not in cfg.rules["profile"]
+                  and cfg.rules["rules"][-1]["compare"]["ignore_above"] == 25,
+                  "at relabel the ceiling is 25 and the limit is absent")
+    stats = run_mod.relabel(conn, cfg)
+    assert _years_row(conn, textless) == ("gate", "blocking", "40",
+                                          YEARS_GATE_NOW["explain"], "rules", None)
+    assert stats.get("kept_above_ceiling") == 1
+    assert stats.get("dropped_by_compare") == 0
+    assert stats.get("kept_uncompared") == 0
+
+
+def test_d6_a_rule_with_no_ceiling_is_still_compared(conn, tmp_path, monkeypatch):
+    """`ignore_above` is optional. A rule without one has no ceiling to be above, so
+    its stored figure is compared like any other: a ceiling predicate that read "no
+    ceiling" as "above it" would keep every such label, which is the D6 defect back."""
+    textless, twin = _collect_twins(conn, tmp_path, monkeypatch,
+                                    _years_config(tmp_path, 2, _without_ceiling(YEARS_GATE)),
+                                    YEARS_BODY)
+    _years_precondition(conn, textless, twin, "5")
+
+    cfg = _years_config(tmp_path, 5, _without_ceiling(YEARS_GATE_NOW))
+    _precondition("ignore_above" not in cfg.rules["rules"][-1]["compare"],
+                  "at relabel the rule has no ceiling")
+    stats = run_mod.relabel(conn, cfg)
+    row = _years_row(conn, textless)
+    assert row is None, "5 years no longer exceeds a limit of 5"
+    assert row == _years_row(conn, twin), "the textless posting agrees with its twin"
+    assert stats.get("dropped_by_compare") == 1
+    assert stats.get("kept_above_ceiling") == 0
+    assert stats.get("kept_uncompared") == 0
