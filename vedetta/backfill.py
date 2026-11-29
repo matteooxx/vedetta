@@ -6,9 +6,9 @@ included, as `raw`, and builds the text from it with one formula
 the listing entry, without a description, and the sitemap adapter drops it on
 purpose: for them there is no body anywhere, and the posting stays on rule B of
 `run.relabel`. A Greenhouse `raw` that is not readable JSON is counted apart and stays
-on rule B too. The run no longer produces one (it stores `raw` whole or not at
-all), but a cell cut at 200,000 characters by an older run can still be in an old
-database.
+on rule B too. The run no longer produces one (the writer always stores readable JSON,
+and absent means the text `{}`; a NULL can only come from a legacy row), but a cell cut
+at 200,000 characters by an older run can still be in an old database.
 
 The platform is the one of the posting's first sighting: the item that created the
 posting is the one whose `raw` was stored. Reading Workday's `raw` through the

@@ -650,8 +650,9 @@ any more, so the cut did not corrupt labels, but the cell stayed unreadable:
 **The decision, the operator's.** Remove the bound, rather than lower it or handle the
 overflow. `posting.raw` is now **readable JSON or absent**: `{}` means the adapter had
 nothing, and a cut cell can only predate the patch. **The price, owned:** nothing caps the
-column now. There is no note, no count and no check, and its growth shows only as a larger
-database, which nothing reports.
+column now. There is no note, no count and no check, and its growth was written
+here as showing only as a larger database, which nothing reports; **that was false by
+omission, see the corrections below**.
 
 **The census, read-only on production after run 78, 2026-11-29.** Every figure is from that
 one state. `posting.raw`: **18,997 postings**; **0** NULL; **0** empty; **0** cells at or
@@ -687,8 +688,8 @@ bound; a posting with no `raw` is stored as the two braces; a Greenhouse `text` 
 is `None` and raises nothing. The fifth is in `tests/test_relabel.py`, because it needs
 that file's machinery: a cut cell, forged after the run on a posting whose stored text has
 been removed, is still counted apart by `backfill` - the one test here that had to stay
-green both before and after the patch. Suite: **690 passed, 4 xfailed, 0 skipped** on the author's PC. The reason
-for that number: the frozen production-schema fixture was copied from the server into
+green both before and after the patch. Suite: **690 passed, 4 xfailed, 0 skipped** on the author's PC at
+`bc96d75` (692 after `a63b9ee`, see the finding below). The reason for that number: the frozen production-schema fixture was copied from the server into
 `tests/fixtures/` for this work (schema only, no data rows, gitignored), so four tests that
 normally skip now run. **On a clean clone the suite says 686 passed, 4 skipped.** Both
 numbers are right.
@@ -714,6 +715,52 @@ it said M1 would kill 2 and M6 would kill 1.
   anything the project runs.
 - **The bound never fired here.** The largest payload ever seen is a quarter of it, so that
   the removal costs nothing today says nothing about a payload that would have crossed it.
+- **The schema contract comment will never appear in production's stored schema text.**
+  `CREATE TABLE IF NOT EXISTS` is a no-op on an existing table, so the comment lives in the
+  source and in newly created databases only. A reader querying production's `sqlite_master`
+  will not find it.
+- **The cost of an unbounded `raw` is not only disk.** `facets.py` selects `p.*` for up to
+  200 rows per `/postings` page and `digest/rebuild.py` does the same once per run, so every
+  cell passes through memory. The statement above that its growth "shows only as a larger
+  database" was false by omission. The impact is low at today's sizes (largest cell 50,515
+  characters), and nothing measures it.
+- **One of the forged cells is deliberately not a shape the old code produced.** The test
+  that forges at 150,000 characters was built that way on purpose, so that it holds both
+  before and after the patch; the byte-for-byte sha256 equivalence with what the pre-patch
+  writer really stored therefore covers only the forgeries cut at 200,000.
+
+**A surviving mutation, found by the final review and closed.** The review invented a
+seventh mutation: deleting the `if raw` guard in `reread._entry` left the whole suite green,
+although two docstrings in that file call the guard load-bearing. Without it
+`json.loads(None)` raises `TypeError`, which the `except ValueError` beneath does not catch,
+so one row with a NULL `raw` would have stopped the whole `reread-text` command. Commit
+`a63b9ee` closed it with two tests, one on the function and one end to end, and both die to
+that mutation with that `TypeError`. The suite is **692 passed, 4 xfailed, 0 skipped**. The
+plan's "guard window" asked for a comment, when the gap was the absence of a test: the
+comment already existed.
+
+**Corrections to this record and to the commit messages of the branch.** Commits are not
+amended, so the false claims are named here.
+
+- `96f784f` claimed that `docs/data-model.md` now says `raw` is the platform payload, kept
+  verbatim, and that this had become true. It had not. The sitemap adapter stores `raw` as
+  the item without its `description` key (it builds the dict by filtering that key out),
+  which is 9,284 of 18,997 postings, the largest platform by count, and an old database can
+  also hold a cut cell. So `raw` is not verbatim, for a reason unrelated to the bound this
+  patch removed. The column's comment now says the payload as the adapter chose to keep it.
+- `96f784f` also said the four `[prod]` tests that skip without the fixture "are the four
+  that compare the schema text stored by SQLite", and that without the fixture an error in
+  the schema comment would have passed locally. That is wrong about those tests. Only one of
+  them compares `sqlite_master.sql` for tables the schema knows; another compares it only
+  for an orphan table the schema does not define; the other two compare rows and perform
+  inserts. What the fixture buys is a run of those four tests against a production-shaped
+  database, which is worth having, but they are not four schema-text comparisons.
+- `96f784f` also said line numbers had been removed from the prose. Three places still
+  cited `backfill.py` by line number, and that commit lengthened the module docstring by two
+  lines, so the citations were already wrong: the docstring of the `greenhouse_text` test in
+  `tests/test_raw_bound.py`, one sentence in `docs/adding-an-adapter.md` and one in
+  `docs/adding-a-sector.md`. All three now name the function or the opening docstring of
+  `vedetta/backfill.py`. These were not part of D12's count of `run.py:<line>` citations.
 
 **Left open, and not this patch's to decide:** whether Greenhouse's `raw` should carry
 `content` at all (D11), the `run.py:<line>` citation sweep (D12), and two stale comments in
@@ -736,11 +783,18 @@ The decision to name: whether the payload stored for a Greenhouse posting keeps 
 drops it, or keeps it some other way. It changes what is stored for a source that is polled
 every run, it is a data-model change and has its own window; it is for the operator.
 
-### D12 — The `run.py:<line>` citations are wrong in 9 files **open, a sweep**
+### D12 — The `run.py:<line>` citations are wrong in 8 files **open, a sweep**
 
-D4's patch inserted 14 lines above the `INSERT INTO posting`, so **38 citations of the form
-`run.py:<number>` past that point are now wrong across 9 files**, 40 if the two `, :NNN`
-continuations are counted, **five of them in live code, in `vedetta/reread.py`**. The honest
+D4's patch inserted 14 lines above the `INSERT INTO posting`. **Measured at `a63b9ee`:
+36 first-position citations of the form `run.py:<number>` past that point**, 38 counting
+the two `, :NNN` continuations, **across 8 tracked files**, **4 of them in
+`vedetta/reread.py`**, plus one in `tests/test_reread.py` that an earlier count wrongly added
+to `reread.py`'s total. **The earlier figures in this record were wrong, and the commit
+messages disagree with each other:** `c5000fb` said 39, while `bc96d75` and this entry said
+38, 40 with continuations, 9 files and five in `vedetta/reread.py`. The numbers moved
+because later commits on this branch removed some of the citations. This is the
+mixed-states error again, two counts taken at different moments and reported as one, which
+is the same mistake this patch's own record criticises the plan for. The honest
 version: several were **already** wrong before this patch, so the accurate claim is that each
 shifted by a further 14, not that D4 broke 38 correct citations. The project's standing
 decision is to cite functions, not numbers, because a number is wrong at the next patch.
@@ -757,9 +811,11 @@ be re-checked at the same time.
 
 ### D14 — An obsolete comment in `tests/test_migrate_existing_db.py` **open, comment only**
 
-It says both frozen schemas already have every column in `MIGRATIONS`. That is false for the
-production schema, where the migration really does add `source.params`, which is why `source`
-is the one pre-existing object whose stored text changes on connect. The behaviour is correct
+It says both frozen schemas already have every column in `MIGRATIONS`. That is false for
+**both** schemas: neither has `source.params`, and the migration adds it to each. (An earlier
+version of this entry said the comment was false for the production schema only, which
+understated it.) For production it is also why `source` is the one pre-existing object whose
+stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
 ### D5 — A live `greenhouse` source had the wrong identifier **done 2026-11-28: closed by configuration, and the employer is now reported as unwatched**

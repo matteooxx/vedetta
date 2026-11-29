@@ -218,9 +218,9 @@ def test_d4_a_posting_with_no_raw_is_stored_as_the_text_braces(
 
 def test_d4_greenhouse_text_of_none_is_none_and_raises_nothing():
     """The guard is the `if raw` in `json.loads(raw) if raw else None`
-    (backfill.py:48). `json.loads(None)` raises TypeError, which the `except
-    ValueError` below it does not catch, so without the guard the whole command
-    would stop on the first posting with no raw."""
+    (in `greenhouse_text`, `vedetta/backfill.py`). `json.loads(None)` raises
+    TypeError, which the `except ValueError` below it does not catch, so without
+    the guard the whole command would stop on the first posting with no raw."""
     assert greenhouse_text(None, "T") is None
 
 

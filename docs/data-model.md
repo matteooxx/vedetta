@@ -182,7 +182,7 @@ CREATE TABLE posting (
   closed_run     INTEGER REFERENCES run(id),
   is_pipeline    INTEGER,                  -- talent pool rather than an opening
   dup_of         INTEGER REFERENCES posting(id),  -- suspected duplicate, NOT merged
-  raw            TEXT                      -- the platform payload, kept verbatim
+  raw            TEXT                      -- the payload as the adapter chose to keep it
 );
 
 -- Every time a route saw a posting. The audit trail for redundancy.

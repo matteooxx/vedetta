@@ -61,7 +61,8 @@ What changed with P4:
   (`run.py:635-639`). A rule you add today does not reach the body of a posting that has
   no stored text; it is judged on the title (`run.py:641`). `vedetta backfill-text`
   (`cli.py:245-273`; reports only, `--apply` writes) rebuilds the text for Greenhouse
-  postings alone (`backfill.py:3-9`, `:78-80`).
+  postings alone (the opening docstring of `vedetta/backfill.py`, and the loop in
+  `backfill` that counts each posting as `with_text`, `without_text` or `unreadable`).
 
 Commands I ran for this page: `python -m vedetta.cli --help`, `... relabel --help` and
 `... backfill-text --help`. I did **not** run `relabel` or `backfill-text` against a

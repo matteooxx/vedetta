@@ -675,7 +675,8 @@ Append-only. One line per change, newest at the bottom.
   branch `d4-raw-intero` (`3e66d62`, `c5000fb`, `96f784f`), **not pushed and not deployed**.
   **Operator's decision:** remove the bound rather than lower it or handle the overflow.
   **The price:** nothing caps the column now, and there is no note, no count and no check;
-  its growth shows only as a larger database, which nothing reports. **Census, read-only on
+  its growth was written here as showing only as a larger database, which nothing
+  reports (false by omission, see the correction below). **Census, read-only on
   production after run 78, 2026-11-29** (every figure from that one state): 18,997
   postings, 0 NULL, 0 empty, 0 at or over 200,000 characters, 0 that fail to parse, median
   1,051, 90th percentile 13,428, 99th 22,374, **largest 50,515**, a quarter of the removed
@@ -701,3 +702,28 @@ Append-only. One line per change, newest at the bottom.
   growth; and the bound never fired here. Opened, not decided: D11 (should Greenhouse's
   `raw` carry `content` at all), D12 (the `run.py:<line>` citation sweep), D13 and D14 (two
   stale test comments). `docs/improvements-backlog.md` (D4, D11-D14) records the same.
+
+  **Correction to the entry above, same day, same branch.** Figures: the suite is **692
+  passed, 4 xfailed, 0 skipped** after `a63b9ee`, and D12's counts were wrong (measured at
+  `a63b9ee`: 36 citations, 38 with continuations, 8 files, 4 in `vedetta/reread.py`; `c5000fb`
+  said 39 and `bc96d75` said 38 and 40, 9 files, five, which is two counts from different
+  moments reported as one). D14's comment is false for both frozen schemas, not only
+  production: neither has `source.params`. Claims that were false: (1) `96f784f` said `raw`
+  is the whole platform payload; in fact the sitemap adapter stores the item without its
+  `description` key, which it already folded into the text (9,284 of 18,997 postings), so
+  `raw` is the payload as the adapter chose to keep it. (2) `96f784f` said the
+  four `[prod]` tests are schema-text comparisons; one compares `sqlite_master.sql` for known
+  tables, one only for an orphan table, two compare rows and insert. The fixture buys a run
+  against a production-shaped database. (3) "Its growth shows only as a larger database" was
+  false by omission: `facets.py` selects `p.*` for up to 200 rows per `/postings` page and
+  `digest/rebuild.py` once per run, so every cell passes through memory; low impact at today's
+  sizes, and nothing measures it. Also not established: the schema contract comment never
+  reaches production's stored schema text (`CREATE TABLE IF NOT EXISTS` is a no-op on an
+  existing table), and the 150,000-character forged cell was deliberately not a shape the old
+  code produced, so the sha256 equivalence covers only the forgeries cut at 200,000. **A
+  seventh mutation, found by the final review and closed:** deleting the `if raw` guard in
+  `reread._entry` left the suite green, and without it a NULL `raw` raises `TypeError`
+  (`json.loads(None)`), which `except ValueError` does not catch, stopping the whole
+  `reread-text` command. `a63b9ee` added two tests, one on the function and one end to end,
+  both dying to that mutation with that `TypeError`; the gap was a missing test, where the
+  plan asked for a comment that already existed.
