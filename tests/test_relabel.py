@@ -1149,6 +1149,14 @@ def test_d6_relabel_prints_the_three_counts(tmp_path, monkeypatch, capsys):
     assert cli_mod.main(["--root", str(root), "--config-dir", str(cfgdir), "relabel"]) == 0
     out = capsys.readouterr().out
     assert "rules that read the body NOT re-evaluated" in out
+    # M7c (revert the sentence to its pre-5ab0eb8 wording, false since 9b408b3): the
+    # substring above stays green when it comes back. Before the positive check below,
+    # so that a revert is caught here and this absence is a defence that is reached.
+    assert "their stored verdicts stay, labels and their absence," not in out, out
+    assert ("with one exception: a kept numeric label whose stored figure no longer "
+            "passes its rule's current `compare` is removed") in out, out
+    # M7b (delete the one-way warning): only that line says this.
+    assert "will NOT bring it back on a posting without a text" in out, out
     found = {}
     for phrase in ("dropped", "kept uncompared", "kept above the ceiling"):
         match = re.search(rf"(\d+) {phrase}\b", out)
