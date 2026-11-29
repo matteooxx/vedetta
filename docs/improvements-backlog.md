@@ -769,9 +769,11 @@ poll and is never recorded. The plan names this exception at
 counted at `sitemap.py:119`, *before* the page is fetched at `:120`, and `_read_detail`
 returns `None` on a transport error (`sitemap.py:252`), on a non-200 (`:254`) and on a page
 carrying no `JobPosting` markup (`:277`). **Any** URL in one of those three states spends
-budget and is never recorded - no empty title needed, no malformed entry needed, just a page
-that does not answer or does not carry the markup. A handful of them at the head of a large
-sitemap can stop the rest of the board being read at all.
+budget and is never recorded - no malformed entry needed, just a page that does not answer or
+does not carry the markup. The narrow opening above applies here too, as a fourth state:
+`title=(item.get("title") or "").strip()` (`sitemap.py:266`), so markup with an empty title
+is dropped by the same `reconcile` rule. A handful of URLs in any of the four states, at the
+head of a large sitemap, can stop the rest of the board being read at all.
 
 The symptom is a poll note that recurs with a count that does not fall - but note that the
 count **can** fall while a subset starves for ever, so a falling count is not proof of
