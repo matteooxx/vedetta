@@ -17,6 +17,7 @@ import json
 import pytest
 
 from vedetta import db as db_mod
+from vedetta import reread
 from vedetta import run as run_mod
 from vedetta.adapters.base import RawPosting
 from vedetta.adapters.greenhouse import GreenhouseAdapter
@@ -221,3 +222,15 @@ def test_d4_greenhouse_text_of_none_is_none_and_raises_nothing():
     ValueError` below it does not catch, so without the guard the whole command
     would stop on the first posting with no raw."""
     assert greenhouse_text(None, "T") is None
+
+
+def test_d4_reread_entry_of_none_is_none_and_raises_nothing():
+    """`reread._entry` must answer None for a posting whose raw is NULL.
+
+    What holds that is the `if raw` in front of `json.loads`. Without it,
+    `json.loads(None)` raises TypeError, and the `except ValueError` beneath it
+    does not catch a TypeError, so a single row with a NULL raw would escape the
+    function and stop the whole reread command. The guard looks like tidiness and
+    is not; this is the test that fails when someone tidies it away.
+    """
+    assert reread._entry(None) is None

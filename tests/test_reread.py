@@ -575,6 +575,38 @@ def test_a_raw_that_will_not_parse_is_counted_apart_and_asked_nothing(
     assert _dump(cfg.db_path) == before
 
 
+def test_a_null_raw_is_counted_apart_and_asked_nothing(
+        tmp_path, monkeypatch, no_waiting):
+    """A posting whose `raw` is SQL NULL must not stop the command.
+
+    The column allows NULL, and `json.loads(None)` raises `TypeError`, which the
+    `except ValueError` in `_entry` does not catch; only the `if raw` guard in
+    front of it keeps one such row from aborting the whole loop. The unit test
+    pins `_entry` alone - this one pins the loop that calls it. Like a `raw` that
+    will not parse, the row cannot be shown to be listing-only, so it is counted
+    as unreadable, nothing is asked, and the row is left alone.
+    """
+    conn, cfg = _setup(tmp_path, monkeypatch, workday=[_thin_workday()])
+    conn.execute("UPDATE posting SET raw = NULL")
+    conn.commit()
+    stored = conn.execute(
+        "SELECT raw, typeof(raw) FROM posting").fetchall()
+    _precondition(len(stored) == 1, "there is not exactly one posting")
+    _precondition(stored[0][0] is None and stored[0][1] == "null",
+                  "the forged raw is not SQL NULL")
+    before = _dump(cfg.db_path)
+    tenant = _Tenant([ADVERT_200])
+
+    report = _run_reread(conn, cfg, monkeypatch, workday=tenant, apply=True)
+
+    assert report.examined == 1
+    assert report.unreadable == 1
+    assert report.thin == 0, "it was never claimed to be listing-only"
+    assert report.asked == 0
+    assert tenant.asked == []
+    assert _dump(cfg.db_path) == before
+
+
 # --- selection: which rows are counted at all -------------------------------------
 
 def test_a_dry_run_counts_the_listing_only_rows_and_nothing_else(
