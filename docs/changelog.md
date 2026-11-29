@@ -706,8 +706,11 @@ Append-only. One line per change, newest at the bottom.
   **Correction to the entry above, same day, same branch.** Figures: the suite is **692
   passed, 4 xfailed, 0 skipped** after `a63b9ee`, and D12's counts were wrong (measured at
   `a63b9ee`: 36 citations, 38 with continuations, 8 files, 4 in `vedetta/reread.py`; `c5000fb`
-  said 39 and `bc96d75` said 38 and 40, 9 files, five, which is two counts from different
-  moments reported as one). D14's comment is false for both frozen schemas, not only
+  said 39 and `bc96d75` said 38 and 40, 9 files, five in `reread.py`, which is three
+  figures from different moments reported as one). On a clean clone the suite is **688
+  passed, 4 skipped, 4 xfailed**, which supersedes the 686 carried by the messages of
+  `a63b9ee` and `c8f776c`; the 686 in the `bc96d75`-dated entry above is correct for that
+  commit. D14's comment is false for both frozen schemas, not only
   production: neither has `source.params`. Claims that were false: (1) `96f784f` said `raw`
   is the whole platform payload; in fact the sitemap adapter stores the item without its
   `description` key, which it already folded into the text (9,284 of 18,997 postings), so

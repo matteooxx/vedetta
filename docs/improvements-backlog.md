@@ -687,12 +687,18 @@ oversized payload is stored whole; escaping can push the serialised text past th
 bound; a posting with no `raw` is stored as the two braces; a Greenhouse `text` of `None`
 is `None` and raises nothing. The fifth is in `tests/test_relabel.py`, because it needs
 that file's machinery: a cut cell, forged after the run on a posting whose stored text has
-been removed, is still counted apart by `backfill` - the one test here that had to stay
-green both before and after the patch. Suite: **690 passed, 4 xfailed, 0 skipped** on the author's PC at
-`bc96d75` (692 after `a63b9ee`, see the finding below). The reason for that number: the frozen production-schema fixture was copied from the server into
-`tests/fixtures/` for this work (schema only, no data rows, gitignored), so four tests that
-normally skip now run. **On a clean clone the suite says 686 passed, 4 skipped.** Both
-numbers are right.
+been removed, is still counted apart by `backfill`. What is distinctive about it is that it
+has to keep exercising a shape the run path can no longer produce, which is why it is
+forged. Suite: **690 passed, 4 xfailed, 0 skipped** on the author's PC at `bc96d75` (692
+after `a63b9ee`, see the finding below). The reason for that number: the frozen
+production-schema fixture was copied from the server into `tests/fixtures/` for this work
+(schema only, no data rows, gitignored), so four tests that normally skip now run. **On a
+clean clone the suite said 686 passed, 4 skipped at `bc96d75`, and that was right for that
+commit.** After `a63b9ee` added two tests it is **688 passed, 4 skipped, 4 xfailed**,
+measured on an export of `c8f776c` with no production fixture, by the reviewer and then
+independently by the author: 692 minus the four `[prod]` cases that skip when the frozen
+schema is absent. **The commit messages of `a63b9ee` and of `c8f776c` both say 686**; that
+figure was carried forward without being re-measured, and it is wrong for those commits.
 
 **Mutations**, each applied to the committed patch and reverted, all six dead for the right
 reason. M1, restore the slice: killed 4 tests. M2, `[:400000]`: 1. M3, store `None` for an
@@ -788,13 +794,15 @@ every run, it is a data-model change and has its own window; it is for the opera
 D4's patch inserted 14 lines above the `INSERT INTO posting`. **Measured at `a63b9ee`:
 36 first-position citations of the form `run.py:<number>` past that point**, 38 counting
 the two `, :NNN` continuations, **across 8 tracked files**, **4 of them in
-`vedetta/reread.py`**, plus one in `tests/test_reread.py` that an earlier count wrongly added
-to `reread.py`'s total. **The earlier figures in this record were wrong, and the commit
-messages disagree with each other:** `c5000fb` said 39, while `bc96d75` and this entry said
-38, 40 with continuations, 9 files and five in `vedetta/reread.py`. The numbers moved
-because later commits on this branch removed some of the citations. This is the
-mixed-states error again, two counts taken at different moments and reported as one, which
-is the same mistake this patch's own record criticises the plan for. The honest
+`vedetta/reread.py`**, plus one in `tests/test_reread.py`. **The earlier figures in this
+record were wrong, and the commit messages disagree with each other:** `c5000fb` said 39,
+while `bc96d75` and this entry said 38, 40 with continuations, 9 files and five in
+`vedetta/reread.py`. The three figures were taken at different commits of this branch, and
+commits in between removed some of the citations. **The earlier counts cannot now be
+reconstructed from the record:** the "9 files" is only reached if the gitignored
+`CHECKPOINT.md` is counted, which the record never said. This is the mixed-states error
+again, counts taken at different moments and reported as one, which is the same mistake
+this patch's own record criticises the plan for. The honest
 version: several were **already** wrong before this patch, so the accurate claim is that each
 shifted by a further 14, not that D4 broke 38 correct citations. The project's standing
 decision is to cite functions, not numbers, because a number is wrong at the next patch.
