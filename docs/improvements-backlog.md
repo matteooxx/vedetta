@@ -869,6 +869,74 @@ understated it.) For production it is also why `source` is the one pre-existing 
 stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
+### D15 — A disabled source leaves its postings open **open, nothing decided**
+
+Found on 2026-11-30 while measuring something else. **Measured on production after run
+79 by the orchestrator, read-only; the code facts were read in the repository.**
+Counts, dates and platforms only: nothing here names the employer or its sources.
+
+**What this adds to D5**, so nobody has to check. D5 (closed) covers the cause and the
+reporting: the 404, the disabling, the unverified replacement, and that `unwatched`
+reaches the digest and the dashboard. It does not cover the consequence, which is this
+entry: 152 postings stay counted and listed as open, because `closed_run IS NULL` is
+what the dashboard, `facets` and `insights` filter on and none of them knows about
+`unwatched`. The digest lists the employer as unwatched while the views show 152 of
+its openings as live, and nothing says for how long.
+
+**The state.** One Greenhouse source has `source.enabled = 0`, with
+`verified_on = 2026-10-07`, and its employer is still enabled. Its last eight polls,
+runs 53 to 60, were all `error` with `http_status=404` and a message saying the board
+was not found and the identifier is wrong. It has not been polled since run 60. Run
+79 had 35 eligible sources and polled 35. That is the run working as designed: the
+selection (`verified_sources`, in `run.py`) takes only sources with `s.enabled = 1
+AND e.enabled = 1 AND s.verified_on IS NOT NULL`, so a disabled source is never in it.
+It is the one source in the database that is verified but not eligible.
+
+**What stays open.** That employer is the only one with open postings and no poll at
+all in run 79: **152 postings, last sighted in run 49, 2026-11-02**. `close_missing`
+(`run.py`) closes an employer's postings only if that employer has at least one `ok`
+poll in the run and none that is `error` or `partial`; an employer with no poll in the
+run is not in its list, so nothing is closed. That is deliberate (ADR-0012, and D10
+says not to change it). Its reasoning is written for a source that is failing for now.
+For a source that is disabled for good, nothing ever ends it, so the 152 stay open.
+
+**What does report it, and what it leaves out.** The employer is not silent. Its
+second source, on a different platform, has `enabled = 1` and `verified_on = NULL`,
+which is by design stored and never polled (the schema comment in `db.py`). So the
+employer has no source that is both enabled and verified, `unwatched` (`run.py`)
+lists it, and that list reaches the digest (`NOT WATCHED - no confirmed route exists
+for these employers`, in `digest/render.py`) and the dashboard (`Not watched`). D5
+records how it got there. What the report does not carry:
+
+- how long ago the employer was last looked at, or that a source was disabled rather
+  than never confirmed. The line is the employer name and its careers URL;
+- that postings of that employer are still counted as open. The open-postings count on
+  the dashboard (`web/app.py`), the facets (`facets.py`) and the insights
+  (`insights.py`) filter on `closed_run IS NULL` and do not look at `unwatched`, so
+  the 152 are counted and listed like any other open posting.
+
+A search of `vedetta/` for anything else that reports a source configured but not
+eligible found only that `vedetta init` counts sources **without** `verified_on`,
+and `vedetta check` (`db.check`) reports no source count at all, so a source disabled
+after being verified is in neither. No test asserts the `NOT WATCHED` text; the two
+that mention `unwatched` pass it empty.
+
+**Relation to D10.** Same family: there the digest cannot tell "new to the world" from
+"new to us because the source was down". Here it cannot tell "this employer has no
+openings" from "we stopped looking at this employer a month ago" for the postings, but
+unlike D10 the employer does appear, in the not-watched list.
+
+**For the operator, as alternatives and not recommended.** Correct the identifier on
+the original platform, which is what failed with the 404; or write the adapter for the
+second platform, which this build does not have (D5 records that), so that source
+cannot be verified into use until it exists; or decide the 152 are stale and close
+them deliberately; or leave it, since the employer is already listed as unwatched and
+the gap is visible. Each is a decision, and this entry takes none. There may be
+other employers in the same state; the operator would know.
+
+The employer is deliberately not named, because this repository is public; the
+identifying detail is in the operator's own notes.
+
 ### D5 — A live `greenhouse` source had the wrong identifier **done 2026-11-28: closed by configuration, and the employer is now reported as unwatched**
 
 Reported from the operator's production watchlist: the source failed on every run with
