@@ -72,6 +72,13 @@ WD_PATH = "/job/Dublin/Platform-Engineer_R101"
 WD_ENTRY = {"title": "Platform Engineer", "externalPath": WD_PATH,
             "locationsText": "Dublin, Ireland", "postedOn": "Posted Today",
             "bulletFields": ["R101"]}
+# The listing hiding a multi-site posting behind a COUNT. `_IS_COUNT` matches
+# it (`workday.py:28`), so `_read_entry` substitutes the detail document's
+# real places for it - which changes the text with no advert in sight.
+WD_COUNTED = {"title": "Platform Engineer", "externalPath": WD_PATH,
+              "locationsText": "2 Locations", "postedOn": "Posted Today",
+              "bulletFields": ["R101"]}
+
 # The same board's entry for a posting Workday served with no `externalPath`: there
 # is no advert to ask for, which is what NOT_ASKED reports (`workday.py:34-59`).
 WD_PATHLESS = {"title": "Platform Engineer", "locationsText": "Dublin, Ireland",
@@ -143,13 +150,18 @@ def _thin_smartrecruiters() -> RawPosting:
         raw=SR_ENTRY)
 
 
-def _short_greenhouse() -> RawPosting:
-    """Greenhouse, and short. `backfill-text`'s business, never this command's."""
+def _short_greenhouse(title: str = "Data Engineer") -> RawPosting:
+    """Greenhouse, and short. `backfill-text`'s business, never this command's.
+
+    `title` is a parameter for one case only: given the Workday row's title it
+    reconciles into the same posting by rule 2, which is how the unaccounted
+    population is built.
+    """
     return RawPosting(
-        platform_key="101", title="Data Engineer", location="Dublin, Ireland",
+        platform_key="101", title=title, location="Dublin, Ireland",
         url="https://boards.greenhouse.io/acme/jobs/101",
-        published_at="2026-11-01", text="Data Engineer",
-        raw={"id": 101, "title": "Data Engineer"})
+        published_at="2026-11-01", text=title,
+        raw={"id": 101, "title": title})
 
 
 # --- stand-in HTTP clients --------------------------------------------------------
@@ -201,7 +213,15 @@ class _Tenant:
 ADVERT_200 = _Detail(200, {"jobPostingInfo": {"jobDescription": f"<p>{ADVERT}</p>"}})
 # A 200 that holds no advert: they answered, and the answer was empty. No location
 # either, so the listing's location is not replaced and the text cannot change.
+# That last clause is what makes this the EASY half of "no advert"; the hard
+# half is PLACE_NO_ADVERT below, where the text does change.
 EMPTY_200 = _Detail(200, {"jobPostingInfo": {"jobDescription": ""}})
+
+# A 200 that holds no advert and a real place. Against WD_COUNTED this
+# substitutes the location, so the text changes while no advert is read - the
+# one way a row can look rewritten without having gained anything.
+PLACE_NO_ADVERT = _Detail(200, {"jobPostingInfo": {
+    "jobDescription": "", "location": "Dublin, Ireland"}})
 
 
 @pytest.fixture
@@ -398,6 +418,89 @@ def test_the_seven_rows(tmp_path, monkeypatch, no_waiting, answers, bucket,
             "the row is left byte-identical, and so is everything else")
 
 
+# --- a place without an advert is not a rewrite -----------------------------------
+
+def test_a_place_without_an_advert_is_not_a_rewrite(tmp_path, monkeypatch,
+                                                    no_waiting):
+    """The one case the plan's seven rows do not cover, and the costliest.
+
+    Workday hides a multi-site posting behind "2 Locations" and `_read_entry`
+    substitutes the detail document's real places for that count
+    (`workday.py:257-259`). So a 200 whose `jobDescription` is EMPTY still changes
+    the text. Reading that as a rewrite would say "the advert was read" where none
+    was, write the row, stamp it `late-read`, leave `posting.location` disagreeing
+    with the text - and, the part that decides it, remove the row from this
+    command's population FOR EVER, because its stored text would never equal its
+    listing join again.
+
+    The second run below is the assertion that pins that permanence. No counter
+    catches it: the first run's numbers are identical either way until you ask
+    again.
+    """
+    conn, cfg = _setup(tmp_path, monkeypatch, workday=[_thin_workday(WD_COUNTED)])
+    _precondition(bool(workday_mod._IS_COUNT.match("2 Locations")),
+                  "'2 Locations' is not read as a count, so nothing substitutes")
+    stored = _text_row(conn, "Platform Engineer")[0]
+    _precondition(stored == "Platform Engineer \n2 Locations",
+                  f"the thin row is not the counted listing join: {stored!r}")
+
+    # The trap, made explicit. The re-read text really does differ from the stored
+    # text, so the `posting.text != row["stored_text"]` half of the guard is True
+    # here: only the comparison against the posting's OWN listing parts saves it.
+    probe, probe_status = WorkdayAdapter()._read_entry(
+        _Tenant([PLACE_NO_ADVERT]), WD_BASE, WD_COUNTED, WD_PATH, None)
+    _precondition(probe_status == 200, "the document did not answer 200")
+    _precondition(probe.text != stored,
+                  "the re-read text equals the stored text, so this test cannot "
+                  "tell the two halves of the guard apart")
+    _precondition(probe.location == "Dublin, Ireland",
+                  "the location was not substituted, so there is no trap to catch")
+
+    before = _dump(cfg.db_path)
+    first = _Tenant([PLACE_NO_ADVERT])
+    report = _run_reread(conn, cfg, monkeypatch, workday=first, apply=True)
+
+    assert report.rewritten == 0, "no advert was read, so nothing was rewritten"
+    assert report.no_advert == 1, "they answered, and the answer held no advert"
+    assert report.written == 0
+    assert report.flips == [], "and nothing is offered to the operator to relabel"
+    assert len(first.asked) == 1
+    assert _dump(cfg.db_path) == before, "the row is left byte-identical"
+
+    # Asked again, which is the point: a document with no description today may
+    # carry one tomorrow. Had the first run written, this would read thin 0 / full 1.
+    second = _Tenant([PLACE_NO_ADVERT])
+    again = _run_reread(conn, cfg, monkeypatch, workday=second, apply=True)
+
+    assert again.thin == 1, "the row is STILL listing-only and still selected"
+    assert again.full == 0, "it has not become invisible to this command"
+    assert again.no_advert == 1
+    assert second.asked == [WD_BASE + WD_PATH], "and it is asked about again"
+    assert _dump(cfg.db_path) == before
+
+
+def test_the_smartrecruiters_path_cannot_gain_a_place_from_its_detail(no_waiting):
+    """Why the case above is Workday's alone - checked here, not assumed.
+
+    `_detail` returns `(text, status)` and nothing else (`smartrecruiters.py:151`),
+    so the location in that platform's text comes only from the listing entry. Its
+    returned text can therefore differ from the stored listing join by an appended
+    body and by nothing else, and it needs no equivalent of the guard above.
+
+    The document below shouts a different place and carries no sections at all.
+    """
+    loud = _Detail(200, {"location": {"city": "Reykjavik"},
+                         "jobAd": {"sections": {}}})
+    posting, status = SmartRecruitersAdapter()._read_entry(
+        _Tenant([loud]), "acme-smartrecruiters", SR_ENTRY, SR_ID)
+
+    assert status == 200
+    assert posting.location == "Dublin, ie", "the listing's place, not the document's"
+    assert posting.text == reread_mod.listing_text("smartrecruiters", SR_ENTRY), (
+        "a SmartRecruiters re-read that got no body returns the listing join "
+        "unchanged, so no row of that platform can look rewritten without one")
+
+
 # --- the review's required NOT_ASKED row ------------------------------------------
 
 def test_a_path_less_row_is_filed_as_having_no_advert_to_read(tmp_path, monkeypatch,
@@ -501,6 +604,48 @@ def test_a_dry_run_counts_the_listing_only_rows_and_nothing_else(
     assert report.by_platform["smartrecruiters"] == dict(
         {k: 0 for k in reread_mod.OUTCOMES}, no_advert=1)
     assert report.examined == report.thin + report.full + report.unreadable
+    assert report.unaccounted == [], (
+        "nothing here was merged, so no posting is unaccounted for - the Greenhouse"
+        " row has a title of its own and no sighting through these platforms")
+
+
+def test_a_posting_whose_first_sighting_is_another_adapter_is_counted_and_named(
+        tmp_path, monkeypatch, no_waiting):
+    """Excluded, correctly - and said out loud, which is the part that was missing.
+
+    Reconcile rule 2 merges the Greenhouse posting and the Workday one into ONE
+    posting (same employer, same normalised title and location), and `posting_text`
+    is written only when a posting is NEW (`run.py:509`), so the FIRST sighting owns
+    both the stored `raw` and the stored text. Here that is the Greenhouse one, so
+    there is no Workday listing row to compare and the posting cannot be examined.
+
+    Without the counter it would appear in NO number at all, not even `examined`:
+    an operator who counted this population by SIGHTING, as "postings on source 39",
+    would read a smaller total here and find nothing in the output explaining the
+    difference.
+    """
+    conn, cfg = _setup(tmp_path, monkeypatch, workday=[_thin_workday()],
+                       greenhouse=[_short_greenhouse("Platform Engineer")])
+    _precondition(conn.execute("SELECT count(*) FROM posting").fetchone()[0] == 1,
+                  "the two entries did not reconcile into one posting")
+    seen = [r[0] for r in conn.execute(
+        "SELECT src.platform FROM sighting s JOIN source src ON src.id = s.source_id"
+        " ORDER BY s.id")]
+    _precondition(seen == ["greenhouse", "workday"],
+                  f"the first sighting is not the Greenhouse one: {seen}")
+    before = _dump(cfg.db_path)
+    tenant = _Tenant([ADVERT_200])
+
+    report = _run_reread(conn, cfg, monkeypatch, workday=tenant, apply=True)
+
+    assert report.examined == 0, "it cannot be examined: the raw is Greenhouse's"
+    assert report.thin == 0 and report.full == 0 and report.unreadable == 0
+    assert len(report.unaccounted) == 1, "and yet it is accounted for"
+    assert report.unaccounted[0]["posting_id"] == 1
+    assert report.unaccounted[0]["first_platform"] == "greenhouse"
+    assert report.unaccounted[0]["title"] == "Platform Engineer", "named, not counted"
+    assert tenant.asked == []
+    assert _dump(cfg.db_path) == before
 
 
 def test_a_dry_run_writes_nothing(tmp_path, monkeypatch, no_waiting):
@@ -740,6 +885,9 @@ def test_the_cli_reports_and_writes_nothing_without_apply(wired, capsys):
     assert "still refused   : 1" in out
     # The number the operator is actually choosing, said where they will read it.
     assert "ROWS, not requests" in out
+    # Always printed, zero included, so the operator can look for it.
+    assert ("0 seen through these platforms whose first sighting is another"
+            " adapter's") in out
     assert "450 requests to one tenant" in out
     assert "Nothing written" in out
     # The whole sentence: the dry run's advice is not a substring of the --apply

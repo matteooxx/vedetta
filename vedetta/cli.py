@@ -333,6 +333,22 @@ def cmd_reread_text(args) -> int:
     if report.no_route:
         print(f"    no route        : {report.no_route} (the source no longer "
               f"carries the endpoint or identifier they were collected through)")
+    # Named, not only counted. These are the rows the SELECT cannot reach,
+    # and the operator needs them BEFORE an --apply: a total short of the
+    # one they arrived with is explained here and nowhere else.
+    if report.unaccounted:
+        print(f"  {len(report.unaccounted)} seen through these platforms "
+              f"but NOT examined - the FIRST sighting is another "
+              f"adapter's, so the stored raw is that adapter's shape and "
+              f"carries no listing row to compare. Reconcile rule 2 "
+              f"merged them, and the first sighting is what stored both "
+              f"the raw and the text:")
+        for item in report.unaccounted:
+            print(f"      posting {item['posting_id']} (first seen as "
+                  f"{item['first_platform']}) {item['title']}")
+    else:
+        print("  0 seen through these platforms whose first sighting is "
+              "another adapter's, so no posting is left unaccounted for")
     for platform, counts in sorted(report.by_platform.items()):
         print(f"      {platform:<16} " + ", ".join(
             f"{k.replace('_', ' ')} {v}" for k, v in counts.items() if v))

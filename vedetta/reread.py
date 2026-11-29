@@ -43,9 +43,9 @@ appear in no digest.
 
 THE FIVE BUCKETS, and why the status alone decides them.
 
-"Rewritten" is decided first, by whether the re-read text still equals the listing
-join. A non-200 carries no text, so no row can land in two buckets. Everything else
-is decided by the FINAL status:
+"Rewritten" is decided first, and it means the adapter APPENDED A BODY - not
+merely that the text changed. A non-200 carries no text, so no row can land
+in two buckets. Everything else is decided by the FINAL status:
 
     NOT_ASKED  -> no advert to read, and never will be
     429        -> still refused
@@ -85,6 +85,42 @@ it gets its own line. It is tested for BEFORE any comparison against a real stat
 as `workday.py:47-58` requires: a chain reaching `elif status != 200` first files it
 as a retryable non-200, which is the opposite of what it means.
 
+A DOCUMENT THAT CARRIES A PLACE BUT NO ADVERT IS NOT A REWRITE, and this is the
+one case the plan's seven rows do not cover. Workday's listing hides a
+multi-site posting behind "2 Locations" - 42 of 127 on the first board tested
+(`workday.py:28`, `:253-256`) - and `_read_entry` replaces that count with the
+detail document's real places whenever it has them (`workday.py:257-259`). So a
+200 whose `jobDescription` is EMPTY still changes the text: the title stays,
+and the "2 Locations" beside it becomes "Dublin, Ireland". Nothing was
+read, and the text is not what it was.
+
+Reading that as a rewrite is the worst outcome available here, and not because
+of the text. Four things follow from it: the report says "the advert was read"
+where no advert was read, on the line the operator reads to decide whether to
+apply; `--apply` writes it and stamps `origin` `late-read`; `posting.location`
+keeps the count, so text and column disagree in a way the normal path never
+produces, because first sight stores the substituted location with the text;
+and - the one that decides it - THE ROW IS THEN INVISIBLE TO THIS COMMAND FOR
+EVER. Its stored text no longer equals its listing join, so every later run
+files it as `full`, "left untouched", and asks nothing. A posting that still has
+no advert body would have been permanently removed from the population of the
+only tool built to recover it, and from any audit that looks for listing-only
+text. That is the silence this module exists to prevent, arrived at by writing.
+
+So "holds more" is decided against the returned posting's OWN title and
+location, not only against what is stored: the two differ exactly when a body
+was appended. The row files as "still no advert", nothing is written, and it is
+asked again next time - which is right, because a document with no description
+today may carry one tomorrow.
+
+SmartRecruiters needs none of this, and that was checked rather than assumed:
+its `_detail` returns `(text, status)` and nothing else (`smartrecruiters.py:151`),
+so the location in its text comes only from the listing entry and cannot be
+substituted. Its returned text can differ from the stored listing join by an
+appended body and by nothing else. The comparison is harmless there rather than
+load-bearing: `own` omits `_labels(entry)`, which that platform's join
+includes, so it can never suppress a real rewrite.
+
 AN UNREADABLE `raw`. `raw` is stored `json.dumps(...)[:200000]` (`run.py:278`), so it
 can be cut mid-value and is then not JSON. Such a row cannot be shown to be
 listing-only, and cannot be shown not to be, so it is counted apart and asked
@@ -113,8 +149,9 @@ PLATFORMS = ("workday", "smartrecruiters")
 # report, because it is the number the operator is actually choosing.
 DEFAULT_LIMIT = 150
 
-# One per row examined. The first three are decided without asking anybody; the last
-# five are the buckets, and exactly one of them is reached per row asked about.
+# One per row examined. The first FOUR are decided without asking anybody (`full`,
+# `unreadable`, `past_limit`, `no_route`); the last five are the buckets, and
+# exactly one of them is reached per row asked about.
 OUTCOMES = ("full", "unreadable", "past_limit", "no_route",
             "rewritten", "refused", "not_heard", "no_advert", "never_asked")
 
@@ -134,6 +171,9 @@ class Report:
     never_asked: int = 0   # no externalPath: there is no advert, and never will be
     written: int = 0       # rows the guarded UPDATE really changed
     flips: list = field(default_factory=list)
+    # Seen through one of these platforms, but the FIRST sighting is another
+    # adapter's: not examinable, and counted so it is not silent.
+    unaccounted: list = field(default_factory=list)
     by_platform: dict = field(default_factory=dict)
 
     def count(self, platform: str | None, outcome: str) -> None:
@@ -267,8 +307,22 @@ def _verdict(engine: RuleEngine, profile, text: str, title: str | None,
     (`:341`) and `blocked_by` (`:362`), in that order, all four pure and all four
     under `label_posting`'s own guard (`run.py:327`).
 
-    WITHOUT that guard an unconfigured profile would contribute labels in memory
-    that the stored verdict never had, and every single row would look like a flip.
+    The guard mirrors `label_posting` and is DELIBERATELY REDUNDANT for this
+    verdict. It is worth saying which, because the brief this was built from
+    claimed that without it "every row would look like a flip", and that is
+    false: a flip comes from `blocked_by`, which returns [] whenever
+    `exclude_if` is empty (`profile.py:368-369`), and a non-empty `exclude_if`
+    forces `configured` True (`profile.py:107-108`) - so blocking non-empty
+    implies configured, and the guard cannot change this verdict. Measured:
+    dropping it leaves the whole suite green, and a profile of
+    `{"tracks": {"require_match": True}}` gives `configured` False,
+    `exclude_if` [] and `blocked_by` [] - `track_label` does return
+    `no-target-track`, and `blocked_by` discards it.
+
+    So NO MUTATION CAN DEFEND THIS LINE and none should be expected. It stays
+    because it is the same guard `label_posting` applies, and this function
+    exists to decide exactly as that one does; if `blocked_by` ever stopped
+    short-circuiting on an empty `exclude_if`, it would start to matter.
 
     Skills are excluded. This project shows a skills difference and never judges on
     it, so a change there is not a flip.
@@ -295,6 +349,7 @@ def reread(conn, config, apply: bool = False,
     `limit` counts ROWS, not requests. Each row can cost three attempts.
     """
     report = Report(limit=limit)
+    marks = ",".join("?" * len(PLATFORMS))
     # The platform is the one of the posting's FIRST sighting - the item that created
     # the posting is the one whose `raw` was stored (`backfill.py:11-14`) - and the
     # collapsing `WITH first AS (...)` is copied from `backfill.py:64-73` rather than
@@ -315,8 +370,46 @@ def reread(conn, config, apply: bool = False,
             JOIN first f ON f.posting_id = p.id
             JOIN sighting s ON s.id = f.id
             JOIN source src ON src.id = s.source_id
-            WHERE src.platform IN ({','.join('?' * len(PLATFORMS))})
+            WHERE src.platform IN ({marks})
             ORDER BY p.id""", PLATFORMS).fetchall()
+
+    # The rows this command cannot examine and must account for anyway.
+    #
+    # Reconcile rule 2 (`run.py:249-260`) merges a posting seen through one
+    # of these platforms with one seen through another adapter at the same
+    # employer, and `posting_text` is written only when the posting is NEW
+    # (`run.py:509`) - so the FIRST sighting owns the stored `raw` AND the
+    # stored text. When that first sighting is another adapter's, the raw
+    # here is that adapter's shape, there is no listing row to compare,
+    # and the row is excluded from the SELECT above. Correctly - but it
+    # would then appear in NO counter at all, not even `examined`.
+    #
+    # That matters because the two ways of counting this population differ.
+    # An operator counting "postings with a listing-only text on source 39"
+    # counts by SIGHTING; this command selects by FIRST sighting. A row
+    # that is in the first set and not the second would otherwise go
+    # missing between the two totals with nothing saying so, and for a
+    # command whose whole point is that a row nobody can account for is
+    # the silence to prevent, that is the wrong place to be quiet. They
+    # cannot be classified, but they can be counted and named.
+    report.unaccounted = [
+        {"posting_id": r["id"], "title": r["title"],
+         "first_platform": r["platform"]}
+        for r in conn.execute(
+            f"""WITH first AS (SELECT posting_id, min(id) AS id FROM sighting
+                               GROUP BY posting_id)
+                SELECT p.id, p.title, src.platform
+                FROM posting p
+                JOIN posting_text t ON t.posting_id = p.id
+                JOIN first f ON f.posting_id = p.id
+                JOIN sighting s ON s.id = f.id
+                JOIN source src ON src.id = s.source_id
+                WHERE src.platform NOT IN ({marks})
+                  AND EXISTS (SELECT 1 FROM sighting s2
+                              JOIN source src2 ON src2.id = s2.source_id
+                              WHERE s2.posting_id = p.id
+                                AND src2.platform IN ({marks}))
+                ORDER BY p.id""", PLATFORMS + PLATFORMS).fetchall()]
 
     grouped: dict[int, list] = {}
     for row in rows:
@@ -356,7 +449,18 @@ def reread(conn, config, apply: bool = False,
             for row, entry in candidates:
                 posting, status = _read(adapter, client, source, entry,
                                         row["platform_key"], row["url"])
-                holds_more = posting.text != row["stored_text"]
+                # Compared against the returned posting's OWN listing parts
+                # as well as against what is stored, and that second half
+                # is the whole of it: a Workday detail document that carries
+                # a real place but an EMPTY `jobDescription` substitutes the
+                # listing's "2 Locations" (`workday.py:257-259`), so the
+                # text changes although no advert was read. See the module
+                # docstring: filing that as a rewrite would write the row,
+                # stop it ever equalling its listing join again, and remove
+                # it from this command's population for good.
+                own = " \n".join(x for x in [posting.title, posting.location] if x)
+                holds_more = (posting.text != row["stored_text"]
+                              and posting.text != own)
                 report.count(platform, _bucket(status, holds_more))
                 if holds_more:
                     rewritten.append((row, posting.text))
