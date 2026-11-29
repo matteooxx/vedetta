@@ -785,6 +785,51 @@ The budget itself - 150 on a source seen before, `None` while seeding (`run.py:1
 is out of scope of
 Window 1 and unchanged. See D3 for the rest of what is still open there.
 
+### D9 — A retried advert writes one note per advert, undeduplicated: ~150 notes and ~16 KB in a single `source_poll.note`
+
+Found in the review of D3 Window 2. `retrying` writes its retry note with `self.note(...)`
+(`vedetta/adapters/base.py:288`), which **appends**. Its neighbour `refused()`
+(`base.py:160-174`) does the opposite: it keeps one note at a remembered index and rewrites
+it in place, so N refusals become one line with a count and two examples. The retry note has
+no such collapsing, and until Window 2 that barely showed - the only thing retried per poll
+was the listing, one request, so at most one note.
+
+**Window 2 routed the detail read through `retrying` on SmartRecruiters too**
+(`smartrecruiters.py:181`; Workday's has gone through it all along, `workday.py:300`), and a
+poll reads up to one advert per new posting. The note count is now bounded by the detail
+budget rather than by one.
+
+**Measured** on a 20-advert SmartRecruiters board whose every advert answers 503 twice and
+then 200: **60 requests, 20 notes, 2,188 characters of note and 90 seconds of sleeping**,
+where the same board before the patch was 20 requests, no notes and no sleeping. At the
+production budget of 150 (`run.py:134`) that is **~450 requests, ~150 notes, ~16 KB in the
+single `source_poll.note` column** - the notes are joined with `"; "` into one value
+(`run.py:170`) - and **~11 minutes** asleep on one source. Honouring a `Retry-After` up to
+`BACKOFF_CAP` of 20 seconds (`base.py:56`, applied at `:75`) puts the worst case near
+**100 minutes** on a single source. The arithmetic is per advert: three attempts, two
+sleeps of 1.5s and 3.0s, one note of about 109 characters.
+
+**This codebase has already recorded this exact failure twice**, both times as a notice
+nobody finishes reading: six copies of one sentence, 1,100 characters for one fact
+(`base.py:149-152`), and the 18 November 2026 Zalando poll whose seven adverts each wrote
+the same line (`base.py:226-229`). `refused()` exists because of the first of those. It also
+sits against the retry budget's own justification (`base.py:51-53`), which reasons about
+forty employers polled in series with one slow listing each, not about 150 adverts per
+employer.
+
+**The fix is `refused()`'s pattern applied to the retry note**, and it **changes Workday as
+well as SmartRecruiters**, because both adapters' detail reads now share that writer - so it
+is not foldable into a SmartRecruiters change and **needs its own window**. The suite also
+asserts the present single-advert wording in two places
+(`tests/test_retry_and_user_agent.py:113` and `:129-130`), which that window has to move
+rather than work around. The query that finds it:
+
+    source_poll.note LIKE '%the attempts were spent and this is the answer we kept%'
+
+Out of scope here, and noted so it is not mistaken for part of the fix: whether an advert
+should be retried at all, or only the listing, is a question about politeness and poll
+duration rather than about the record. See D3 for the rest of what Window 2 left open.
+
 ---
 
 ## Deliberately not doing

@@ -37,12 +37,26 @@ POLITE_DELAY = 0.25
 # It exists because `None` is spoken for and must stay so: `None` means a request was
 # sent and the transport failed on every attempt (`base.py:281-282`), which a caller
 # re-reading adverts files as "we never heard back". Saying that about an entry nobody
-# asked about would report a row as unreachable that was never reached for. Zero is
-# not a status any server can answer with, which is the point of it.
+# asked about would report a row as unreachable that was never reached for.
 #
-# Only `fetch` can see this: it is the one caller that walks a whole listing, and a
-# caller re-reading one known advert has the path already.
-NOT_ASKED = 0
+# It is NEGATIVE rather than the conventional 0 of "no response", for one reason: 0 is
+# falsy, so `if status:` and `if not status:` collapse it with `None` - the one value it
+# exists to be told apart from. -1 cannot be confused with an answer and cannot be
+# confused with silence.
+#
+# WHAT A CALLER MUST DO WITH IT, because no choice of value defends against this.
+# An earlier version of this comment said only `fetch` can see it. That is FALSE, and
+# false for exactly the population the re-read command targets: a posting created from
+# a path-less entry carries a listing-only text, which is what `reread-text` selects,
+# and its `raw` is that entry - with no `externalPath`. So a command rebuilding the
+# entry from `posting.raw` gets NOT_ASKED on the first such row.
+#
+# It must therefore be tested for BEFORE any comparison against a real status. A chain
+# that reaches `elif status != 200` first files it as a non-200, i.e. as something
+# worth asking again; it is the opposite of that. It means "this posting has no advert
+# to read, and never will have" - not "the platform refused us", and not "we never
+# heard back".
+NOT_ASKED = -1
 
 
 class WorkdayAdapter(Adapter):
@@ -214,8 +228,10 @@ class WorkdayAdapter(Adapter):
           `retrying` raised `AdapterError` (`base.py:281-282`), so that no response
           was ever in hand;
         * `NOT_ASKED`, when the entry has no `externalPath` and there was no advert to
-          ask for. See the constant: this is the case `None` must not be stretched to
-          cover.
+          ask for - no request is made at all. This is the case `None` must not be
+          stretched to cover, and a re-reading caller DOES reach it: see the constant
+          for why, and for the rule that it must be tested for before any comparison
+          against a real status.
 
         Nothing here decides what a status means. A caller that re-reads adverts has
         to tell "they refused us" from "we never reached them" from "they answered and
@@ -271,7 +287,9 @@ class WorkdayAdapter(Adapter):
         to share one `except` clause no longer do. A body that will not parse is a
         RESPONSE: the platform answered, with something that holds no advert, and
         reporting it as the `None` of a transport failure would have a caller say "we
-        never reached them" about a row where we did.
+        never reached them" about a row where we did. A body that parses to something
+        other than an object is read the same way, and guarded rather than left to
+        raise: in bulk one such advert would abort a whole command.
         """
         try:
             # Retried like the listing, but AdapterError is caught here rather than
@@ -290,6 +308,15 @@ class WorkdayAdapter(Adapter):
             payload = response.json()
         except ValueError:
             # They answered. The answer just held no readable advert.
+            return None, None, status
+        if not isinstance(payload, dict):
+            # A JSON array, or a bare string or number, parses perfectly well and has
+            # no `.get`. This line sits outside the `try` and used to raise
+            # `AttributeError: 'list' object has no attribute 'get'` straight out of
+            # the adapter, which `run.py:156` records as the WHOLE employer failing
+            # for the day - the outcome the AdapterError catch above exists to
+            # prevent, reached through another door. Read the same way as a body that
+            # will not parse: they answered, and the answer held no advert.
             return None, None, status
         info = payload.get("jobPostingInfo") or {}
 

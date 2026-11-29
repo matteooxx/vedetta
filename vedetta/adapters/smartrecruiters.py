@@ -172,7 +172,10 @@ class SmartRecruitersAdapter(Adapter):
         The two failures sit in SEPARATE clauses on purpose. A body that will not
         parse is a response: the platform answered, with something that holds no
         advert. Collapsing it into the `None` of a transport failure would have the
-        re-read command report "we never reached them" about a row where we did.
+        re-read command report "we never reached them" about a row where we did. A
+        body that parses to something other than an object is read the same way, and
+        guarded rather than left to raise: in bulk one such advert would abort a whole
+        command.
         """
         try:
             response = self.retrying(
@@ -191,6 +194,15 @@ class SmartRecruitersAdapter(Adapter):
             payload = response.json()
         except ValueError:
             # They answered. The answer just held no readable advert.
+            return None, status
+        if not isinstance(payload, dict):
+            # A JSON array, or a bare string or number, parses perfectly well and has
+            # no `.get`. The line below sits outside the `try` and used to raise
+            # `AttributeError: 'list' object has no attribute 'get'` straight out of
+            # the adapter, which `run.py:156` records as the WHOLE employer failing
+            # for the day - the outcome the AdapterError catch above exists to
+            # prevent, reached through another door. Read the same way as a body that
+            # will not parse: they answered, and the answer held no advert.
             return None, status
 
         sections = (payload.get("jobAd") or {}).get("sections") or {}

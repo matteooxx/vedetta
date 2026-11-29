@@ -8,7 +8,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from vedetta.adapters import smartrecruiters
+from vedetta.adapters import smartrecruiters, workday as workday_mod
 from vedetta.adapters.base import AdapterError
 from vedetta.adapters.greenhouse import GreenhouseAdapter
 from vedetta.adapters.smartrecruiters import SmartRecruitersAdapter
@@ -367,6 +367,8 @@ def test_smartrecruiters_an_advert_that_never_connects_leaves_the_poll_ok(
     # Not `partial`: the LISTING was complete. Setting incomplete over an unread
     # advert would stop this source ever closing a posting again.
     assert adapter.incomplete is False
+
+
 # --- the status contract of the shared advert read ---------------------------
 #
 # `_read_entry` returns the posting AND the final status of the detail request, and
@@ -392,10 +394,13 @@ class _Advert:
     (`base.py:66`) for any status in `RETRY_ON`, and 503 below is one.
     """
 
-    def __init__(self, status, unparsable=False):
+    def __init__(self, status, unparsable=False, payload=None):
         self.status_code = status
         self.headers = {}
         self._unparsable = unparsable
+        # `{}` by default, and `payload` is taken as given even when it is falsy: a
+        # body of `[]` is one of the things under test.
+        self._payload = {} if payload is None else payload
 
     def json(self):
         if self._unparsable:
@@ -403,7 +408,7 @@ class _Advert:
             # a ValueError. An HTML interstitial served with status 200 is the shape
             # this was measured in.
             raise ValueError("Expecting value: line 1 column 1 (char 0)")
-        return {}
+        return self._payload
 
 
 class _OneAdvert(_Base):
@@ -418,25 +423,32 @@ class _OneAdvert(_Base):
         return self.advert
 
 
+WD_BASE = "https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/Careers"
+
+
 def _sr_reads(client):
-    """SmartRecruiters' shared read of one listing entry. Returns (posting, status,
-    the text the listing alone produces)."""
+    """SmartRecruiters' shared read of one listing entry.
+
+    Returns (posting, status, the text the listing alone produces, the adapter) - the
+    adapter because `notes` is read off it, and it is the one the read really used.
+    """
     entry = dict(id="a1", name="Data Analyst",
                  location=dict(city="Berlin", country="de"),
                  releasedDate="2026-04-01")
-    posting, status = SmartRecruitersAdapter()._read_entry(client, "acme", entry, "a1")
-    return posting, status, " \n".join(["Data Analyst", "Berlin, de"])
+    adapter = SmartRecruitersAdapter()
+    posting, status = adapter._read_entry(client, "acme", entry, "a1")
+    return posting, status, " \n".join(["Data Analyst", "Berlin, de"]), adapter
 
 
 def _wd_reads(client):
-    """Workday's shared read of one listing entry, same three things."""
+    """Workday's shared read of one listing entry, same four things."""
     entry = {"title": "Role 1", "externalPath": "/job/Dublin/Role-1",
              "locationsText": "Dublin, Ireland", "postedOn": "Posted Today"}
-    posting, status = WorkdayAdapter()._read_entry(
-        client, "https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/Careers", entry,
-        "/job/Dublin/Role-1",
+    adapter = WorkdayAdapter()
+    posting, status = adapter._read_entry(
+        client, WD_BASE, entry, "/job/Dublin/Role-1",
         "https://acme.wd3.myworkdayjobs.com/Careers/job/Dublin/Role-1")
-    return posting, status, " \n".join(["Role 1", "Dublin, Ireland"])
+    return posting, status, " \n".join(["Role 1", "Dublin, Ireland"]), adapter
 
 
 BOTH = pytest.mark.parametrize("reads", [_sr_reads, _wd_reads],
@@ -454,7 +466,7 @@ def test_an_advert_whose_200_will_not_parse_keeps_its_200(reads, no_waiting):
     dies to, and nothing else in the suite makes it.
     """
     client = _OneAdvert(_Advert(200, unparsable=True))
-    posting, status, listing_only = reads(client)
+    posting, status, listing_only, _adapter = reads(client)
 
     assert status == 200, "the status the platform answered with, not a silence"
     assert status is not None, "and emphatically not None, which means no response"
@@ -478,9 +490,79 @@ def test_an_advert_that_answers_a_non_200_keeps_that_status(reads, status, reque
     "temporarily unavailable" three times as a board we never reached.
     """
     client = _OneAdvert(_Advert(status))
-    posting, got, listing_only = reads(client)
+    posting, got, listing_only, adapter = reads(client)
 
     assert got == status
     assert got is not None
     assert client.calls == requests
     assert posting.text == listing_only
+
+    # The note path is reached here and nothing in the suite was looking at it.
+    #
+    # What is asserted is only what survives the fix for D9 in
+    # docs/improvements-backlog.md: ONE retried advert leaves ONE note, naming itself.
+    # How many notes N retried adverts leave is the flood D9 is about - 150 notes and
+    # ~16 KB in a single `source_poll.note` at the production budget - and pinning
+    # that number here would pin the behaviour we intend to change.
+    if got == 503:
+        assert len(adapter.notes) == 1, adapter.notes
+        assert "503" in adapter.notes[0], adapter.notes[0]
+        assert posting.platform_key in adapter.notes[0], (
+            "the note says which advert it is about")
+    else:
+        assert adapter.notes == [], "a 404 is not retried, so there is nothing to note"
+def test_a_workday_entry_with_no_path_is_never_asked_about(no_waiting):
+    """A listing entry with no `externalPath` has no advert, so none is requested.
+
+    This is the branch the extraction created, and `NOT_ASKED` is what it reports.
+
+    Three of these assertions are about the VALUE rather than the name, because
+    `status == NOT_ASKED` on its own is a tautology: it survives setting the constant
+    to `None` (which means "a request was sent and the transport failed"), to `200`
+    (which means "they answered") and to `0` (which is falsy, so `if status:` folds it
+    into `None`). Each of those breaks something real, so each has an assertion.
+    """
+    client = _OneAdvert(_Advert(200))
+    entry = {"title": "Role 9", "locationsText": "Dublin, Ireland",
+             "postedOn": "Posted Today", "bulletFields": ["R909"]}
+    posting, status = WorkdayAdapter()._read_entry(client, WD_BASE, entry,
+                                                   "['R909']", None)
+
+    # Nothing was asked - not asked and ignored. With the `if path:` guard gone this
+    # GETs the bare CXS base URL and appends whatever comes back as this posting's
+    # advert text, which is the wrong-text hazard this whole window exists to close.
+    assert client.calls == 0, "there is no advert to ask for, so nothing is requested"
+
+    assert status == workday_mod.NOT_ASKED
+    assert status is not None, (
+        "`None` means a request was sent and the transport failed on the last "
+        "attempt; nothing was sent at all here")
+    assert not 100 <= status <= 599, (
+        "and it must not collide with any status a server can answer with")
+    assert bool(status) is True, (
+        "and it must not be falsy, or `if status:` collapses it with `None`")
+
+    # The posting is still emitted, from the listing alone, exactly as before.
+    assert posting.text == " \n".join(["Role 9", "Dublin, Ireland"])
+    assert posting.platform_key == "['R909']"
+
+
+@BOTH
+def test_an_advert_whose_200_is_not_a_json_object_keeps_its_200(reads, no_waiting):
+    """A body that parses to a list is a response too, and it must not raise.
+
+    `payload.get(...)` sits outside the `try`, so before the guard a JSON array came
+    out of the adapter as `AttributeError: 'list' object has no attribute 'get'`, and
+    `run.py:156` records that as the WHOLE employer failing for the day - the outcome
+    the `AdapterError` catch prevents, reached through another door. Task 9 reads
+    adverts in bulk, where one such advert would abort the whole command.
+
+    That this test does not raise is half of what it asserts.
+    """
+    client = _OneAdvert(_Advert(200, payload=["not", "an", "object"]))
+    posting, status, listing_only, _adapter = reads(client)
+
+    assert status == 200, "they answered; the answer just held no advert"
+    assert status is not None
+    assert posting.text == listing_only, (
+        "the posting keeps the text its listing row produced, and nothing more")
