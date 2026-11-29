@@ -562,6 +562,11 @@ saved, and believe the database follows. **P3 does not fix either.**
 
 ### D3 — Workday and SmartRecruiters, with the detail budget spent, record the posting without its body **partly addressed 2026-11-29, not done: a spent budget now defers a new posting, three residues stay open**
 
+**The account that follows describes the code as it was before D3 Window 1**, and is kept
+because it is still the correct description of the defect. Its `path:line` references are
+as they were at `ac351ff`: Window 1's patch moved most of them, so follow them in that
+commit, not at HEAD. What changed, and what did not, is after it.
+
 When `spent` reaches `detail_budget` the adapter skips the second request and still emits
 the posting: Workday builds its text from `[title, location]` only (`workday.py:73`,
 `:75-95`); SmartRecruiters from title, location and labels (`smartrecruiters.py:62-79`).
@@ -571,13 +576,13 @@ is known, so later runs emit a re-sighting for it (`workday.py:66-69`,
 the skill line, never see it, and `relabel` keeps judging the stored thin text
 (`run.py:626-633`). No note is left on the poll: the two notes in `workday.py` (`:159`,
 `:177`) are about the listing, not the budget. The budget is 150 on a source that has been
-seen before, none on a first pass (`run.py:131`).
+seen before, none on a first pass (`run.py:134`).
 
-The sitemap adapter does the right thing: past the budget it skips the posting, so it
-arrives, whole, on a later run (`sitemap.py:112-116`).
-
-The account above is what the code did before D3 Window 1 and is kept because it is still
-the correct description of the defect. What follows says what changed and what did not.
+The sitemap adapter did not store a thin row: past the budget it skipped the posting, so it
+arrived on a later run (`sitemap.py:112-116` at `ac351ff`). **That is not the same as being
+safe** - the skip left no note and no record at all, so nothing marked the posting as
+waiting, and a URL that spends budget without ever becoming known starves everything behind
+it. See D8.
 
 **What Window 1 changed** (2026-11-29, branch `d3-finestra-1`). Past the detail budget a
 **new** posting is no longer emitted from its listing row: it is left out, and the poll
@@ -606,10 +611,12 @@ which is not so.
    fails, as opposed to a budget that is spent, still emits the listing text: both
    `_detail` methods return empty on a non-200 and on an exception
    (`workday.py:228`, `:231`; `smartrecruiters.py:135`, `:138`) and the caller emits the
-   posting anyway. It is deliberate, and both docstrings say so - *"a failure here is
-   survivable and silent on purpose... dropping the posting because its description would
-   not load would turn a minor fault into a missing opening"* (`workday.py:209-215`,
-   `smartrecruiters.py:126-131`). Unchanged for new postings; addressed for the archive by
+   posting anyway. It is deliberate, and both docstrings say so, in their own words:
+   *"A failure here is survivable and silent on purpose... Dropping the posting because its
+   description would not load would turn a minor fault into a missing opening"*
+   (`smartrecruiters.py:126-131`, verbatim), and *"A failure is survivable and deliberately
+   quiet: the posting is still recorded and still shown, just with fewer labels"*
+   (`workday.py:210-213`, verbatim). Unchanged for new postings; addressed for the archive by
    Window 2 (`reread-text`).
 3. **The note carries two links and then a count**, not a link per posting, so the
    operator cannot read every deferred URL out of one poll.
@@ -737,14 +744,23 @@ now yields a place called "IL New York", because `&` does not split.
 
 ### D8 — The sitemap adapter can defer the same postings indefinitely
 
-Found while writing D3 Window 1. Past the detail budget the sitemap adapter now leaves a
-new posting out (`sitemap.py:117`) and the poll carries a deferral note
-(`vedetta/adapters/base.py:176-201`). Under sustained inflow at or above the budget it can
-keep deferring the same postings poll after poll, because nothing is stored for a deferred
-posting and so nothing marks it as waiting.
+Found while writing D3 Window 1. Past the detail budget the sitemap adapter leaves a new
+posting out (`sitemap.py:117`) and the poll carries a deferral note
+(`vedetta/adapters/base.py:176-201`). That part is the same for all three adapters with a
+budget, and on Workday and SmartRecruiters the backlog drains: every entry whose advert is
+read becomes a known key, so the queue moves forward one pollful at a time.
 
-The symptom is a poll note that recurs with a count that does not fall. The query that
-finds it is
+**On the sitemap it need not drain at all**, and the mechanism is its own. `spent += 1` is
+counted at `sitemap.py:119`, *before* the page is fetched at `:120`, and `_read_detail`
+returns `None` on a transport error (`sitemap.py:252`), on a non-200 (`:254`) and on a page
+carrying no `JobPosting` markup (`:277`). A URL in any of those three states **spends
+budget on every poll and never becomes known**, so it is re-fetched for ever and starves
+everything behind it permanently - not merely until the inflow slows. A handful of such URLs at the head of a
+large sitemap can stop the rest of the board being read at all.
+
+The symptom is a poll note that recurs with a count that does not fall - but note that the
+count **can** fall while a subset starves for ever, so a falling count is not proof of
+health. The query that finds the notes is
 
     source_poll.note LIKE '%not read and not recorded on this poll%'
 

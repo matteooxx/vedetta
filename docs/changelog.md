@@ -590,6 +590,12 @@ Append-only. One line per change, newest at the bottom.
   `smartrecruiters.py:135`, `:138`, deliberately, as both docstrings say; the archive is
   Window 2's `reread-text`); and the note
   carries two links and a count, not every URL. The durable queue that would make this a
-  guarantee is Window 3 or later and needs its own council. Suite: **621 passed, 4
+  guarantee is Window 3 or later and needs its own council. **One behaviour the operator
+  will see change:** a deferred posting is not sighted either, and `close_missing` closes on
+  `last_seen_run` alone (`run.py:403-406`), so on a board that changes its keys a posting
+  past the budget is now closed and left closed until it is read back, where before Window 1
+  it was re-created as a thin row. It heals when the key is read and reconcile rule 2
+  matches (`run.py:249-260`). The shape to watch for is a jump in `CLOSED SINCE LAST RUN`
+  for an employer in the same digest as a deferral note. Suite: **621 passed, 4
   skipped, 4 xfailed**. `docs/improvements-backlog.md` (D3, D8) and
   `docs/adding-an-adapter.md` section 5 record the same.
