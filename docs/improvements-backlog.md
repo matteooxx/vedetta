@@ -570,7 +570,7 @@ commit, not at HEAD. What changed, and what did not, is after it.
 When `spent` reaches `detail_budget` the adapter skips the second request and still emits
 the posting: Workday builds its text from `[title, location]` only (`workday.py:73`,
 `:75-95`); SmartRecruiters from title, location and labels (`smartrecruiters.py:62-79`).
-That posting is new, so its thin text is stored (`run.py:473-484`); from then on its key
+That posting is new, so its thin text is stored (`run.py:508-519`); from then on its key
 is known, so later runs emit a re-sighting for it (`workday.py:66-69`,
 `smartrecruiters.py:54-57`) and **the body is never read**. Rules scoped to the body, and
 the skill line, never see it, and `relabel` keeps judging the stored thin text
@@ -742,21 +742,36 @@ is China, "Frosinone, FR, Italy" is France). Measured, none changes a verdict to
 because each posting also names its real country or city. And "Chicago, IL & New York"
 now yields a place called "IL New York", because `&` does not split.
 
-### D8 — The sitemap adapter can defer the same postings indefinitely
+### D8 — A deferred posting can be starved for ever: the budget is spent on an entry that never becomes known (widest on the sitemap)
 
 Found while writing D3 Window 1. Past the detail budget the sitemap adapter leaves a new
 posting out (`sitemap.py:117`) and the poll carries a deferral note
 (`vedetta/adapters/base.py:176-201`). That part is the same for all three adapters with a
-budget, and on Workday and SmartRecruiters the backlog drains: every entry whose advert is
-read becomes a known key, so the queue moves forward one pollful at a time.
+budget, and normally the backlog drains: an entry whose advert is read becomes a known key,
+so the queue moves forward one pollful at a time.
 
-**On the sitemap it need not drain at all**, and the mechanism is its own. `spent += 1` is
+**It can fail to drain on all three, and what differs is the exposure.** The shape is always
+the same: budget spent on an entry that never becomes a known key, so it is re-read on every
+poll for ever and starves everything behind it - not merely until the inflow slows.
+`known_keys` reads the `sighting` table (`run.py:88-89`), and a sighting is recorded only
+past `reconcile` (`run.py:507`); when `reconcile` returns no posting id the caller
+`continue`s before it (`run.py:504-506`).
+
+**On Workday and SmartRecruiters the opening is narrow**: an entry with a path but an empty
+title. The budget is spent at `workday.py:90` and `smartrecruiters.py:72`, before the detail
+is read, and `reconcile` returns `(None, False)` for an item with no title
+(`run.py:240-244`) - deliberately, because an empty title used to be read as a re-sighting
+and a real new opening vanished without a trace. So such an entry spends budget on every
+poll and is never recorded. The plan names this exception at
+`.council/final-plan-D3-corpo-mai-letto.md:192-193`.
+
+**On the sitemap the opening is wide**, which is why it has its own entry. `spent += 1` is
 counted at `sitemap.py:119`, *before* the page is fetched at `:120`, and `_read_detail`
 returns `None` on a transport error (`sitemap.py:252`), on a non-200 (`:254`) and on a page
-carrying no `JobPosting` markup (`:277`). A URL in any of those three states **spends
-budget on every poll and never becomes known**, so it is re-fetched for ever and starves
-everything behind it permanently - not merely until the inflow slows. A handful of such URLs at the head of a
-large sitemap can stop the rest of the board being read at all.
+carrying no `JobPosting` markup (`:277`). **Any** URL in one of those three states spends
+budget and is never recorded - no empty title needed, no malformed entry needed, just a page
+that does not answer or does not carry the markup. A handful of them at the head of a large
+sitemap can stop the rest of the board being read at all.
 
 The symptom is a poll note that recurs with a count that does not fall - but note that the
 count **can** fall while a subset starves for ever, so a falling count is not proof of
