@@ -635,16 +635,132 @@ consequence of closing D3, not a part of it.
 or later and needs its own council. Until it lands, the bound on a deferred posting is
 arithmetic plus a visible note, not a guarantee.
 
-### D4 — `raw` is cut at 200,000 characters *after* serialisation
+### D4 — `raw` is cut at 200,000 characters *after* serialisation **done 2026-11-29 on branch `d4-raw-intero`: the bound is removed, `raw` is whole; not pushed, not deployed, no production evidence yet**
 
-`json.dumps(item.raw)[:200000]` (`vedetta/run.py:260`) can end in the middle of a value, so
-the stored text is no longer JSON. After P4 `relabel` does not read `raw` any more
-(`run.py:626`), so this no longer corrupts labels, but the cell stays unreadable;
-`backfill-text` counts such Greenhouse rows apart as `unreadable` (`backfill.py:34`,
-`:82-84`) and the suite builds one on purpose (`tests/test_relabel.py:449-451`).
+**The defect.** In `reconcile` (`vedetta/run.py`), inside the only `INSERT INTO posting`,
+the writer stored `json.dumps(item.raw, ensure_ascii=False)[:200000]`. The slice ran
+**after** serialising, so an oversized payload was cut wherever the 200,000th character
+fell, usually inside a value, and what was stored was bounded text that is **not JSON**,
+indistinguishable to a reader from a whole payload. That is the wrong shape for a bound:
+a bound on a serialised document has to be applied before serialising, or to the document,
+because once the text is cut nothing says it was cut. After P4 `relabel` does not read `raw`
+any more, so the cut did not corrupt labels, but the cell stayed unreadable:
+`backfill-text` counts such Greenhouse rows apart as `unreadable` and so does `reread-text`.
 
-The operator checked production: **no `raw` there is today unreadable or truncated.** That
-is not visible from this repository.
+**The decision, the operator's.** Remove the bound, rather than lower it or handle the
+overflow. `posting.raw` is now **readable JSON or absent**: `{}` means the adapter had
+nothing, and a cut cell can only predate the patch. **The price, owned:** nothing caps the
+column now. There is no note, no count and no check, and its growth shows only as a larger
+database, which nothing reports.
+
+**The census, read-only on production after run 78, 2026-11-29.** Every figure is from that
+one state. `posting.raw`: **18,997 postings**; **0** NULL; **0** empty; **0** cells at or
+over 200,000 characters; **0** that fail to parse; median **1,051**, 90th percentile
+13,428, 99th percentile 22,374, **largest 50,515**, a quarter of the bound that was
+removed. So **no cut cell exists in this installation**: the defect was real and
+**latent**, with no live instance. `raw = '{}'` is also **0**.
+
+**Weight, same state.** All of `posting.raw` is **97,580,125 characters, 93.1 MiB**; all of
+`posting_text.text` is **59,261,066 characters, 56.5 MiB** over 8,694 rows. So `raw` weighs
+**1.65 times** every advert text put together, while covering 18,997 rows against 8,694.
+Per platform, one row per posting, the platform of the lowest-id sighting:
+
+| platform | characters | MiB | share | postings |
+|---|---|---|---|---|
+| greenhouse | 87,201,704 | 83.2 | **89.4%** | 7,768 |
+| sitemap | 9,122,697 | 8.7 | 9.3% | 9,284 |
+| smartrecruiters | 873,511 | 0.8 | 0.9% | 498 |
+| workday | 382,213 | 0.4 | 0.4% | 1,447 |
+| **total** | **97,580,125** | **93.1** | 100% | **18,997** |
+
+The platform rows sum to the column total with a difference of zero, and that check is the
+point: `sighting` has to be collapsed to `min(id)` in a CTE first, because a `sum()` over an
+uncollapsed join adds the same cell more than once. An earlier measurement of this same
+quantity got 84.4 MiB and 91% that way, and was wrong.
+
+**Tests.** Five tests were written first (`3e66d62`), two red before the patch. The patch
+(`c5000fb`) changed the writer and repaired four tests that had pinned the old behaviour;
+`96f784f` wrote the contract into the schema and corrected the prose that still said the
+cut in the present tense. Four of the new tests are in `tests/test_raw_bound.py`: an
+oversized payload is stored whole; escaping can push the serialised text past the old
+bound; a posting with no `raw` is stored as the two braces; a Greenhouse `text` of `None`
+is `None` and raises nothing. The fifth is in `tests/test_relabel.py`, because it needs
+that file's machinery: a cut cell, forged after the run on a posting whose stored text has
+been removed, is still counted apart by `backfill` - the one test here that had to stay
+green both before and after the patch. Suite: **690 passed, 4 xfailed, 0 skipped** on the author's PC. The reason
+for that number: the frozen production-schema fixture was copied from the server into
+`tests/fixtures/` for this work (schema only, no data rows, gitignored), so four tests that
+normally skip now run. **On a clean clone the suite says 686 passed, 4 skipped.** Both
+numbers are right.
+
+**Mutations**, each applied to the committed patch and reverted, all six dead for the right
+reason. M1, restore the slice: killed 4 tests. M2, `[:400000]`: 1. M3, store `None` for an
+empty payload: 1. M4, drop `ensure_ascii=False`: 2. M5, drop the `if raw` guard: 1, with
+`TypeError`. M6, `except ValueError: job = {}`: 2. **The plan's own table was wrong twice:**
+it said M1 would kill 2 and M6 would kill 1.
+
+**What the evidence does not establish.**
+
+- **No production evidence exists yet.** The replica run and the two production censuses
+  are later tasks and have not run. Everything above is a read of production before the
+  patch, plus the suite.
+- **The `{}` contract has never occurred in this installation** (0 cells), so the test that
+  pins it guards a path with no live instance.
+- **No cut cell has ever existed here either**, so the unreadable paths of `backfill` and
+  `reread` are exercised **only by forged cells**. The forged shapes were checked
+  byte-for-byte against what the pre-patch code really stored, by sha256, but they are still
+  forgeries.
+- **Nothing detects unbounded growth.** The price of the decision above is not measured by
+  anything the project runs.
+- **The bound never fired here.** The largest payload ever seen is a quarter of it, so that
+  the removal costs nothing today says nothing about a payload that would have crossed it.
+
+**Left open, and not this patch's to decide:** whether Greenhouse's `raw` should carry
+`content` at all (D11), the `run.py:<line>` citation sweep (D12), and two stale comments in
+tests (D13, D14).
+
+### D11 — Should Greenhouse's `raw` carry `content` at all? **open, a data-model decision, nothing decided here**
+
+Raised by D4's census, and kept out of D4 on purpose: D4 decided what happens to an oversized
+`raw`, not what `raw` holds. The facts, without a decision:
+
+- `posting.raw` is **89.4%** Greenhouse (87,201,704 of 97,580,125 characters, 83.2 of 93.1
+  MiB, over 7,768 of 18,997 postings), measured after run 78, 2026-11-29.
+- That platform's payload repeats the advert body, which `posting_text` already stores whole
+  and unbounded.
+- `raw`'s only reader skips exactly the rows that have a body.
+- In the same state `raw` weighs 1.65 times all of `posting_text.text` (56.5 MiB over 8,694
+  rows).
+
+The decision to name: whether the payload stored for a Greenhouse posting keeps `content`,
+drops it, or keeps it some other way. It changes what is stored for a source that is polled
+every run, it is a data-model change and has its own window; it is for the operator.
+
+### D12 — The `run.py:<line>` citations are wrong in 9 files **open, a sweep**
+
+D4's patch inserted 14 lines above the `INSERT INTO posting`, so **38 citations of the form
+`run.py:<number>` past that point are now wrong across 9 files**, 40 if the two `, :NNN`
+continuations are counted, **five of them in live code, in `vedetta/reread.py`**. The honest
+version: several were **already** wrong before this patch, so the accurate claim is that each
+shifted by a further 14, not that D4 broke 38 correct citations. The project's standing
+decision is to cite functions, not numbers, because a number is wrong at the next patch.
+The fix is a sweep that replaces each with the function and the text it points at, and it
+has its own window. D4's own entry above carries none.
+
+### D13 — The module docstring of `tests/test_relabel.py` describes a world before `posting_text` **open**
+
+Its "What it gets wrong today" paragraph says the `posting` table keeps no text, which is
+false. Its "How this file is built" list still says `_forget_text` "does nothing today" and
+speaks of "Once P4 stores the text" when P4 has shipped. The paragraph needs rewriting from
+what `relabel` does **now**, and the four `strict=False` xfails it calls known defects should
+be re-checked at the same time.
+
+### D14 — An obsolete comment in `tests/test_migrate_existing_db.py` **open, comment only**
+
+It says both frozen schemas already have every column in `MIGRATIONS`. That is false for the
+production schema, where the migration really does add `source.params`, which is why `source`
+is the one pre-existing object whose stored text changes on connect. The behaviour is correct
+and predates D4; only the comment is wrong.
 
 ### D5 — A live `greenhouse` source had the wrong identifier **done 2026-11-28: closed by configuration, and the employer is now reported as unwatched**
 

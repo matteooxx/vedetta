@@ -666,3 +666,38 @@ Append-only. One line per change, newest at the bottom.
   triage rows are unchanged, and the 1,136 kept labels are all still there with none at or
   under the limit. 9.7 remains: **the run of 2026-11-30 05:00 UTC must deliver a real digest
   before any other run-path patch is deployed**, which D4 is.
+- 2026-11-29 — **D4: `raw` is stored whole; the 200,000-character bound is removed.** In
+  `reconcile`, the only `INSERT INTO posting` stored `json.dumps(item.raw,
+  ensure_ascii=False)[:200000]`: the slice ran after serialising, so an oversized payload
+  was cut wherever the 200,000th character fell, usually inside a value, and the stored
+  text was not JSON and looked like a whole payload. `posting.raw` is now readable JSON or
+  absent: `{}` means the adapter had nothing, and a cut cell can only predate the patch. On
+  branch `d4-raw-intero` (`3e66d62`, `c5000fb`, `96f784f`), **not pushed and not deployed**.
+  **Operator's decision:** remove the bound rather than lower it or handle the overflow.
+  **The price:** nothing caps the column now, and there is no note, no count and no check;
+  its growth shows only as a larger database, which nothing reports. **Census, read-only on
+  production after run 78, 2026-11-29** (every figure from that one state): 18,997
+  postings, 0 NULL, 0 empty, 0 at or over 200,000 characters, 0 that fail to parse, median
+  1,051, 90th percentile 13,428, 99th 22,374, **largest 50,515**, a quarter of the removed
+  bound. So the defect was real and **latent**: no cut cell exists here, and `raw = '{}'` is
+  0 as well. **Weight, same state:** `posting.raw` is 97,580,125 characters, 93.1 MiB;
+  `posting_text.text` is 59,261,066 characters, 56.5 MiB over 8,694 rows; `raw` weighs 1.65
+  times all the advert texts while covering 18,997 rows. Greenhouse is 89.4% of it (83.2 MiB,
+  7,768 postings), sitemap 9.3%, smartrecruiters 0.9%, workday 0.4%; the platforms sum to
+  the total with a difference of zero, with `sighting` collapsed to `min(id)` first (an
+  uncollapsed join had given 84.4 MiB and 91%). **Suite: 690 passed, 4 xfailed, 0 skipped
+  on the author's PC, and 686 passed, 4 skipped on a clean clone**: the frozen
+  production-schema fixture was copied from the server into `tests/fixtures/` for this work
+  (schema only, no data rows, gitignored), so four tests that normally skip run here. Five
+  new tests, two red before the patch; four existing tests repaired. **Mutations**, each
+  applied and reverted, all six dead: M1 (restore the slice) 4 tests, M2 (`[:400000]`) 1,
+  M3 (store `None` for an empty payload) 1, M4 (drop `ensure_ascii=False`) 2, M5 (drop the
+  `if raw` guard) 1 with `TypeError`, M6 (`except ValueError: job = {}`) 2. **The plan's
+  table was wrong twice**: it said M1 would kill 2 and M6 would kill 1. **Not established:**
+  no production evidence exists yet (the replica run and the two production censuses have
+  not run); the `{}` contract and the cut cell have never occurred here, so the unreadable
+  paths of `backfill` and `reread` are exercised only by forged cells (checked byte for byte
+  against what the old code stored, by sha256, but forged); nothing detects unbounded
+  growth; and the bound never fired here. Opened, not decided: D11 (should Greenhouse's
+  `raw` carry `content` at all), D12 (the `run.py:<line>` citation sweep), D13 and D14 (two
+  stale test comments). `docs/improvements-backlog.md` (D4, D11-D14) records the same.
