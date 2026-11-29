@@ -114,9 +114,9 @@ same when you can.
 What you put in `text` at first sight is **kept whole** in `posting_text`
 (`run.py:482-484`) and is what every later `relabel` judges again (`run.py:626-633`).
 It is written only for a posting's first sight (`run.py:473-484`), so a title-only text
-stays title-only. `raw` is stored JSON-serialised and cut at 200,000 characters
-(`run.py:260`); `relabel` no longer reads it, and `backfill-text` rebuilds Greenhouse
-only (`backfill.py:3-9`, `78-80`).
+stays title-only. `raw` is stored JSON-serialised and whole (the `INSERT INTO posting`
+in `reconcile`; an older run cut it); `relabel` no longer reads it, and `backfill-text`
+rebuilds Greenhouse only (`backfill.py:3-9`, `78-80`).
 
 Past the detail budget a new posting is **deferred** with `self.deferred(url, detail_budget)`
 (`base.py:176`), never emitted from the listing alone.

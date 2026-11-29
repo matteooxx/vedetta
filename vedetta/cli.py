@@ -283,7 +283,7 @@ def cmd_backfill_text(args) -> int:
     print(f"  without text : {report.without_text} (no body in raw: relabel keeps "
           f"what their body said)")
     print(f"  unreadable   : {report.unreadable} (Greenhouse, but raw is not a "
-          f"readable job, e.g. cut at 200,000 characters)")
+          f"readable job, e.g. cut by an older run)")
     for platform, counts in sorted(report.by_platform.items()):
         print(f"    {platform:<16} " + ", ".join(f"{k.replace('_', ' ')} {v}"
                                                   for k, v in counts.items()))

@@ -122,6 +122,13 @@ CREATE TABLE IF NOT EXISTS posting (
   blocked_by     TEXT,
   is_remote      INTEGER NOT NULL DEFAULT 0,
   is_hybrid      INTEGER NOT NULL DEFAULT 0,
+  -- The adapter's payload, in each platform's own shape. Readable JSON or absent:
+  -- '{}' means the adapter had nothing to give. A cut cell, text stopped mid-value,
+  -- can only predate the removal of the 200,000-character bound in run.reconcile:
+  -- the run cannot produce one. A reader must treat a falsy value as unreadable
+  -- without handing it to json.loads, because json.loads(None) raises TypeError,
+  -- which an `except ValueError` does not catch. The guard that does this is in
+  -- backfill.greenhouse_text: `json.loads(raw) if raw else None`.
   raw            TEXT
 );
 CREATE INDEX IF NOT EXISTS posting_recon
@@ -133,7 +140,7 @@ CREATE INDEX IF NOT EXISTS posting_workable
 -- relabel judges the same words again. Its own table and not a column of `posting`:
 -- a new table needs no entry in MIGRATIONS, and a missing row is the explicit sign
 -- "never stored", which relabel treats differently (run.relabel). A table, not
--- `raw`, because `raw` is each platform's own shape and is cut at 200,000 characters.
+-- `raw`, because `raw` is each platform's own shape.
 -- origin: first-sight | title-fallback | backfill-greenhouse | late-read.
 CREATE TABLE IF NOT EXISTS posting_text (
   posting_id INTEGER PRIMARY KEY REFERENCES posting(id) ON DELETE CASCADE,

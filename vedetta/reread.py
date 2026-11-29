@@ -121,8 +121,9 @@ appended body and by nothing else. The comparison is harmless there rather than
 load-bearing: `own` omits `_labels(entry)`, which that platform's join
 includes, so it can never suppress a real rewrite.
 
-AN UNREADABLE `raw`. `raw` is stored `json.dumps(...)[:200000]` (`run.py:278`), so it
-can be cut mid-value and is then not JSON. Such a row cannot be shown to be
+AN UNREADABLE `raw`. A run used to cut `raw` after serialising it, so a cell
+written by an older run can be cut mid-value and is then not JSON; the run no longer
+cuts, but such a cell can still sit in an old database. Such a row cannot be shown to be
 listing-only, and cannot be shown not to be, so it is counted apart and asked
 nothing - never folded into a bucket that would claim something about the tenant.
 Production has none today. The `if raw` guard in `_entry` is load-bearing:

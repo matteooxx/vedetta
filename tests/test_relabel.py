@@ -5,12 +5,13 @@ stored have to be judged again - from the command line or from the interface's
 Re-apply Rules button (`web/app.py` `relabel_now`), which call the same function.
 
 What it gets wrong today: the table `posting` keeps no text, only `raw`, and
-`relabel` rebuilds a body only from `raw["content"]` / `raw["description"]`, the
-Greenhouse shape. Workday and SmartRecruiters store the listing entry as `raw` and the
-sitemap adapter drops `description` from it on purpose. Historically a `raw` cut at
-200,000 characters was also no longer JSON; the run no longer cuts it, so such a cell
-can only predate the patch that removed the cut. For the first three `relabel` judges the title alone, and
-since it deletes every label first, whatever the body said is gone without a word.
+`relabel` rebuilt a body only from `raw["content"]` / `raw["description"]`, the
+Greenhouse shape (it no longer reads `raw` at all). Workday and SmartRecruiters store
+the listing entry as `raw` and the sitemap adapter drops `description` from it on
+purpose. Historically a `raw` cut at 200,000 characters was also no longer JSON; the
+run no longer cuts it, so such a cell can only predate the patch that removed the
+cut. For the first three `relabel` judges the title alone, and since it deletes
+every label first, whatever the body said is gone without a word.
 
 How this file is built, and why:
 
