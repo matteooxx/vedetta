@@ -624,6 +624,19 @@ pattern; the production runs 62 to 79 are tabulated in D10, and the figures here
 production's. Whether `incomplete` should be set is the operator's decision and is not
 taken here.
 
+**Decision 2 is taken: `incomplete` stays unset (operator, 2026-11-30).** A deferral
+goes on leaving a note and nothing else. The evidence above is what decided it, and it
+decided against the change: the shape it would have caught occurred twice in ten runs
+on one source, and on both of those runs setting `incomplete` would have suspended
+**every** closure for that employer. On a board that routinely publishes more than the
+budget the suspension would be permanent, and postings filled in the world would stay
+listed as open for ever - which is the defect of D15, multiplied by the number of such
+boards. The price accepted, written down so it is not rediscovered as a surprise: an
+advert deferred by a spent budget is invisible to the reader until a later poll reads
+it, and the only trace in the meantime is the poll note. Not revisited unless a deferral
+is measured to have outlived several runs, which is what D3 Window 3's durable queue
+exists to make impossible.
+
 Seeding passes `detail_budget=None` (`run.py:134`) and stays unlimited; a budget of
 `0` now means "defer everything".
 
@@ -798,7 +811,7 @@ amended, so the false claims are named here.
 `content` at all (D11), the `run.py:<line>` citation sweep (D12), and two stale comments in
 tests (D13, D14).
 
-### D11 — Should Greenhouse's `raw` carry `content` at all? **open, a data-model decision, nothing decided here**
+### D11 — Should Greenhouse's `raw` carry `content` at all? **deferred to a window of its own by the operator, 2026-11-30: not before D4 has production evidence**
 
 Raised by D4's census, and kept out of D4 on purpose: D4 decided what happens to an oversized
 `raw`, not what `raw` holds. The facts, without a decision:
@@ -814,6 +827,15 @@ Raised by D4's census, and kept out of D4 on purpose: D4 decided what happens to
 The decision to name: whether the payload stored for a Greenhouse posting keeps `content`,
 drops it, or keeps it some other way. It changes what is stored for a source that is polled
 every run, it is a data-model change and has its own window; it is for the operator.
+
+**Deferred, 2026-11-30, by the operator, with the reason.** D4 has just changed the only
+writer of `posting.raw` and has no production evidence yet; changing twice in one week what
+that column holds would leave no way to attribute a later fault to one change or the other.
+One question to answer inside that window, before anything is dropped: `posting_text` has
+**8,694 rows against 18,997 postings**, so most postings have no stored text at all, and the
+reason for that is not established here. Dropping `content` removes the second copy of the
+body - the one `backfill` rebuilds a text from - so why the first copy is missing for two
+postings in three has to be understood before the second is given up.
 
 ### D12 — The `run.py:<line>` citations are wrong in 8 files **open, a sweep**
 
@@ -869,7 +891,7 @@ understated it.) For production it is also why `source` is the one pre-existing 
 stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
-### D15 — A disabled source leaves its postings open **open, nothing decided**
+### D15 — A disabled source leaves its postings open **decided 2026-11-30: the operator chooses to write the missing adapter; the 152 stay open meanwhile**
 
 Found on 2026-11-30 while measuring something else. **Measured on production after run
 79 by the orchestrator, read-only; the code facts were read in the repository.**
@@ -933,6 +955,20 @@ cannot be verified into use until it exists; or decide the 152 are stale and clo
 them deliberately; or leave it, since the employer is already listed as unwatched and
 the gap is visible. Each is a decision, and this entry takes none. There may be
 other employers in the same state; the operator would know.
+
+**The operator's decision, 2026-11-30: write the adapter for the second platform.** Of
+the four alternatives this is the longest and the only one that ends the state rather than
+tidying its symptoms: that employer's second source is already registered and verified
+into nothing because this build has no adapter for its platform, and the same adapter
+would serve any other employer on it. It is a window of its own, with its own council,
+and it is not started by this entry.
+
+**What this decision does not do, stated so it is not mistaken for closed.** The 152
+postings stay counted and listed as open until that adapter exists, is verified and polls
+once - weeks, not days. The two cheap interim measures stay available and were not chosen:
+correcting the identifier on the original platform, which would close the 152 by itself at
+the first `ok` poll, and closing the 152 deliberately. If the wait turns out to be long,
+the second one costs one command.
 
 The employer is deliberately not named, because this repository is public; the
 identifying detail is in the operator's own notes.
@@ -1341,8 +1377,15 @@ an observation:
    has answered `ok` on all three runs started outside the 05:00 UTC slot (67 at 09:08,
    70 at 16:35, 79 at 22:41) and `error` on all thirteen runs started at 05:00. Before
    run 64 it was `ok` at 05:00 too. The other three sources fail off-slot as well, so
-   this distinguishes `zalando` from them and says nothing about them. Whether to move
-   the scheduled hour is the operator's decision and is not taken here.
+   this distinguishes `zalando` from them and says nothing about them. **Decided
+   2026-11-30: the operator moves the scheduled hour to roughly 22:40 UTC**, one of the
+   three hours at which that source actually answered, rather than to an untested hour
+   nearer the present slot. Two consequences accepted: the digest is composed at night
+   and read the following morning, and the move is a change to when every one of the 35
+   sources is polled, not only that one. It is therefore **not** to be made in the same
+   run as D4's release - a moved hour and a new writer of `posting.raw` in one run are
+   two causes for one effect - and the prediction for the first run at the new hour is
+   to be written down before it starts, the way D6's step 9 was.
 7. **Production's own figure for the set the 418 describes.** The 418 below is correctly
    labelled as the replica's count ("Measured on the replica"); what was missing was
    production's figure for the same set, which nobody had measured until now. Measured
@@ -1390,6 +1433,27 @@ Two things so nobody "fixes" the wrong one:
 - **The ingredients already exist.** `source_poll` holds every poll's outcome per run, so
   "this source's previous successful poll was fifteen runs ago" is a query, not new
   plumbing.
+
+**Two further decisions by the operator, 2026-11-30, both about the 429 itself rather than
+about this entry's defect.** First, **measure whether the refusal is per address or per
+board**, read-only, before anything is changed: all three are the same platform, all three
+are refused at the very first listing request, two at offset 0 and one at offset 60, which
+is the shape of one throttled address rather than three independent boards. If it is the
+address, no backoff fixes it and the honest remedies are spacing the requests or accepting
+the refusal - so the measurement comes before any change, or the wrong thing gets fixed.
+Second, **raise the signal in the digest**: the failed-sources line is to say how many
+consecutive runs each source has been failing, so that sixteen identical digests stop
+reading as one. No test asserts that text today, so the change carries its own test.
+
+**The operator's decision, 2026-11-30: build the full distinction, per posting.** Not the
+cheap form - a note on the source saying how many runs its last successful poll is behind -
+but the per-posting one, which carries into the digest whether an advert is recent or part
+of a backlog, crossing `published_at` with its source's poll history. It is a window of its
+own, with its own council, and it is not started by this entry. Two things that window has
+to settle, because they are the whole risk of the choice: `published_at` is not equally
+trustworthy across the platforms, so part of the gain is uncertain and the window must say
+what it does where the date is missing or wrong; and the digest's rendering changes, which
+no test covers today.
 
 An operator matter, not part of the defect: the digest **does** report source health. The
 three boards were listed as FAILED in all fourteen digests; the count the digest printed was
