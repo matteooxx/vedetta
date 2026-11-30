@@ -674,7 +674,7 @@ consequence of closing D3, not a part of it.
 or later and needs its own council. Until it lands, the bound on a deferred posting is
 arithmetic plus a visible note, not a guarantee.
 
-### D4 — `raw` is cut at 200,000 characters *after* serialisation **done 2026-11-29 on branch `d4-raw-intero`: the bound is removed, `raw` is whole; not pushed, not deployed, no production evidence yet**
+### D4 — `raw` is cut at 200,000 characters *after* serialisation **done 2026-11-29 on branch `d4-raw-intero`: the bound is removed, `raw` is whole; proved on a real run on the replica 2026-11-30; not pushed, not deployed, no production evidence yet**
 
 **The defect.** In `reconcile` (`vedetta/run.py`), inside the only `INSERT INTO posting`,
 the writer stored `json.dumps(item.raw, ensure_ascii=False)[:200000]`. The slice ran
@@ -810,6 +810,59 @@ amended, so the false claims are named here.
 **Left open, and not this patch's to decide:** whether Greenhouse's `raw` should carry
 `content` at all (D11), the `run.py:<line>` citation sweep (D12), and two stale comments in
 tests (D13, D14).
+
+**The real run on the replica, 2026-11-30 (task 13 and 14 of the plan).** The patched
+writer polled 35 real boards from the PC and wrote to a copy of the database. **Database:
+the replica**, whose run numbering is its own: this is **the replica's run 79**, started
+2026-11-30T10:30:31Z and finished at 10:32:35Z, and it is not production's run 79. The
+prediction for all six conditions was written before the run started, in the operator's
+own notes, so that no condition could be decided after seeing the result.
+
+| condition | expected | measured |
+|---|---|---|
+| `run.state` | `finished` | `finished` |
+| poll outcomes in line with the previous run | 35 `ok`, as the replica's run 78 | **35 `ok`, 0 changed outcome, 0 with status 429** |
+| every posting of this run has `raw` that parses | 39 of 39 | **39 of 39; 0 NULL, 0 empty, 0 unparseable** |
+| a poll note about the bound | none | **0** |
+| no count falls | postings, texts, sightings, polls up only | **+39, +39, +8,754, +35** |
+| cells at or over 200,000 characters | 0 | **0; the largest cell is still 50,515** |
+
+Two further results, measured against the copy taken before the run rather than asserted:
+
+- **No pre-existing `raw` cell was touched.** The column grew by **exactly 155,847
+  characters**, which is exactly the sum of the 39 new rows, and row by row **0 of 19,142
+  pre-existing cells changed length**. The new writer only inserts, and this run shows it.
+- **Each of the 39 new cells is byte-identical to `json.dumps(parsed, ensure_ascii=False)`**,
+  which is the contract D4 wrote into `db.py`, checked by re-serialising what was read back.
+- The row arithmetic closes: 8,854 open before + 39 new - 250 closed + 14 reopened = 8,657
+  open after, which is the measured figure, with **0 postings disappearing**. The closures
+  and the reopenings are `close_missing` working as designed and are not D4's subject.
+
+**What this run does not prove, and it is the important half.** The largest payload ever
+measured is **50,515 characters**, a quarter of the old bound, so on all 19,000 postings the
+old code and the new one write the same bytes: a real run **cannot** exercise the removal.
+What proves the removal is T1 and T2 in `tests/test_raw_bound.py`, which build a payload
+over 400,000 characters and one pushed past the bound by escaping alone, and which were
+seen to fail under the `[:400000]` mutation. This run proves the complementary thing, which
+no unit test can: that the new writer breaks nothing on real data from real boards.
+
+**One figure in this record does not reconcile, and is deliberately left open.** The census
+in `vedetta/run.py`'s comment and in D11 reads "measured read-only on production after run
+78, 2026-11-29: 97,580,125 characters across 18,997 postings". The replica's base, before
+its run 79, was **18,972 postings and 97,626,053 characters** - more characters over fewer
+postings. The replica is production copied at 14:21 on 2026-11-29 plus its own run 78, so
+the two should be relatable and they are not. Candidate explanations exist; deducing which
+is right is exactly the move that produced four false facts in this record on 2026-11-29.
+**It is to be measured on production at the pre-deploy census, which has to be taken
+anyway**, and not settled by inference.
+
+**The queued digest.** The run queued `runtime/outbox/run-79.txt` on the replica, beside
+`run-77.txt` and `run-78.txt`, all three undelivered and to stay that way. "The digest is
+queued" was not among the conditions and was not treated as one.
+
+**Rollback for this run**: the copy taken before it, `runtime/vedetta.db.pre-d4-20261130`
+with its `-shm` and `-wal`, inside the replica's `runtime/`.
+
 
 ### D11 — Should Greenhouse's `raw` carry `content` at all? **deferred to a window of its own by the operator, 2026-11-30: not before D4 has production evidence**
 
