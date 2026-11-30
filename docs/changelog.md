@@ -781,3 +781,55 @@ Append-only. One line per change, newest at the bottom.
   79 ran at 22:41 UTC rather than 05:00 and is one of those two runs. Whether to set
   `incomplete` is the operator's decision; none is taken. Recorded under D3's decision 2
   and D10 in `docs/improvements-backlog.md`.
+
+## 2026-11-30 — D4 in production: `posting.raw` is stored whole
+
+`00941b8` built, tested inside the image, and deployed. The writer of `posting.raw` no
+longer cuts `json.dumps(item.raw)` at 200,000 characters: the cell is readable JSON, or
+the text `{}` when the adapter had nothing. A bounded fragment of JSON, which no reader
+could tell apart from a whole payload, can no longer be produced; a cut cell can only
+predate this release.
+
+**What was proved, and by what.** The removal is proved by `tests/test_raw_bound.py`,
+whose T1 and T2 build a payload over 400,000 characters and one pushed past the bound by
+escaping alone, and which were seen to fail under a `[:400000]` mutation. A real run on a
+copy of the database proved the complementary thing, which no unit test gives: on 35 real
+boards the new writer stored 39 of 39 new postings as parseable JSON, byte-identical to
+`json.dumps(parsed, ensure_ascii=False)`, left **0 of 19,142 pre-existing cells** changed
+in length, and grew the column by exactly the 155,847 characters of the new rows.
+
+**The pre-deploy census, taken read-only on production immediately before the release,
+with its stop condition.** 19,018 postings, 97,630,178 characters of `raw`, largest cell
+50,515; **0 cells at or over 200,000 characters, 0 that do not parse, 0 NULL**. The stop
+condition was not met, so the release went ahead. That census cannot be taken again:
+after this release nothing produces a cut cell, so it is the only evidence that none
+existed.
+
+**Deployed and verified**: image `32086b6cc61a`, the running container's image id equal to
+it, `app.query` state `RUNNING`, `/health` `{"ok": true, "quick_check": "ok"}`, and the
+patched line present inside the running container. The cron runner uses the same
+`vedetta:local` tag, so the next scheduled run writes with the new writer. Rollback:
+`vedetta:rollback-pre-d4-20261130T1057Z` and the ZFS snapshot
+`tank/vedetta@pre-d4-20261130T1057Z`.
+
+**Not yet done.** The post-release census, after the first scheduled run, is the only
+production evidence that the new writer is correct, and it is still to be taken.
+
+## 2026-11-30 — the eight operator decisions, and one figure measured instead of deduced
+
+Recorded in the entries that were waiting for them: D3's decision 2 (`incomplete` stays
+unset, decided by the evidence against the change), D10 (build the full per-posting
+distinction), D11 (deferred to its own window), D15 (write the missing adapter), the
+scheduled hour (moves to roughly 22:40 UTC, but not in the same run as a code release),
+and the two about the 429 (measure whether the refusal is per address or per board, then
+raise the signal in the digest).
+
+One correction of this record, measured and not reasoned: the replica is production
+through its **run 76** plus **two** runs triggered by hand there, so its numbering
+collides with production's at 77, 78 and 79, and it is three days behind production rather
+than one. The census figure the record carried for production after run 78 - 18,997
+postings - was **right**, and was confirmed by production's own arithmetic.
+
+A third concordant measurement, from a third hour of the day: from a different address all
+35 sources answer `ok`, including the three boards that production has been refused by
+with HTTP 429 for sixteen consecutive runs. The refusal is per address, not per board.

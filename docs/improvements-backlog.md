@@ -674,7 +674,7 @@ consequence of closing D3, not a part of it.
 or later and needs its own council. Until it lands, the bound on a deferred posting is
 arithmetic plus a visible note, not a guarantee.
 
-### D4 — `raw` is cut at 200,000 characters *after* serialisation **done 2026-11-29 on branch `d4-raw-intero`: the bound is removed, `raw` is whole; proved on a real run on the replica 2026-11-30; not pushed, not deployed, no production evidence yet**
+### D4 — `raw` is cut at 200,000 characters *after* serialisation **done: pushed and deployed on 2026-11-30 at `00941b8`; the post-release census after the first scheduled run is the last step**
 
 **The defect.** In `reconcile` (`vedetta/run.py`), inside the only `INSERT INTO posting`,
 the writer stored `json.dumps(item.raw, ensure_ascii=False)[:200000]`. The slice ran
@@ -846,15 +846,30 @@ over 400,000 characters and one pushed past the bound by escaping alone, and whi
 seen to fail under the `[:400000]` mutation. This run proves the complementary thing, which
 no unit test can: that the new writer breaks nothing on real data from real boards.
 
-**One figure in this record does not reconcile, and is deliberately left open.** The census
-in `vedetta/run.py`'s comment and in D11 reads "measured read-only on production after run
-78, 2026-11-29: 97,580,125 characters across 18,997 postings". The replica's base, before
-its run 79, was **18,972 postings and 97,626,053 characters** - more characters over fewer
-postings. The replica is production copied at 14:21 on 2026-11-29 plus its own run 78, so
-the two should be relatable and they are not. Candidate explanations exist; deducing which
-is right is exactly the move that produced four false facts in this record on 2026-11-29.
-**It is to be measured on production at the pre-deploy census, which has to be taken
-anyway**, and not settled by inference.
+**One figure did not reconcile, and the pre-deploy census settled it by measurement.** The
+census in `vedetta/run.py`'s comment and in D11 reads "measured read-only on production
+after run 78, 2026-11-29: 97,580,125 characters across 18,997 postings", while the
+replica's base before its run 79 was **18,972 postings over 97,626,053 characters** - more
+characters over fewer postings, which cannot both describe the same database. Measured on
+production on 2026-11-30: **19,018 postings after run 80**, with run 80 bringing 2 new and
+run 79 bringing 19, so production held **18,997 after its run 78**. **The recorded figure
+was right.** What was wrong was the belief about where the replica came from:
+
+- the replica's run 77 started **2026-11-27T18:00** and brought **88** new postings;
+  production's run 77 started 2026-11-28T05:00 and brought **84**. They are different runs
+  with the same number.
+- So the replica was copied from production after production's **run 76**, not run 78, and
+  it carries **two** hand-triggered runs of its own, its 77 and its 78 - now three, with the
+  run 79 of this task. The two undelivered digests in its outbox are those two runs.
+- The arithmetic closes exactly: production through run 76 is 18,968 - 84 = **18,884**; the
+  replica through its own run 77 is 18,884 + 88 = **18,972**, which is the measured figure.
+
+**Two consequences worth more than the reconciliation itself.** The replica is **three days
+behind** production, not one, so a count taken there is not production's count of the same
+day. And its run numbering collides with production's at **77, 78 and 79** - three
+collisions, not the one the record claimed. A figure from the replica has to name both the
+database and which database's run, which is the rule this record already wrote for itself
+after the figures of 2026-11-29 went wrong.
 
 **The queued digest.** The run queued `runtime/outbox/run-79.txt` on the replica, beside
 `run-77.txt` and `run-78.txt`, all three undelivered and to stay that way. "The digest is
@@ -1370,7 +1385,8 @@ some will already be filled.
 **Correction (2026-11-29), and it is a correction of this entry's database, not only of
 its diagnosis.** The figures above about run 78 (its first successful poll, its 170 new
 postings, the backlog, and the digest count) were measured on the **replica**
-(production plus one hand-triggered run), not on production, and the replica's run
+(production through its run 76 plus two runs triggered by hand there; measured
+2026-11-30, see D4's replica run), not on production, and the replica's run
 numbering collides with production's. Production's run 78 ran at 2026-11-29 05:00:04Z on
 schedule; the replica's run 78 was a run triggered by hand on a throwaway copy at 13:18
 the same day, and the copy's numbering happened to land on 78 too. The paragraphs above
@@ -1463,10 +1479,13 @@ writing this very correction**: the orchestrator instructed this record that the
 needed correcting and had "four times" written. It never reached a reader, because it
 was caught by going back to read the sentence it was meant to fix. A failure mode that
 recurs inside the correction written for it is the evidence that the discipline has to
-be mechanical rather than remembered. The replica is production plus one hand-triggered
-run, and **its run numbering collides with production's**: that is what let one of the
+be mechanical rather than remembered. The replica is production through its **run 76**
+plus **two** runs triggered by hand there - three with the run of 2026-11-30 - and **its
+run numbering collides with production's at 77, 78 and 79**: that is what let one of the
 errors survive a review, because "run 78" was true of both databases and meant different
-things in each. **A figure in this record should name its database and, where it names a
+things in each. The "plus one hand-triggered run" written here on 2026-11-29 was itself
+wrong, and measured only on 2026-11-30: the replica is three days behind production, not
+one. **A figure in this record should name its database and, where it names a
 run, say which database's run.**
 
 Two things so nobody "fixes" the wrong one:
