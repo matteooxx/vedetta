@@ -176,6 +176,11 @@ class Report:
     # adapter's: not examinable, and counted so it is not silent.
     unaccounted: list = field(default_factory=list)
     by_platform: dict = field(default_factory=dict)
+    # Sources whose adverts were asked for under a profile other than the default,
+    # with the line `client()` wrote saying which and the exact string sent. This
+    # command does not record a poll, so without this a browser profile would be used
+    # here and leave no trace at all.
+    identified: list = field(default_factory=list)
 
     def count(self, platform: str | None, outcome: str) -> None:
         setattr(self, outcome, getattr(self, outcome) + 1)
@@ -455,6 +460,10 @@ def reread(conn, config, apply: bool = False,
             continue
 
         adapter = adapter_cls()
+        # The fifth place a client is built, and the only one outside a `fetch`, so
+        # the identity is chosen here: the same profile the source's polls use. An
+        # unknown name raises, which stops the command before anything is written.
+        adapter.identify(source)
         with adapter.client() as client:
             for row, entry in candidates:
                 posting, status = _read(adapter, client, source, entry,
@@ -474,6 +483,10 @@ def reread(conn, config, apply: bool = False,
                 report.count(platform, _bucket(status, holds_more))
                 if holds_more:
                     rewritten.append((row, posting.text))
+        if adapter.identity_note:
+            report.identified.append({"source_id": source_id, "platform": platform,
+                                      "identifier": source.get("identifier"),
+                                      "note": adapter.identity_note})
 
     # Judged whether or not anything is written, so the dry run says what a rewrite
     # would change. In memory only: no label row is touched, and `label_posting`

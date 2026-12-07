@@ -123,11 +123,23 @@ account and the account is worth more than the coverage.
 
 ### Is it polite to the sites it reads?
 
-It identifies itself honestly in its requests, reads each source once a day rather
-than continuously, and uses conditional requests so that an unchanged listing costs
-the server almost nothing. At one request per employer per day the load is
-negligible — which is a reason to be unhurried about it, not a reason to skip the
-question of whether a given endpoint is meant to be read this way.
+By default it identifies itself honestly in its requests, with a User-Agent that
+names the program and its purpose. A source can be set to present a web browser's
+User-Agent instead (`identify_as`, ADR-0019); when one is, every poll that sends a
+request under it records the profile and the exact string sent, so the exception is
+visible rather than quiet. It reads each source once a day rather than
+continuously. It does not use conditional requests: an unchanged listing is read
+again in full. And a poll is not always one request. On Workday and SmartRecruiters
+a large board is read a page at a time. On Workday, SmartRecruiters and sitemap
+sources each new posting's advert is a request of its own — up to 150 adverts per
+source on a normal run, with no limit the first time a source is read; Greenhouse's
+listing already carries the advert, so it asks for none. On Workday and
+SmartRecruiters an advert can cost up to three requests when the server falters, so
+150 adverts can be up to 450 requests; a sitemap's job pages are asked once. Those
+are the requests the program starts: a redirect the server answers with is
+followed, and each hop is one request more. Once a day is a reason to be unhurried
+about it, not a reason to skip the question of whether a given endpoint is meant to
+be read this way.
 
 ### What happens when a source breaks?
 

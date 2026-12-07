@@ -89,6 +89,8 @@ SAMPLES = {
     "sitemap_include": (r"/ca/fr/", r"/global/en/"),
     "sitemap_exclude": (r"/global/en/", r"/ca/fr/"),
     "language": ("fr", "de"),
+    # A closed set (ADR-0019): a placeholder string would be refused on save.
+    "identify_as": ("browser", "vedetta"),
 }
 
 # What a source of that platform needs besides platform, identifier and verified_on to
@@ -267,7 +269,8 @@ def test_the_stored_params_are_only_the_ones_without_a_column(world):
     stored = conn.execute("SELECT job_url_pattern, params FROM source").fetchall()
     assert len(stored) == 1
     assert stored[0]["job_url_pattern"] == _sample("job_url_pattern", 0)
-    assert sorted(json.loads(stored[0]["params"])) == sorted(SITEMAP_PARAMS_TODAY)
+    assert sorted(json.loads(stored[0]["params"])) == sorted(
+        SITEMAP_PARAMS_TODAY | {"identify_as"})
 
 
 def test_a_source_without_params_stores_null(world):

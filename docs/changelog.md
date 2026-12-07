@@ -867,3 +867,19 @@ with HTTP 429 for sixteen consecutive runs. The refusal is per address, not per 
   this count is now the only place it shows; and a mutation that stayed **green**
   exposed that no test read the filter's own toggle link, so a toggle that could never
   switch itself off would have shipped unnoticed. Both are closed. See D19.
+- 2026-12-07 — Per-source identification built (ADR-0019): **a capability, enabled on
+  no source, and not deployed.** A source may name a profile in `identify_as`:
+  `vedetta`, the default and unchanged; `browser-vedetta`, a current browser
+  User-Agent with vedetta's own token appended; or `browser`, the bare browser string.
+  Only the User-Agent changes. An unknown name is refused when the watchlist is saved
+  and again when a poll starts, never read as the default. Every poll sent under a
+  non-default profile records the profile and the exact string in its note, which the
+  digest and a rebuilt digest print; the sources page names the profile, and the
+  re-read command reports it. No request is added. It has **no measured beneficiary**:
+  nothing in the record shows a different User-Agent opening any source, and the
+  refusals with 429 are already measured as per address, where no change to what is
+  sent can help. The README's "Requests identify themselves" and the FAQ's "It
+  identifies itself honestly" now say that this is the default and that a profile is
+  visible; the same FAQ sentence also lost two claims that were already false,
+  conditional requests and one request per employer per day. The project still claims
+  robots compliance for no source. Suite 714 to 768 passed, 4 skipped, 4 xfailed.

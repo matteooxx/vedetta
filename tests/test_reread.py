@@ -958,3 +958,45 @@ def test_the_cli_says_nothing_about_relabelling_when_it_wrote_nothing(wired, cap
     out = capsys.readouterr().out
     assert "0 text(s) rewritten" in out
     assert "Run relabel now" not in out
+
+
+# --- the fifth place a client is built (ADR-0019) ----------------------------------
+
+@pytest.mark.parametrize("profile", [None, "vedetta", "browser-vedetta", "browser"])
+def test_k_a_reread_asks_under_the_sources_profile_and_says_so(wired, capsys,
+                                                               monkeypatch, profile):
+    """(k) Re-read builds its client outside any `fetch`, so it chooses the profile
+    itself, and it records no poll - so the report has to name a non-default one or
+    nothing would. The REAL adapter and the real `client()` this time, with the
+    transport replaced instead: a `client` stand-in would bypass what is tested."""
+    from vedetta.adapters.base import IDENTITIES, USER_AGENT
+
+    connection = sqlite3.connect(str(wired["db"]))
+    connection.execute("UPDATE source SET params=? WHERE platform='workday'",
+                       (json.dumps({"identify_as": profile}) if profile else None,))
+    connection.commit()
+    connection.close()
+    monkeypatch.setitem(reread_mod.ADAPTERS, "workday", WorkdayAdapter)
+
+    sent: list[httpx.Request] = []
+
+    def tenant(request):
+        sent.append(request)
+        return httpx.Response(200, json=ADVERT_200.json())
+
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda *a, **kw: real(
+        *a, transport=httpx.MockTransport(tenant), **kw))
+
+    assert cli_mod.main(wired["argv"] + ["reread-text"]) == 0
+    out = capsys.readouterr().out
+
+    expected = IDENTITIES[profile] if profile else USER_AGENT
+    assert sent, "precondition: the advert was asked for"
+    assert {r.headers["user-agent"] for r in sent} == {expected}
+    if profile in (None, "vedetta"):
+        assert "identify_as profile" not in out, "the default is not announced"
+    else:
+        line = next((l for l in out.splitlines() if "identify_as profile" in l), "")
+        assert f"'{profile}'" in line and expected in line, out
+        assert "workday" in line, "and it says which source"

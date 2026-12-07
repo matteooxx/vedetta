@@ -366,6 +366,9 @@ def cmd_reread_text(args) -> int:
     print(f"  limit {report.limit} row(s) per source - ROWS, not requests: with "
           f"three attempts a row, {report.limit} rows can be about "
           f"{report.limit * 3} requests to one tenant")
+    for item in report.identified:
+        print(f"  source {item['source_id']} ({item['platform']} "
+              f"{item['identifier']}): {item['note']}")
     print()
 
     # Printed per posting because `relabel` reports totals only: a verdict that
