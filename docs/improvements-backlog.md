@@ -1063,12 +1063,21 @@ obvious:
   treated as seeding and its postings are `seeded`, not `new`. The report will show a
   `closed` of about 152.
 - The cross-route match (`reconcile`, rule 2) needs the normalised title **and** the
-  normalised location to be identical, and `normalise` strips punctuation. Measured
-  read-only on production: **all 152** stored raw locations already end in a
-  recognised country, so the structural blocker — a country-less old location that the
-  new one completes — **is absent from this employer's data**. What is still unknown is
-  whether the platform's own label text matches what the old route stored; that is
-  visible at the first real response and is why `verified_on` is a human step.
+  normalised location to be identical, and `normalise` strips punctuation. **Measured
+  against the real board on 2026-12-07: not one of the 152 matches — zero.** The board
+  serves 137 postings; 63 share a stored title but not its location, 82 stored titles
+  are no longer on the board at all, and 64 board titles were never stored. The cause
+  is not a country-less old location — every stored location already ends in a
+  recognised country — but the composition: the platform says `"Paris, France; Remote"`
+  where the old route stored `"Paris, France"`, and the multi-location postings carry
+  up to ten fragments. An earlier version of this entry bounded the risk by the wrong
+  measurement and is corrected here.
+- **And it costs nothing, which is the number that decides it.** Measured: **none of
+  the 152 carries a triage decision or a triage event — zero.** So the 63 recreated
+  rows lose no recorded judgement; they appear as new postings carrying a *possible
+  duplicate* label towards the closed row, which is noise in the view and not a loss in
+  the database. Had any of them been triaged, this would have been a real cost and
+  worth carrying the decisions across first.
 - **Deploying this changes nothing by itself.** Measured in a container against a copy
   of the real configuration: both sources sync as enabled with `verified_on` unset, so
   neither is polled until a human confirms it. The same sync with an image that lacks

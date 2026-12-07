@@ -904,3 +904,41 @@ entry from costing the whole board, and the country withheld from a label that a
 has two commas. All four are red now. Suite 688 → **750 passed, 4 skipped, 4 xfailed**;
 the adapter-contract tests went from 17 to 21 collected on their own, because they are
 parametrized over the registry.
+
+## 2026-12-07 — the Ashby adapter against the two real boards, and a correction of the entry above
+
+The adapter was run against both real boards, which is the end-to-end check no fixture
+can give. It works: **137 and 288 postings**, every key a distinct UUID, nothing without
+text or a location, and **no notes at all** — so on these two boards no posting arrives
+without an `id` and none is marked unlisted, which until now was unknown.
+
+**The entry above bounded the wrong risk, and the real measurement reverses it.** It
+said that because all 152 stored locations already end in a recognised country, the
+structural blocker to the cross-route match was absent. True, and irrelevant: **not one
+of the 152 matches — zero.** The platform composes `"Paris, France; Remote"` where the
+old route stored `"Paris, France"`, and a multi-location posting carries up to ten
+fragments; `normalise` keeps those words, so the two strings differ. Of the 152: 63
+share a stored title but not its location, 82 stored titles are no longer on the board,
+and 64 board titles were never stored. An independent reviewer had predicted this
+outcome from a premise that was itself wrong — it assumed country-less stored locations,
+which do not exist here — so the conclusion was right for a reason neither of us had.
+
+**Then the consequence was measured too, and it is nil: none of the 152 carries a triage
+decision or a triage event.** Zero. So the 63 recreated rows lose no recorded judgement,
+and what the operator will see is 152 closures, 137 postings seeded without mail, and a
+*possible duplicate* label on 63 of them pointing at a closed row — noise in the view,
+nothing lost in the database. Had any been triaged, the honest move would have been to
+carry the decisions across before switching the source on, and `vedetta dedupe` would
+not have done it: that command folds postings stored twice by the language of their URL,
+not postings migrated between platforms.
+
+The lesson worth keeping is the order: measuring the mechanism produced an alarming
+number, and measuring the consequence made it harmless. Stopping after the first would
+have reported a cost that is not there; stopping before it would have missed that the
+match fails completely.
+
+Also settled, on the question of why one address is refused with HTTP 429 while another
+is served: the NAS runs **no exit node** — the preference is unset and traffic to the
+internet leaves through the LAN bridge with the NAS's own address — and no proxy is set.
+So the comfortable explanation is ruled out, and what remains is the home connection's
+own address.
