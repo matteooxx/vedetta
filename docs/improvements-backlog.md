@@ -1638,6 +1638,44 @@ the rule whose poll today is `empty` or `partial` appears under Silent on the da
 while the digest files it under EMPTY or SHORT. It cannot arise today - there are no such
 polls - and a test holds down that the digest prints it once and keeps its counts whole.
 
+### D19 — An open posting with no recent evidence looked exactly like a fresh one **done 2026-12-07**
+
+The dashboard announced 8,668 open postings. A read-only census of production found
+**733 of them that no run had returned for 24 or 38 runs**, from four employers, and
+nothing in the interface told them apart: `facets.py`, `insights.py` and the dashboard
+all filtered on `closed_run IS NULL` alone, and neither of the two signals that do
+exist reaches a count. `run.unwatched` covers one of the four employers and
+`run.silent_sources` the other three, so they are complementary rather than
+overlapping — and **neither covers an employer that is itself disabled**, because
+`verified_sources` requires `e.enabled = 1` as well (`run.py:62`).
+
+The distribution decided the threshold rather than taste: 7,935 postings under ten
+runs, **nobody between ten and nineteen**, then 581 at exactly 24 and 152 at exactly
+38. A cliff, not a gradient, so `run.SILENT_AFTER` — already measured at every value
+from 1 to 25 for D16 — separates the four with fourteen runs to spare. The rule reads
+that constant where it lives instead of copying its value, and a test moves the
+constant in both directions to prove the rule follows.
+
+Built: a second figure beside the open count, a filter, and a tag per posting carrying
+the number of runs. **No total changed**, and `facets.scope_counts(conn, Selection())`
+returns what it always returned. The rule is one SQL fragment used by all three
+callers, per posting and with no join — `posting` has no `source_id`, the only bridge
+is `sighting`, and nothing indexes `sighting(posting_id)`, so asking after the route's
+health would cost on every row of every list. The price is that the measure carries no
+diagnosis: refused, switched off, unverified, moved and quietly withdrawn read alike.
+
+Three limits, written down rather than fixed:
+
+* the clock is **runs, not days**, so ten crashed runs or ten manual ones would flag
+  everything. Deliberate: a failed run is still a run in which nobody saw the posting,
+  and counting only finished runs would stop the clock through a stretch of failures —
+  the direction in which a posting goes quietly unflagged;
+* while a run is in progress, a posting it has not reached yet reads one run older;
+* if an adapter declared a re-sighting for a key never recorded, `last_seen_run` would
+  not move and the posting would be tagged while still being served. The code calls
+  that an adapter fault and the poll notes it, and the error is in the safe direction:
+  a tag too many, never a posting hidden.
+
 ---
 
 ## Deliberately not doing
