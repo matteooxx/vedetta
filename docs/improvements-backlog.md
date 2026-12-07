@@ -1614,6 +1614,8 @@ the refusal - so the measurement comes before any change, or the wrong thing get
 Second, **raise the signal in the digest**: the failed-sources line is to say how many
 consecutive runs each source has been failing, so that sixteen identical digests stop
 reading as one. No test asserts that text today, so the change carries its own test.
+**Built on 2026-12-07; see D16 below.** The first decision's measurement is in the
+changelog: the refusal is per address, not per board.
 
 **The operator's decision, 2026-11-30: build the full distinction, per posting.** Not the
 cheap form - a note on the source saying how many runs its last successful poll is behind -
@@ -1634,6 +1636,105 @@ fourteen runs and listed those boards as failed in all fourteen, and a delivery 
 for thirteen of them (runs 64-76), run 77 being the local manual run on the replica. What
 is missing is the consequence for the list of new postings. Found while checking run 78 for
 D6, and not D6's.
+
+### D16 — A silence that lasts was reported as today's failure **done 2026-12-07; this is D10's second decision of 2026-11-30, built**
+
+This entry does not propose anything new. D10 records two operator decisions of
+2026-11-30 about the 429 itself, and this is the second of them, carried out:
+
+> **raise the signal in the digest**: the failed-sources line is to say how many
+> consecutive runs each source has been failing, so that sixteen identical digests stop
+> reading as one. No test asserts that text today, so the change carries its own test.
+
+It was reached from the other end. The operator asked to resume with the scheduled-hour
+move, the first step was to re-measure its premise instead of acting on it, the premise
+had gone, and following the 429 instead led back here.
+
+**Measured read-only on production on 2026-12-07, after run 87. Counts, run numbers and
+platforms only: no employer is named.**
+
+**D10's first decision was already answered, and the answer rules out most remedies.**
+It asked to measure whether the refusal is per address or per board before changing
+anything. The changelog carries the result: from a different address all 35 sources
+answer `ok`, including the three that production has been refused by. **The refusal is
+per address, not per board.** So the honest remedies are the two D10 already names -
+spacing the requests, or accepting the refusal - and **the client's own identity is not
+the discriminator**: the same monitor, the same User-Agent, is served from one address
+and refused from another. (An intermediate note in this session's working material had
+guessed the User-Agent was the likely cause. That guess was wrong, and the measurement
+that disproves it predates it. The User-Agent was not changed, and would not have
+helped.)
+
+**What was re-measured on 2026-12-07, and what it adds:**
+
+- **86 of 86** 429 rows since run 64 carry no `Retry-After`, and a failed poll averages
+  **868 ms** - the refusal arrives on the first request, so a run does not build it up
+  as it goes. The adapter already treats such a 429 as a refusal and does not retry it.
+- The four sources on that platform are the same ones enrolled on 2026-10-07: nothing
+  was added at run 64.
+- **The scheduled-hour premise has gone.** The decision rested on a clean split: `ok` on
+  all three runs started outside the 05:00 UTC slot, `error` on all thirteen inside it.
+  By run 87 that source had answered `ok` **inside** the slot in runs 81, 82 and 83
+  (1-3 December, HTTP 200 with 178, 177 and 174 postings), then returned to 429. Inside
+  the slot it now stands at 3 of 21, outside at 3 of 3 on three manual runs. Three
+  successes on three consecutive days is not an hour effect. **No change was made to the
+  schedule**, and the price never changed: the hour moves for all 35 sources and the
+  digest would be composed at night. That decision needs retaking with these numbers.
+- **581 postings are held open indefinitely**, and the arithmetic closes exactly:
+  112 + 346 + 123 = **581**. `close_missing` closes an employer's postings only where
+  every route for that employer is healthy, so a source that has stopped answering
+  freezes its employer's postings open. **Correction to the earlier record**: they come
+  from **three** of the four sources, not four. The fourth has 4 consecutive errors and
+  answered in run 83; its 169 open postings are legitimately open.
+- **No alternative route is known for any of the three.** Each has exactly one source.
+  The 152 of D15 were different: that employer had a second route registered but never
+  verified, which is why it showed as `unwatched`. One of the three does have its
+  careers page on a host different from the refused tenant, and the `sitemap` adapter
+  has 6 healthy sources, so a sitemap there would be a route inside the existing design
+  - a new source, not new code. Discovery is a human step by design.
+- **Counted while measuring, not diagnosed:** three sources are enabled but never
+  verified, so by design they are stored and never polled. They belong to none of the
+  three. They are three potential routes stopped halfway through discovery, and no
+  document had counted them.
+
+**The rule, and the limit written into it.** A source is reported as silent once its
+last `SILENT_AFTER` polls hold no `ok`. `SILENT_AFTER = 10`. Every threshold from 1 to
+25 was measured: 5 and 6 also take a source that had answered six runs earlier, **every
+threshold from 7 to 24 takes exactly the three**, and 25 takes none.
+
+The rule measures **silence, not its cause**. Refused, switched off, moved and broken
+all look alike from here, so nothing that prints it names a cause: the digest and the
+dashboard say for how many runs and show the last reason on record, and the reader
+diagnoses. The word is SILENT, and a test holds down that no cause is named.
+
+"No `ok`" and "consecutive errors" are not the same rule in principle - a source
+returning `empty` or `partial` for ten runs is silent by the first and not by the second.
+Measured, they are indistinguishable on production: on all 35 eligible sources the two
+series have the same length, and since run 64 there is not one `empty` or `partial` poll.
+The literal rule was implemented and the difference pinned by a test.
+
+**The subject line too.** It counted every error as "N sources failing", so for 24 runs
+it called a 24-run silence a failure, in the half of the mail that gets read. It now
+makes the same split as the body. Leaving it would have created the defect this file
+already records elsewhere: the two halves of one mail disagreeing.
+
+**What was deliberately not done.** `close_missing` is untouched (ADR-0012, and D10 says
+not to change it): marking a source silent closes nothing, because a source that has not
+answered is no evidence that its postings closed - it would have closed 581 postings on
+no evidence. The source stays in `verified_sources` and is polled every run, which is
+how its return would be noticed. The schema, the adapters and the User-Agent are byte
+for byte unchanged, so there is no migration.
+
+**The gap this leaves open, on purpose.** `facets`, `insights` and the dashboard count a
+posting as open on `closed_run IS NULL` alone and know nothing of this state, so the
+postings of a silent source go on being listed as open. The same hole as D15, there for
+a disabled source. Closing it is a separate decision, and it is written in the docstring
+of the new function so the next reader does not have to find it.
+
+**Known inconsistency, not in production and not pinned either way:** a source silent by
+the rule whose poll today is `empty` or `partial` appears under Silent on the dashboard
+while the digest files it under EMPTY or SHORT. It cannot arise today - there are no such
+polls - and a test holds down that the digest prints it once and keeps its counts whole.
 
 ---
 

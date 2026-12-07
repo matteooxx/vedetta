@@ -188,6 +188,7 @@ def create_app() -> Flask:
                    WHERE enabled=1 AND verified_on IS NULL""").fetchone()[0],
         }
         unwatched = run_mod.unwatched(conn)
+        silent = run_mod.silent_sources(conn)
         # Which platforms this build can actually speak to, and which configured
         # sources it cannot. A stale container is otherwise invisible: its Run Now
         # writes errors that read like failures at the employer's end.
@@ -202,7 +203,8 @@ def create_app() -> Flask:
         conn.close()
         return render_template("dashboard.html", last=last, polls=polls,
                                counts=counts, unwatched=unwatched, cfg=cfg,
-                               build=build)
+                               build=build, silent=silent,
+                               silent_after=run_mod.SILENT_AFTER)
 
     # ------------------------------------------------------------------- postings
     @app.route("/postings")

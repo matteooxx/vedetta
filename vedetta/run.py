@@ -84,6 +84,74 @@ def unwatched(conn) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+# A source is reported as silent once its last SILENT_AFTER polls hold no `ok`.
+# Measured read-only on production on 2026-12-07: three sources on one platform had
+# gone 24 consecutive runs without an `ok`; the nearest below them had gone 6, and had
+# answered six runs earlier. Every threshold was then measured, 1 through 25: 5 and 6
+# take that nearest one too, every threshold from 7 to 24 takes exactly the three, and
+# 25 takes none. 10 sits well inside both edges, and at one scheduled run a day it is
+# ten days.
+#
+# The first write of this comment said "8 to 24", because 7 had never been measured -
+# the thresholds tried were 5, 8, 10, 15, 20. It was off by one in the direction that
+# makes the margin look narrower than it is.
+SILENT_AFTER = 10
+
+
+def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
+    """Eligible sources whose last `threshold` polls hold no `ok`.
+
+    For each: how many consecutive runs, newest first, it has gone without an `ok`,
+    the last run that did return one (None if none ever did), and the most recent
+    reason recorded in that stretch.
+
+    This measures SILENCE, not its cause. Refused, switched off, moved and broken all
+    look the same from here, so nothing that prints this may name a cause: it says for
+    how many runs and shows the last reason on record, and the reader diagnoses.
+
+    It changes nothing either. The source stays in `verified_sources` and is polled
+    every run - that is how its return is noticed - and `close_missing` is not
+    consulted: a source that has not answered is no evidence that its postings closed.
+
+    The gap this leaves open, on purpose and not closed here: `facets`, `insights` and
+    the dashboard count a posting as open on `closed_run IS NULL` alone, so the
+    postings of a silent source go on being shown as open for as long as it stays
+    silent. The same hole as D15 in docs/improvements-backlog.md (there for a disabled
+    source); closing it is a separate decision.
+    """
+    silent = []
+    for source in verified_sources(conn):
+        # The cursor, not fetchall: the scan stops at the first `ok`, so a source
+        # that answered last run costs one row instead of its whole history. Measured
+        # at 35 sources: 0.7-1.6 s at 3650 runs read whole, under 3 ms this way. The
+        # cursor is closed explicitly so no statement is left open behind the loop.
+        polls = conn.execute(
+            "SELECT run_id, outcome, error, note FROM source_poll "
+            "WHERE source_id=? ORDER BY run_id DESC", (source["id"],))
+        runs, last_ok, reason = 0, None, None
+        try:
+            for poll in polls:
+                if poll["outcome"] == "ok":
+                    last_ok = poll["run_id"]
+                    break
+                runs += 1
+                if reason is None and poll["error"]:
+                    reason = poll
+        finally:
+            polls.close()
+        if runs >= threshold:
+            silent.append({
+                "source_id": source["id"],
+                "employer": source["employer_name"],
+                "platform": source["platform"],
+                "runs": runs,
+                "last_ok_run": last_ok,
+                "error": reason["error"] if reason else None,
+                "note": reason["note"] if reason else None,
+            })
+    return silent
+
+
 def known_keys(conn, source_id: int) -> set[str]:
     return {r[0] for r in conn.execute(
         "SELECT DISTINCT platform_key FROM sighting WHERE source_id=?", (source_id,))}
@@ -494,6 +562,11 @@ def execute_in(conn, config, run_id: int, reporter=None,
             "employer": source["employer_name"], "platform": source["platform"],
             "outcome": outcome, "count": len(items), "note": note,
             "seeding": source["id"] in seeding_sources,
+            # The digest matches this poll to `silent_sources` on the id. Not on the
+            # name: an employer can have two sources on one platform, and matching on
+            # name and platform would move a source failing for the first time out of
+            # FAILED along with its silent sibling.
+            "source_id": source["id"],
         })
         if outcome == "error":
             # Read back the one field `poll` records but does not return. A 429
@@ -570,6 +643,10 @@ def execute_in(conn, config, run_id: int, reporter=None,
                 reporter.note(f"{source['employer_name']}: {unplaced}")
         conn.commit()
 
+    # After the polls, not in the report literal above: read there, it would miss this
+    # run's own poll, so a source on its tenth run without an `ok` would still print
+    # as FAILED, and one that answered today would still be listed as silent.
+    report["silent"] = silent_sources(conn)
     report["closed"] = close_missing(conn, run_id)
     # The location tree, rebuilt from the places this run has just written. It lives
     # beside them so the filter can never offer a hierarchy over places that are gone.
