@@ -91,3 +91,14 @@ CONSEGNA.md
 # .git/info/exclude, che non viaggia col repo: in un clone nuovo .council/
 # sarebbe tracciabile.
 .council/
+
+# --- Aggiunto il 2026-12-08: le catture di `vedetta run --record` ---
+
+# Una cattura contiene dati veri dei datori di lavoro: ogni richiesta e ogni
+# risposta di un poll, e quello che l'adapter ne ha ricavato. Si tengono sul PC,
+# FUORI dal repository, e `run --record` rifiuta una cartella dentro la radice del
+# progetto. Quel rifiuto non basta: sotto Docker la sola radice nota e quella del
+# container, che non dice nulla di un percorso dell'host. La protezione e questa
+# regola: ogni file che `run --record` scrive finisce con questo suffisso
+# (vedetta/adapters/capture.py, CAPTURE_SUFFIX), dovunque si trovi la cartella.
+*.vedetta-capture.json

@@ -148,6 +148,10 @@ class Adapter:
     # through `identify`, the first statement of each `fetch`. An adapter that
     # declares parameters of its own adds them to this set rather than replacing it.
     params: frozenset[str] = frozenset({"identify_as"})
+    # The capture seam (`capture.py`). None means `client()` builds its client
+    # exactly as it always has; set, it is handed to `httpx.Client` as `transport=`
+    # so a poll can be recorded, and a recording replayed with no network at all.
+    transport: httpx.BaseTransport | None = None
 
     def __init__(self, timeout: float = 25.0):
         self.timeout = timeout
@@ -294,10 +298,15 @@ class Adapter:
                 f"requests sent under the identify_as profile '{self.identity}', not "
                 f"the default - User-Agent: {user_agent}")
             self.note(self.identity_note)
+        # `transport` is passed only when it is set, so that with it unset the
+        # constructor receives exactly the arguments it always has: a
+        # `transport=None` is not the same thing to httpx once a version reads it.
+        extra = {} if self.transport is None else {"transport": self.transport}
         return httpx.Client(
             headers={"User-Agent": user_agent, "Accept": "application/json"},
             follow_redirects=True,
             timeout=self.timeout,
+            **extra,
         )
 
     @staticmethod

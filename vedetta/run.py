@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from . import places as places_mod
 from . import placetree as placetree_mod
@@ -158,11 +158,15 @@ def known_keys(conn, source_id: int) -> set[str]:
 
 
 def poll(conn, run_id: int, source: dict, seeding: bool = False,
-         reporter=None) -> tuple[str, list, str | None]:
+         reporter=None, recorder=None) -> tuple[str, list, str | None]:
     """Poll one source. Returns (outcome, items, note).
 
     The note is the third element rather than a side effect because the digest has to
     print it: a shortfall recorded only in the database is a shortfall nobody reads.
+
+    `recorder` (`adapters.capture.Recorder`, `vedetta run --record`) records every
+    exchange of this poll and writes one capture file once the outcome is known.
+    None - every caller but that one - changes nothing.
     """
     platform = source["platform"]
     adapter_cls = ADAPTERS.get(platform)
@@ -184,6 +188,11 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
     # wrote down. Constructing an adapter does no I/O - it stores a timeout - so there
     # is nothing here that can fail and nothing gained by doing it later.
     adapter = adapter_cls()
+    keys = None
+    budget = None if seeding else 150
+    if recorder is not None:
+        transport = recorder.attach(adapter)
+        captured_on = date.today().isoformat()
     try:
         # Every adapter takes the same two arguments; those whose listing already
         # carries everything ignore them. No detail budget on a first pass: the whole
@@ -196,10 +205,11 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
             def on_progress(done, total=None, what="postings"):
                 reporter.progress(employer, done, total, what)
 
+        keys = known_keys(conn, source["id"])
         items = adapter.fetch(
             source,
-            known_keys=known_keys(conn, source["id"]),
-            detail_budget=None if seeding else 150,
+            known_keys=keys,
+            detail_budget=budget,
             progress=on_progress,
         )
     except AdapterError as exc:
@@ -216,6 +226,9 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
                      int((time.monotonic() - started) * 1000), str(exc),
                      "; ".join(adapter.notes) or None)
         _set_health(conn, source["id"], "error")
+        if recorder is not None:
+            recorder.write(run_id, source, keys, budget, captured_on, transport,
+                           None, adapter, exc)
         # The note is RETURNED as well as recorded, because the digest is built from
         # what this function returns, not from the table. Returning None here is how
         # the reader came to see "FAILED Zendesk (workday)" with no reason under it for
@@ -227,6 +240,9 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
                      f"{type(exc).__name__}: {exc}",
                      "; ".join(adapter.notes) or None)
         _set_health(conn, source["id"], "error")
+        if recorder is not None:
+            recorder.write(run_id, source, keys, budget, captured_on, transport,
+                           None, adapter, exc)
         return "error", [], "; ".join(adapter.notes) or None
 
     duration = int((time.monotonic() - started) * 1000)
@@ -250,6 +266,9 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
     _record_poll(conn, run_id, source["id"], outcome, 200, len(items), duration,
                  None, note=note)
     _set_health(conn, source["id"], outcome)
+    if recorder is not None:
+        recorder.write(run_id, source, keys, budget, captured_on, transport,
+                       items, adapter, None)
     if note and reporter is not None:
         reporter.note(f"{source['employer_name']}: {note}")
     return outcome, items, note
@@ -509,7 +528,7 @@ def is_seeding_source(conn, source_id: int) -> bool:
 
 
 def execute(conn, config, trigger: str = "manual", force_seed: bool = False,
-            reporter=None) -> dict:
+            reporter=None, recorder=None) -> dict:
     """Create a run row and carry it out."""
     sources = verified_sources(conn)
     seeding_sources = {s["id"] for s in sources
@@ -517,11 +536,12 @@ def execute(conn, config, trigger: str = "manual", force_seed: bool = False,
     seeding = bool(sources) and len(seeding_sources) == len(sources)
     run_id = start_run(conn, trigger, seeding)
     return execute_in(conn, config, run_id, reporter=reporter,
-                      force_seed=force_seed)
+                      force_seed=force_seed, recorder=recorder)
 
 
 def execute_in(conn, config, run_id: int, reporter=None,
-               force_seed: bool = False, finish: bool = True) -> dict:
+               force_seed: bool = False, finish: bool = True,
+               recorder=None) -> dict:
     """Carry out a run whose row already exists.
 
     Split out because the interface creates the run row first, in the request, so it
@@ -557,7 +577,7 @@ def execute_in(conn, config, run_id: int, reporter=None,
                             index, len(sources))
         outcome, items, note = poll(conn, run_id, source,
                                     seeding=source["id"] in seeding_sources,
-                                    reporter=reporter)
+                                    reporter=reporter, recorder=recorder)
         report["polls"].append({
             "employer": source["employer_name"], "platform": source["platform"],
             "outcome": outcome, "count": len(items), "note": note,

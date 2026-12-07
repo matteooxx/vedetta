@@ -3,6 +3,10 @@
     vedetta init          create the database and load the watchlist
     vedetta run           poll, reconcile, label, and send the digest
     vedetta run --stdout  the same, printing instead of sending
+    vedetta run --record DIR  the same, also writing one capture per source to DIR
+                          (never inside the project root; on a copy only)
+    vedetta replay DIR    the current adapters on those captures: no network, no
+                          database; per source identical, differs or not replayable
     vedetta check         read-only integrity report
     vedetta dedupe        postings stored twice because a source answered twice
     vedetta relabel       re-apply rules and profile to stored postings
@@ -15,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import backfill as backfill_mod
 from . import config as config_mod
@@ -22,6 +27,7 @@ from . import db as db_mod
 from . import dedupe as dedupe_mod
 from . import reread as reread_mod
 from . import run as run_mod
+from .adapters import capture as capture_mod
 from .digest import dispatch as dispatch_mod
 from .digest import outbox, rebuild
 from .runlock import RunInProgress, acquire
@@ -48,7 +54,26 @@ def cmd_init(args) -> int:
     return 0
 
 
+def inside_root(root, directory) -> bool:
+    """Whether `directory` is the project root or anywhere under it."""
+    root = Path(root).resolve()
+    directory = Path(directory).resolve()
+    return directory == root or root in directory.parents
+
+
 def cmd_run(args) -> int:
+    recorder = None
+    if args.record is not None:
+        # Captures hold real employer data. This refusal is a convenience, NOT the
+        # leak protection: under Docker the only root known here is the container's,
+        # which says nothing about a host path. The protection is the `.gitignore`
+        # rule for CAPTURE_SUFFIX, which every capture's name ends in.
+        if inside_root(args.root, args.record):
+            print(f"refused: --record {args.record} is inside the project root "
+                  f"{Path(args.root).resolve()}. Captures hold real employer data; "
+                  f"write them outside the repository", file=sys.stderr)
+            return 2
+        recorder = capture_mod.Recorder(args.record)
     cfg = _load(args)
     conn = db_mod.connect(cfg.db_path)
     config_mod.sync_watchlist(conn, cfg.watchlist)
@@ -56,8 +81,12 @@ def cmd_run(args) -> int:
     lock_path = cfg.db_path.parent / "run.lock"
     try:
         with acquire(lock_path, owner=f"cli:{args.trigger}"):
-            report = run_mod.execute(conn, cfg, trigger=args.trigger,
-                                     force_seed=args.seed)
+            if recorder is None:
+                report = run_mod.execute(conn, cfg, trigger=args.trigger,
+                                         force_seed=args.seed)
+            else:
+                report = run_mod.execute(conn, cfg, trigger=args.trigger,
+                                         force_seed=args.seed, recorder=recorder)
     except RunInProgress as exc:
         print(f"skipped: {exc}", file=sys.stderr)
         conn.close()
@@ -439,6 +468,31 @@ def cmd_outbox(args) -> int:
     return 0
 
 
+def cmd_replay(args) -> int:
+    """Run the current adapters on recorded polls, and say whether they agree.
+
+    Touches neither the network nor the database: each adapter's only transport is
+    the recording, and no configuration or database is opened.
+    """
+    directory = Path(args.directory)
+    if not directory.is_dir():
+        print(f"no such directory: {directory}", file=sys.stderr)
+        return 2
+    outcomes = capture_mod.replay(directory)
+    if not outcomes:
+        print(f"no capture (*{capture_mod.CAPTURE_SUFFIX}) in {directory}",
+              file=sys.stderr)
+        return 2
+    for outcome in outcomes:
+        print(f"{outcome.name}: {outcome.status}")
+        for line in outcome.details:
+            print(f"    {line}")
+    identical = sum(1 for o in outcomes if o.status == "identical")
+    print()
+    print(f"{identical} of {len(outcomes)} source(s) identical")
+    return 0 if identical == len(outcomes) else 1
+
+
 def cmd_check(args) -> int:
     cfg = _load(args)
     status = db_mod.check(cfg.db_path)
@@ -458,6 +512,10 @@ def main(argv=None) -> int:
     run_parser.add_argument("--stdout", action="store_true", help="print, do not send")
     run_parser.add_argument("--seed", action="store_true", help="force a silent seeding run")
     run_parser.add_argument("--trigger", default="manual")
+    run_parser.add_argument(
+        "--record", metavar="DIR", default=None,
+        help="also write one capture per source to DIR, outside the project root "
+             "(on a copy only: captures hold real employer data)")
     run_parser.set_defaults(func=cmd_run)
 
     sub.add_parser("relabel", help="re-apply rules and profile to stored postings"
@@ -506,6 +564,12 @@ def main(argv=None) -> int:
              f"the default {reread_mod.DEFAULT_LIMIT} rows can be about "
              f"{reread_mod.DEFAULT_LIMIT * 3} requests to one tenant")
     reread_parser.set_defaults(func=cmd_reread_text)
+
+    replay_parser = sub.add_parser(
+        "replay", help="run the current adapters on captures from run --record, "
+                       "with no network and no database")
+    replay_parser.add_argument("directory", metavar="DIR")
+    replay_parser.set_defaults(func=cmd_replay)
 
     sub.add_parser("check").set_defaults(func=cmd_check)
 
