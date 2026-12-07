@@ -38,3 +38,35 @@ jobs:
 
       - name: Test
         run: pytest -q
+
+  # The one check the branch rule on main names, and the reason this job exists.
+  #
+  # A matrix reports one check per entry - "pytest (3.11)", "pytest (3.12)" - so a rule
+  # requiring "tests" waits for a name that nothing ever produces. Measured 2026-12-07:
+  # main's rule required exactly that, the suite was green on both versions, and the
+  # pull request still could not be merged. Worse, main had been moving anyway, because
+  # the rule lists the deploy key as an actor that bypasses it - so the protection was
+  # decorative in both directions at once. This job makes the name real.
+  #
+  # Two details are deliberate and should not be simplified away:
+  #
+  # `if: always()` with the result read explicitly, instead of a bare `needs:`. A job
+  # that only declares `needs` is SKIPPED when a dependency is skipped or cancelled, and
+  # GitHub counts a skipped required check as satisfied. That failure mode is silent and
+  # points the wrong way - it would let a branch merge precisely when the suite did not
+  # run. So this job always runs and reads the result itself.
+  #
+  # `needs.pytest.result` aggregates the whole matrix: it is `success` only when every
+  # entry succeeded, which is what must be true before main moves. It stays correct when
+  # a version is added to the matrix, which a list of check names in a branch rule would
+  # not - the rule would keep asking for the versions that existed when it was written.
+  tests:
+    name: tests
+    needs: pytest
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every pytest job succeeded
+        run: |
+          echo "matrix result: ${{ needs.pytest.result }}"
+          test "${{ needs.pytest.result }}" = "success"
