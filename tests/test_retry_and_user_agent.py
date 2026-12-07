@@ -156,7 +156,9 @@ def test_the_workday_listing_carries_the_project_user_agent():
     exists because that was briefly misread as a defect, and a refactor that swapped
     the client for a bare `httpx.post` would make the misreading true.
     """
-    with Adapter().client() as client:
+    adapter = Adapter()
+    adapter.identify({})  # a source with no identify_as: the default profile
+    with adapter.client() as client:
         request = client.build_request(
             "POST", "https://example.invalid/wday/cxs/x/y/jobs",
             json={"limit": 20, "offset": 0, "searchText": "", "appliedFacets": {}},

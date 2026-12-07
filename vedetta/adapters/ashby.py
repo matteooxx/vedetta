@@ -38,6 +38,7 @@ class AshbyAdapter(Adapter):
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = None,
               progress=None) -> list[RawPosting]:
+        self.identify(source)
         # The identifier is the board name and is used EXACTLY as written: board names
         # can contain a dot, and a dot here is part of the name, not a domain to strip.
         identifier = source["identifier"]

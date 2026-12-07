@@ -51,8 +51,10 @@ POLITE_DELAY = 0.35
 
 class SitemapAdapter(Adapter):
     platform = "sitemap"
-    params = frozenset({"job_url_pattern", "job_url_exclude",
-                        "sitemap_include", "sitemap_exclude", "language"})
+    # Its own, added to the base's `identify_as` rather than replacing it.
+    params = Adapter.params | frozenset({"job_url_pattern", "job_url_exclude",
+                                         "sitemap_include", "sitemap_exclude",
+                                         "language"})
 
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = 150,
@@ -65,6 +67,7 @@ class SitemapAdapter(Adapter):
         fetch; ``None`` means no cap, which is what a first pass over a source
         wants.
         """
+        self.identify(source)
         known = known_keys or set()
         host_url = source.get("endpoint") or self._guess(source["identifier"])
         origin = f"{urlparse(host_url).scheme}://{urlparse(host_url).netloc}"

@@ -847,6 +847,42 @@ with HTTP 429 for sixteen consecutive runs. The refusal is per address, not per 
   threshold was measured at every value from 1 to 25. `close_missing` is untouched:
   silence is no evidence of a closure, and letting it close would have closed 581
   postings on none. See D16 in the improvements backlog.
+- 2026-12-07 — An open posting no run has returned for a while now says so, and still
+  counts. A read-only census of production found **8,668 open postings, 733 of which
+  no run had seen for 24 or 38 runs**, from four employers - and nothing in the
+  interface told them apart: the dashboard, the facets and the insights all filtered on
+  `closed_run IS NULL` alone. The distribution turned out to be a cliff rather than a
+  gradient: 7,935 postings under ten runs, nobody at all between ten and nineteen, then
+  581 at exactly 24 and 152 at exactly 38. So D16's threshold of ten separates the four
+  from everything else with fourteen runs to spare, and the rule reuses that constant
+  rather than inventing a second one. Three things were added: a second figure beside
+  the open count, a filter, and a tag on each posting carrying the number of runs.
+  **Nothing was taken out of any total** - a posting that vanishes from a count is a
+  hidden posting, and this project exists not to hide them. The measure is per posting
+  and carries no diagnosis: refused, switched off, unverified, moved and quietly
+  withdrawn all read alike from here, the same honesty as D16's SILENT section. Two
+  findings worth more than the feature: the condition for a verified source also
+  requires the **employer** to be enabled, so an employer that is disabled while
+  holding open postings appears in neither the silent list nor the unwatched one, and
+  this count is now the only place it shows; and a mutation that stayed **green**
+  exposed that no test read the filter's own toggle link, so a toggle that could never
+  switch itself off would have shipped unnoticed. Both are closed. See D19.
+- 2026-12-07 — Per-source identification built (ADR-0019): **a capability, enabled on
+  no source, and not deployed.** A source may name a profile in `identify_as`:
+  `vedetta`, the default and unchanged; `browser-vedetta`, a current browser
+  User-Agent with vedetta's own token appended; or `browser`, the bare browser string.
+  Only the User-Agent changes. An unknown name is refused when the watchlist is saved
+  and again when a poll starts, never read as the default. Every poll sent under a
+  non-default profile records the profile and the exact string in its note, which the
+  digest and a rebuilt digest print; the sources page names the profile, and the
+  re-read command reports it. No request is added. It has **no measured beneficiary**:
+  nothing in the record shows a different User-Agent opening any source, and the
+  refusals with 429 are already measured as per address, where no change to what is
+  sent can help. The README's "Requests identify themselves" and the FAQ's "It
+  identifies itself honestly" now say that this is the default and that a profile is
+  visible; the same FAQ sentence also lost two claims that were already false,
+  conditional requests and one request per employer per day. The project still claims
+  robots compliance for no source. Suite 714 to 768 passed, 4 skipped, 4 xfailed.
 
 ## 2026-12-07 — the Ashby adapter: a key the platform does not document, and a deploy that is inert by design
 
@@ -987,7 +1023,11 @@ so the digest does not mislead while that is true.
 The remaining alternatives are not code and not this record's to choose: a different
 address from the operator's own provider, or a different line that the operator already
 owns. Note for whoever reads this next: changing which line a request leaves from is not
-the same thing as disguising the client, and this project does not do the second.
+the same thing as changing what the client says it is. When this entry was written the
+project did not do the second at all. ADR-0019, built later the same day, lets a source
+name a profile that sends a browser's User-Agent; it is enabled on no source, every poll
+sent under one records the profile and the exact string, and it would not help here,
+because these refusals are per address.
 
 One weak datum, recorded as weak: a fourth service refused the query outright with HTTP
 403 for a generic user agent. Measured again later the same day, it refused the

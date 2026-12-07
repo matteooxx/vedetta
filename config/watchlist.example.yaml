@@ -5,6 +5,13 @@
 # ceremony: during design, two independent automated sources each returned a
 # different company, one of them a road-paving contractor returned as an asset
 # manager. An unverified source is stored and skipped.
+#
+# A source may carry `identify_as` to choose the User-Agent its requests send:
+# absent or `vedetta` is the project's own string, as for every source by default;
+# `browser-vedetta` and `browser` send a web browser's string, with and without
+# vedetta's own token. Any other name is refused. Every poll under a browser
+# profile says so in the digest. None of the examples below uses one: read
+# docs/decisions/ADR-0019-per-source-identification.md before setting it.
 
 employers:
   - key: gitlab

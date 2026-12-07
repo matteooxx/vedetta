@@ -208,9 +208,23 @@ functional without it, and it is never allowed to produce a verdict.
 
 ## Being a good citizen
 
-Requests identify themselves. One poll per source per day, and detail pages fetched
-only for postings that are actually new, so on a quiet day an employer costs a single
-small request.
+By default, requests identify themselves: the User-Agent names the program and what
+it is for. A source can be set in the watchlist to present a web browser's
+User-Agent instead (`identify_as`; the decision is
+`docs/decisions/ADR-0019-per-source-identification.md`). No source does unless its
+own entry says so, and one that does is visible: every poll that sends a request
+under such a profile records the profile and the exact string sent, and the digest
+prints that line. One poll per source per day, and detail pages fetched
+only for postings that are actually new. On a quiet day, with nothing new, a source
+costs its listing and no more, and what that is depends on the platform and on the
+size of the board: one request on Greenhouse; one per 100 postings, at least one, on
+SmartRecruiters, which stops at 15 pages; one per 20 postings, at least one, on
+Workday, which stops at 40 pages; and on a sitemap `robots.txt` and the source's own
+sitemap, up to two more sitemaps that `robots.txt` declares, and one for each sitemap
+an index among them lists — from two requests to thirteen at most. Only Workday asks
+a listing page again when the server falters, up to twice more. These are counts of
+the requests the program starts: a redirect the server answers with is followed, and
+each hop is one request more. A profile changes none of these numbers.
 
 Two gaps, stated rather than hidden. The sitemap adapter fetches `robots.txt`, but
 only to read the `Sitemap:` lines it then walks: it ignores every `Disallow` rule,
@@ -218,6 +232,15 @@ and so does the rest of the program. The Greenhouse, SmartRecruiters and Workday
 adapters never fetch the file at all. And no request is conditional: nothing stores
 an `ETag` or a `Last-Modified`, so a board that has not changed is read again in
 full.
+
+The project claims robots compliance for **no** source — as it already says — and no
+code evaluates `Disallow`, which is unchanged. For a source carrying a browser profile
+there is one thing more to say: the override goes **against a convention**, and the
+convention is the User-Agent one: that the field identifies the software making the
+request. By convention the `robots.txt` group that applies to vedetta is the one
+named by its own token, whatever User-Agent it sends; `browser-vedetta` keeps that
+token in what it sends and `browser` does not. The program chooses no group, because
+it evaluates no rule in the file.
 
 ## Licence
 

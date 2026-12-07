@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import inspect
 
+import httpx
 import pytest
 
+from vedetta.adapters.base import DEFAULT_IDENTITY, IDENTITIES, AdapterError
 from vedetta.run import ADAPTERS
 
 REQUIRED = ("source", "known_keys", "detail_budget", "progress")
@@ -39,6 +41,58 @@ def test_params_is_a_frozenset_of_names(key, cls):
     """configstore validates the watchlist against it, per platform."""
     assert isinstance(cls.params, frozenset)
     assert all(isinstance(name, str) and name for name in cls.params)
+
+
+@pytest.mark.parametrize("key,cls", sorted(ADAPTERS.items()))
+def test_every_adapter_declares_identify_as(key, cls):
+    """(f) ADR-0019. Declared on the base; an adapter with parameters of its own adds
+    them to the base's set. Replacing it instead would make the watchlist refuse
+    `identify_as` on that platform as a foreign key."""
+    assert "identify_as" in cls.params
+
+
+# One source every adapter can read far enough to send a request: Workday needs the
+# endpoint, the sitemap adapter the pattern, the other two the identifier.
+CONTRACT_SOURCE = {"identifier": "acme",
+                   "endpoint": "https://x.invalid/wday/cxs/acme/site/jobs",
+                   "job_url_pattern": "/job/"}
+
+
+@pytest.mark.parametrize("profile", sorted(IDENTITIES))
+@pytest.mark.parametrize("key,cls", sorted(ADAPTERS.items()))
+def test_every_request_goes_out_under_the_sources_profile(key, cls, profile,
+                                                           monkeypatch):
+    """(g) What reaches the wire, per adapter and per profile, through the real
+    `client()`: `httpx.Client` is patched to carry a MockTransport answering 404 to
+    everything, which every adapter turns into an AdapterError on its first request.
+    `client` itself is never replaced, or the note under test would be bypassed."""
+    sent: list[httpx.Request] = []
+
+    def answer(request):
+        sent.append(request)
+        return httpx.Response(404)
+
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda *a, **kw: real(
+        *a, transport=httpx.MockTransport(answer), **kw))
+
+    adapter = cls()
+    with pytest.raises(AdapterError):
+        adapter.fetch({**CONTRACT_SOURCE, "identify_as": profile})
+
+    assert sent, (
+        f"{cls.__name__} sent no request at all, so nothing here was tested. Either "
+        f"CONTRACT_SOURCE needs extending for this adapter, or `identify` was not "
+        f"called before `client()` and the client was refused")
+    agents = {r.headers["user-agent"] for r in sent}
+    assert agents == {IDENTITIES[profile]}, (
+        f"{cls.__name__} under '{profile}' sent {agents}")
+    noted = [n for n in adapter.notes if IDENTITIES[profile] in n]
+    if profile == DEFAULT_IDENTITY:
+        assert adapter.notes == [], "the default profile leaves no note"
+    else:
+        assert len(noted) == 1 and f"'{profile}'" in noted[0], (
+            f"exactly one note naming '{profile}' and the string sent: {adapter.notes}")
 
 
 def test_run_uses_the_registry_itself_not_a_copy():

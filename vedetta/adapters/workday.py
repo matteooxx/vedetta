@@ -65,6 +65,7 @@ class WorkdayAdapter(Adapter):
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = None,
               progress=None) -> list[RawPosting]:
+        self.identify(source)
         endpoint = source.get("endpoint")
         if not endpoint:
             raise AdapterError(

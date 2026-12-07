@@ -167,6 +167,7 @@ all your other choices.</p>
              spellcheck="false" placeholder="Title, employer or location…">
       <input type="hidden" name="scope" value="{{ sel.scope }}">
       <input type="hidden" name="state" value="{{ sel.state }}">
+      {% if sel.unseen %}<input type="hidden" name="unseen" value="1">{% endif %}
       {% for n in ['employer','place','label','triage','mode','age'] %}
         {% for v in sel[n] %}<input type="hidden" name="{{ n }}" value="{{ v }}">{% endfor %}
       {% endfor %}
@@ -202,6 +203,24 @@ all your other choices.</p>
           <span class="visually-hidden">(the current choice)</span>
           {%- endif %}</a></li>
         {% endfor %}
+      </ul>
+    </details>
+
+    {# D19. A narrowing, never a removal: these postings are open and in every count
+       above whether or not this is chosen. #}
+    <details class="facet" {{ 'open' if sel.unseen }}>
+      <summary>Last seen</summary>
+      <p class="facet-hint">Open postings no run has seen for {{ silent_after }} runs or
+        more. A count of runs, not a diagnosis.</p>
+      <ul class="facet-list">
+        <li><a href="{{ url_for('postings', **sel.as_params(unseen=(none if sel.unseen else '1'))) }}"
+               class="opt {{ 'on' if sel.unseen }}">
+          <span class="box" aria-hidden="true">{{ '✓' if sel.unseen else '' }}</span>
+          <span class="opt-label">Not seen for {{ silent_after }} runs or more</span>
+          <span class="opt-n">{{ view.options.unseen }}</span>
+          {%- if sel.unseen %}
+          <span class="visually-hidden">(filtering by this; activate to remove)</span>
+          {%- endif %}</a></li>
       </ul>
     </details>
 
@@ -290,6 +309,8 @@ all your other choices.</p>
           {% if p.is_pipeline %}<span class="tag info">Pipeline, not an opening</span>{% endif %}
           {% if p.dup_of %}<span class="tag warning">Possible duplicate of #{{ p.dup_of }}</span>{% endif %}
           {% if p.closed_run %}<span class="tag warning">Closed</span>{% endif %}
+          {# D19: how many runs, never why - the same honesty as SILENT. #}
+          {% if p.unseen %}<span class="tag warning" title="Last seen in run {{ p.last_seen_run }}. A count of runs, not a diagnosis.">Not seen for {{ p.runs_unseen }} run{{ 's' if p.runs_unseen != 1 }}</span>{% endif %}
           {% for l in p.labels %}
             <a class="tag {{ l.severity }}" title="from {{ l.produced_by }} · click to filter"
                href="{{ url_for('postings', **sel.toggled('label', l.rule_id)) }}">{{ l.explain }}{% if l.value %} {{ l.value }}{% endif %}</a>
