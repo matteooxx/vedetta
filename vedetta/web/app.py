@@ -187,6 +187,11 @@ def create_app() -> Flask:
                 """SELECT count(*) FROM source
                    WHERE enabled=1 AND verified_on IS NULL""").fetchone()[0],
         }
+        # A second figure beside the open count, never taken out of it (D19): the
+        # postings no run has seen lately are still open. Counted through the very
+        # selection the figure links to, so the number and the list cannot disagree.
+        unseen_view = facets.Selection(scope="all", unseen=True)
+        counts["unseen"] = facets.total(conn, unseen_view)
         unwatched = run_mod.unwatched(conn)
         silent = run_mod.silent_sources(conn)
         # Which platforms this build can actually speak to, and which configured
@@ -204,7 +209,8 @@ def create_app() -> Flask:
         return render_template("dashboard.html", last=last, polls=polls,
                                counts=counts, unwatched=unwatched, cfg=cfg,
                                build=build, silent=silent,
-                               silent_after=run_mod.SILENT_AFTER)
+                               silent_after=run_mod.SILENT_AFTER,
+                               unseen_view=unseen_view.as_params())
 
     # ------------------------------------------------------------------- postings
     @app.route("/postings")
@@ -223,7 +229,8 @@ def create_app() -> Flask:
                                view=view, profile_on=cfg.profile.configured,
                                saved_views=cfg.saved_views,
                                stages=triage_mod.STAGES, quick=triage_mod.QUICK,
-                               current_query=request.query_string.decode("utf-8"))
+                               current_query=request.query_string.decode("utf-8"),
+                               silent_after=run_mod.SILENT_AFTER)
 
     @app.post("/postings/<int:posting_id>/triage")
     def triage(posting_id: int):

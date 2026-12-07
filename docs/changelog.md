@@ -847,3 +847,23 @@ with HTTP 429 for sixteen consecutive runs. The refusal is per address, not per 
   threshold was measured at every value from 1 to 25. `close_missing` is untouched:
   silence is no evidence of a closure, and letting it close would have closed 581
   postings on none. See D16 in the improvements backlog.
+- 2026-12-07 — An open posting no run has returned for a while now says so, and still
+  counts. A read-only census of production found **8,668 open postings, 733 of which
+  no run had seen for 24 or 38 runs**, from four employers - and nothing in the
+  interface told them apart: the dashboard, the facets and the insights all filtered on
+  `closed_run IS NULL` alone. The distribution turned out to be a cliff rather than a
+  gradient: 7,935 postings under ten runs, nobody at all between ten and nineteen, then
+  581 at exactly 24 and 152 at exactly 38. So D16's threshold of ten separates the four
+  from everything else with fourteen runs to spare, and the rule reuses that constant
+  rather than inventing a second one. Three things were added: a second figure beside
+  the open count, a filter, and a tag on each posting carrying the number of runs.
+  **Nothing was taken out of any total** - a posting that vanishes from a count is a
+  hidden posting, and this project exists not to hide them. The measure is per posting
+  and carries no diagnosis: refused, switched off, unverified, moved and quietly
+  withdrawn all read alike from here, the same honesty as D16's SILENT section. Two
+  findings worth more than the feature: the condition for a verified source also
+  requires the **employer** to be enabled, so an employer that is disabled while
+  holding open postings appears in neither the silent list nor the unwatched one, and
+  this count is now the only place it shows; and a mutation that stayed **green**
+  exposed that no test read the filter's own toggle link, so a toggle that could never
+  switch itself off would have shipped unnoticed. Both are closed. See D19.
