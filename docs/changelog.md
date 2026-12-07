@@ -833,3 +833,17 @@ postings - was **right**, and was confirmed by production's own arithmetic.
 A third concordant measurement, from a third hour of the day: from a different address all
 35 sources answer `ok`, including the three boards that production has been refused by
 with HTTP 429 for sixteen consecutive runs. The refusal is per address, not per board.
+- 2026-12-07 — D4's task 17 closed by measurement: seven scheduled runs with the new
+  writer of `posting.raw`, and a read-only census of production found zero NULL, zero
+  empty, zero at the old 200,000 bound and zero unreadable across the 8,928 rows it
+  touched. The defect it fixed stays latent - the largest stored advert is 50,515
+  characters, a quarter of that bound - so the census shows no harm rather than a
+  rescue. The scheduled-hour move was **not** made: re-measuring its premise first, as
+  the plan required, found the premise gone - the throttled source had answered inside
+  the 05:00 slot on three consecutive days. D10's second decision was built instead:
+  a source that has gone ten runs or more without an `ok` is reported as SILENT, apart
+  from the day's failures, in the digest, its subject line and the dashboard, under a
+  word that names no cause because the rule counts runs and cannot see a cause. The
+  threshold was measured at every value from 1 to 25. `close_missing` is untouched:
+  silence is no evidence of a closure, and letting it close would have closed 581
+  postings on none. See D16 in the improvements backlog.

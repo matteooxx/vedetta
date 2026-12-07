@@ -34,7 +34,16 @@ def subject(report: dict, prefix: str = "Vedetta") -> str:
     count = len(report["new"])
     seeded = len(report.get("seeded") or [])
     excluded = len(report.get("excluded") or [])
-    broken = sum(1 for p in report["polls"] if p["outcome"] == "error")
+    # The same split the body makes, because the subject is the half that gets read.
+    # Without it the two halves of one mail disagree - the defect recorded further
+    # down this file, where a subject said "1 source failing" over a body saying every
+    # source had answered - and here it would disagree every day for as long as the
+    # silence lasts: three sources had been silent for 24 runs while every one of
+    # those 24 subjects called them failing.
+    quiet_ids = {s["source_id"] for s in report.get("silent") or []}
+    failing = [p for p in report["polls"] if p["outcome"] == "error"]
+    broken = sum(1 for p in failing if p.get("source_id") not in quiet_ids)
+    quiet = sum(1 for p in failing if p.get("source_id") in quiet_ids)
     bits = [f"{count} new" if count else "nothing new"]
     if excluded:
         bits.append(f"{excluded} excluded")
@@ -42,6 +51,8 @@ def subject(report: dict, prefix: str = "Vedetta") -> str:
         bits.append(f"{seeded} seeded")
     if broken:
         bits.append(f"{broken} source{'s' if broken > 1 else ''} failing")
+    if quiet:
+        bits.append(f"{quiet} source{'s' if quiet > 1 else ''} silent")
     # Visible in the inbox list, before anything is opened: a rebuilt digest is
     # about a run that already happened, and reading it as today's news wastes an
     # afternoon on postings that have since closed.
@@ -97,15 +108,15 @@ def render_text(report: dict, config=None) -> str:
             # may be nothing new *because of the failure* - and a reader who takes the
             # sentence at face value reads the gap as quiet. That is the silent drop
             # this project exists to prevent, arriving as a reassurance.
-            silent = [p for p in (report.get("polls") or [])
-                      if p.get("outcome") in ("error", "empty", "partial")]
-            if silent:
+            unanswered = [p for p in (report.get("polls") or [])
+                          if p.get("outcome") in ("error", "empty", "partial")]
+            if unanswered:
                 # Wrapped to the width of the rules above and below it. The prose in
                 # this file is hand-wrapped at 62 and nothing here wraps on its own, so
                 # a sentence built from a count has to do it itself or it arrives as
                 # one 181-character line in a plain-text mail.
                 lines.extend(textwrap.wrap(
-                    f"None from the sources that answered, and {len(silent)} of "
+                    f"None from the sources that answered, and {len(unanswered)} of "
                     f"{len(report.get('polls') or [])} did not answer in full - so "
                     f"this may be short by whatever those would have carried. The "
                     f"reasons are under SOURCE HEALTH.", width=62))
@@ -155,12 +166,23 @@ def render_text(report: dict, config=None) -> str:
     lines.append("-" * 62)
     ok = [p for p in report["polls"] if p["outcome"] == "ok"]
     empty = [p for p in report["polls"] if p["outcome"] == "empty"]
-    bad = [p for p in report["polls"] if p["outcome"] == "error"]
+    # A failure today and a source that has not answered for many runs are different
+    # news - one may clear tomorrow, the other has already not cleared - and both used
+    # to print as the same FAILED line, every run, for weeks. The long ones leave `bad`
+    # for a section of their own. Matched on the source id: a rebuilt report carries
+    # neither ids nor `silent`, so there every failure stays FAILED, which is the loud
+    # side to be wrong on.
+    silent_by_id = {s["source_id"]: s for s in report.get("silent") or []}
+    failed = [p for p in report["polls"] if p["outcome"] == "error"]
+    bad = [p for p in failed if p.get("source_id") not in silent_by_id]
+    quiet = [p for p in failed if p.get("source_id") in silent_by_id]
     short = [p for p in report["polls"] if p["outcome"] == "partial"]
     counts = [f"{len(ok)} ok", f"{len(empty)} returned nothing"]
     if short:
         counts.append(f"{len(short)} short")
     counts.append(f"{len(bad)} failed")
+    if quiet:
+        counts.append(f"{len(quiet)} silent")
     lines.append(", ".join(counts) + f", {report['sources']} configured")
     # The reason goes UNDER the name, exactly as it does for SHORT and NOTE below.
     # It did not, and failure was the only outcome whose explanation was never
@@ -176,6 +198,27 @@ def render_text(report: dict, config=None) -> str:
             lines.append(f"          {reason}")
         if poll.get("note"):
             lines.append(f"          {poll['note']}")
+    # The word is SILENT and never one that names a cause. The rule behind it
+    # (run.silent_sources) counts runs without an `ok`; it cannot tell a refusal from
+    # a board that moved or was switched off, so this says for how long and prints
+    # the last reason on record, and the diagnosis stays with the reader.
+    for poll in quiet:
+        entry = silent_by_id[poll["source_id"]]
+        since = (f"last ok in run {entry['last_ok_run']}"
+                 if entry.get("last_ok_run") is not None else "no ok on record")
+        lines.append(f"  SILENT  {poll['employer']} ({poll['platform']})")
+        lines.append(f"          no ok poll for {entry['runs']} runs in a row, {since}")
+        reason = poll.get("error") or entry.get("error")
+        if reason:
+            lines.append(f"          last reason: {reason}")
+        if poll.get("note"):
+            lines.append(f"          {poll['note']}")
+    if quiet:
+        # Indented like the NOT WATCHED note below and not like a reason above, because
+        # it belongs to the section and not to whichever source happens to be last.
+        # At a reason's indent it read as a remark about that one employer.
+        lines.append("  (a count of runs, not a diagnosis: a silent source is still")
+        lines.append("  polled every run, which is how its return would be noticed)")
     # Its own word, not FAILED. A listing that came back short answered, and its
     # postings are in this digest; what it cannot do is prove a posting has gone, so
     # nothing was closed for that employer. Reported here and not in the subject
