@@ -63,6 +63,10 @@ tests/fixtures/schema_prod_20261112.sql
 # Cosa resta pubblico di proposito: il codice, i test, docs/ (la documentazione
 # del progetto, comprese le ADR e il backlog), e gli esempi di configurazione.
 briefs/
+# I piani rivali, gli attacchi incrociati e l'arbitrato di un council: materiale di
+# lavoro, scritto per decidere e non per essere pubblicato. Finora non era ignorato,
+# quindi un solo `git add -A` nel checkout lo avrebbe spinto su una repo pubblica.
+.council/
 fase1/
 libero/
 simulazione/
