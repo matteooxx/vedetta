@@ -290,6 +290,10 @@ COUNTED = {
     # platform: (source, how many requests that board costs)
     "greenhouse": ({"identifier": "acme",
                     "endpoint": GH_ENDPOINT.format(key="acme")}, 1),
+    # One request returns the whole board, as on Greenhouse.
+    "ashby": ({"identifier": "acme",
+               "endpoint": "https://boards.example.invalid/posting-api/job-board/acme"},
+              1),
     "smartrecruiters": ({"identifier": "acme"}, 3),
     "workday": ({"identifier": "acme",
                  "endpoint": WD_ENDPOINT.format(key="acme")}, 3),

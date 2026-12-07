@@ -139,10 +139,12 @@ def test_the_parameters_an_adapter_declares_are_accepted_on_its_own_platform():
 
 
 def test_a_platform_with_no_adapter_yet_accepts_any_declared_parameter():
-    """The plan's decision, and a case that exists in the live watchlist: `ashby`
-    (Mistral AI) and `eightfold` (Microsoft) are kept for the future with no adapter
-    behind them. Refusing their keys would stop the operator saving the whole file
-    from the interface; the runtime already says loudly that the adapter is missing.
+    """The plan's decision, and a case that exists in the live watchlist: an
+    `eightfold` source is kept for the future with no adapter behind it, as an `ashby`
+    one was until that adapter was written. Refusing its keys would stop the operator
+    saving the whole file from the interface; the runtime already says loudly that the
+    adapter is missing. (The employers' names stood here once and were taken out: the
+    repository is public and does not name who is watched.)
     """
     configstore.validate("watchlist", _one_source(
         platform="eightfold", endpoint="https://x.invalid/", language="en",

@@ -883,3 +883,156 @@ with HTTP 429 for sixteen consecutive runs. The refusal is per address, not per 
   visible; the same FAQ sentence also lost two claims that were already false,
   conditional requests and one request per employer per day. The project still claims
   robots compliance for no source. Suite 714 to 768 passed, 4 skipped, 4 xfailed.
+
+## 2026-12-07 — the Ashby adapter: a key the platform does not document, and a deploy that is inert by design
+
+The fifth adapter. It serves the two employers that had no code to read them: the one
+whose 152 postings have been frozen open since run 49, and one whose **only** source is
+this platform and had never been polled. **Eightfold is now the last platform in the
+database with no adapter**, one source; 38 of 39 sources are on a platform the code can
+serve.
+
+The decision that mattered was the posting key, and it was settled by reading the
+platform's own demo board rather than its documentation — no watched employer was
+queried. **A field `id` exists that the documentation does not list**: a UUID, the
+first key of every posting, and the same UUID that appears in `jobUrl`. It is the only
+identifier not derived from the title, so it is `platform_key`. Had the key been taken
+from the title or the URL, every posting would have come back new on every run — a
+duplicate in the database and old news in the digest, for ever. A posting that arrives
+without it is skipped and counted, never emitted under an invented key; a board where
+**no** posting has one is an error, because the field's disappearance would mean the
+shape of the API changed and not that the board is empty.
+
+Four more things the documentation gets wrong or omits, recorded in D15 for whoever
+writes the next adapter for this platform: `jobUrl` carries the UUID and not a slug,
+`compensation` is inside each posting and not at the top level, `postalAddress` also
+carries `postalCode`, and **the documentation's own example JSON does not parse**.
+
+The location is composed rather than copied, which is B2b applied at the adapter: the
+platform's label plus the address's country when the label does not already name it,
+compared whole-word — were the country ever written as a code, `"US"` is inside
+`"Houston"`. The reasoning was checked in the code by an independent reviewer and then
+measured over 720 label-and-country pairs: a verdict is the **best** of the fragments,
+so adding one never lowers a verdict that already exists, and 95 pairs moved from no
+verdict at all to `excluded`. The trap of this platform is that `addressRegion` can be
+`"CA"` meaning California while the country is `"USA"`, and can also hold a country's
+own name; measured, `"CA"` alone is judged *unknown* and is not taken for Canada.
+
+**Deploying this changes nothing by itself, and that was measured rather than argued.**
+In a container, against a copy of the real configuration and with no network, both new
+sources sync as enabled with `verified_on` unset, so neither is polled until a human
+confirms it; the same sync run with an image that lacks the adapter produces an
+identical database, so registering it refuses nothing and strips nothing. The watchlist
+validation that the adapter guide warns about — once an adapter exists, its sources are
+checked against **its** declared parameters — passes on the real file.
+
+What the first healthy poll will do, so it is not a surprise: `close_missing` decides
+per **employer** and not per source, so the 152 postings close in that same run; there
+is no avalanche of "new", because a source with no sightings is treated as seeding and
+its postings are `seeded`; and the cross-route match needs the normalised title **and**
+location to be identical. Measured read-only on production: **all 152** stored raw
+locations already end in a recognised country, so the structural blocker is absent from
+this employer's data. Whether the platform's own label text matches what the old route
+stored is not knowable until that response arrives, which is exactly why `verified_on`
+is a human step.
+
+Three corrections of this record's own working, kept because each was caught by
+somebody other than whoever made it. A first count of those 152 locations was computed
+on the **normalised** column, where `normalise` has already stripped the punctuation,
+so a classification that split on a comma was splitting on a character that no longer
+existed; on the raw column the figure is 152 of 152 and not the 147 first reported. A
+comment justifying the location decision claimed `"San Francisco"` is judged *unknown*;
+it is judged *excluded*, because that city is in the inference table, and the example
+was replaced with one that really is unknown. And a mutation proposed against
+`"Austin, TX, Remote"` would have proved nothing for the same reason — Austin is in
+that table too — so the test uses a label that genuinely carries no country.
+
+Ten mutations in all were run against the tests, four of them written by the reviewer
+after the first round and all four surviving it: the platform's own URL ignored, the
+region dropped from the branch that has no label, the guard that keeps a malformed
+entry from costing the whole board, and the country withheld from a label that already
+has two commas. All four are red now. Suite 688 → **750 passed, 4 skipped, 4 xfailed**;
+the adapter-contract tests went from 17 to 21 collected on their own, because they are
+parametrized over the registry.
+
+## 2026-12-07 — the Ashby adapter against the two real boards, and a correction of the entry above
+
+The adapter was run against both real boards, which is the end-to-end check no fixture
+can give. It works: **137 and 288 postings**, every key a distinct UUID, nothing without
+text or a location, and **no notes at all** — so on these two boards no posting arrives
+without an `id` and none is marked unlisted, which until now was unknown.
+
+**The entry above bounded the wrong risk, and the real measurement reverses it.** It
+said that because all 152 stored locations already end in a recognised country, the
+structural blocker to the cross-route match was absent. True, and irrelevant: **not one
+of the 152 matches — zero.** The platform composes `"Paris, France; Remote"` where the
+old route stored `"Paris, France"`, and a multi-location posting carries up to ten
+fragments; `normalise` keeps those words, so the two strings differ. Of the 152: 63
+share a stored title but not its location, 82 stored titles are no longer on the board,
+and 64 board titles were never stored. An independent reviewer had predicted this
+outcome from a premise that was itself wrong — it assumed country-less stored locations,
+which do not exist here — so the conclusion was right for a reason neither of us had.
+
+**Then the consequence was measured too, and it is nil: none of the 152 carries a triage
+decision or a triage event.** Zero. So the 63 recreated rows lose no recorded judgement,
+and what the operator will see is 152 closures, 137 postings seeded without mail, and a
+*possible duplicate* label on 63 of them pointing at a closed row — noise in the view,
+nothing lost in the database. Had any been triaged, the honest move would have been to
+carry the decisions across before switching the source on, and `vedetta dedupe` would
+not have done it: that command folds postings stored twice by the language of their URL,
+not postings migrated between platforms.
+
+The lesson worth keeping is the order: measuring the mechanism produced an alarming
+number, and measuring the consequence made it harmless. Stopping after the first would
+have reported a cost that is not there; stopping before it would have missed that the
+match fails completely.
+
+Also settled, on the question of why one address is refused with HTTP 429 while another
+is served: the NAS runs **no exit node** — the preference is unset and traffic to the
+internet leaves through the LAN bridge with the NAS's own address — and no proxy is set.
+So the comfortable explanation is ruled out, and what remains is the home connection's
+own address.
+
+## 2026-12-07 — why one address is refused: it is the pool, not the behaviour
+
+The 429 question is settled as far as it can be from here, and the answer removes every
+remedy that was on the table.
+
+Already established in this record: the refusal is **per address**, because from a
+different address all 35 sources answer `ok`, including the three boards this one has
+been refused by for sixteen consecutive runs. Measured locally today: the machine runs
+**no exit node** — the preference is unset and traffic to the internet leaves through
+the LAN bridge with the machine's own address — and **no proxy** is configured. So
+nothing in the path was rewriting the address.
+
+Measured with three calls to neutral services, with a generic user agent and no
+identifying data sent: the address belongs to a **consumer ISP's shared pool**, and the
+CDN that issues the refusal confirms it sees that same address with no proxy in between.
+The specific address, network and operator are deliberately **not written here**
+(ADR-0013); they are in the operator's own notes.
+
+**What follows, and it is the useful part.** A CDN scores reputation by range, and a
+consumer pool is shared by a great many subscribers, so it carries its neighbourhood's
+history regardless of how any one client behaves. Therefore **no behavioural remedy can
+work**: not spacing the requests, not the backoff, not the user agent — none of them is
+what is being judged. D10's two "honest remedies" were spacing the requests or accepting
+the refusal; **spacing is now ruled out on evidence**, and accepting the refusal is what
+is left from this line. D16 already reports those sources as silent rather than broken,
+so the digest does not mislead while that is true.
+
+The remaining alternatives are not code and not this record's to choose: a different
+address from the operator's own provider, or a different line that the operator already
+owns. Note for whoever reads this next: changing which line a request leaves from is not
+the same thing as changing what the client says it is. When this entry was written the
+project did not do the second at all. ADR-0019, built later the same day, lets a source
+name a profile that sends a browser's User-Agent; it is enabled on no source, every poll
+sent under one records the profile and the exact string, and it would not help here,
+because these refusals are per address.
+
+One weak datum, recorded as weak: a fourth service refused the query outright with HTTP
+403 for a generic user agent. Measured again later the same day, it refused the
+project's own user agent, three different `Accept` headers and a browser's user agent
+alike, so what it refuses is not the client's identity. That makes this datum weak for
+a different reason than the one first given here: it says nothing about the user
+agent, and it is not counted as evidence — but it was the second refusal collected
+from this address within ten minutes.

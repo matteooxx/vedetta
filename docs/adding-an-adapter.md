@@ -117,9 +117,9 @@ labels the stored row `title-fallback`; the engine's `body` is then that title
 (`labels/engine.py:92-95`). Rules scoped `field: title` are unaffected.
 
 That is acceptable when the platform really has no advert text, and wrong when it has one
-you did not fetch. The four existing adapters all fill it with title, location and body
-(`greenhouse.py:72`, `workday.py:93`, `smartrecruiters.py:77`, `sitemap.py:268`); do the
-same when you can.
+you did not fetch. The five existing adapters all fill it with title, location and body
+(`greenhouse.py:73`, `workday.py:269`, `smartrecruiters.py:147`, `sitemap.py:273`,
+`ashby.py:114`); do the same when you can.
 
 What you put in `text` at first sight is **kept whole** in `posting_text`
 (`run.py:482-484`) and is what every later `relabel` judges again (`run.py:626-633`).
@@ -180,22 +180,25 @@ For several requests per posting, copy `tests/test_partial_listings.py:58-90`. T
 through the runner, register a stub with `monkeypatch.setitem(run_mod.ADAPTERS, "stub", ...)`
 (`tests/test_partial_listings.py:180`, `tests/test_reconcile.py:292`).
 
-## If the platform is `ashby` or `eightfold`
+## If the platform is `eightfold`
 
-The production watchlist already holds one `platform: ashby` source and one
-`platform: eightfold` source, enabled, with `verified_on` null. **That comes from the
-operator's check of the production watchlist; it is not visible in this repository**,
-which only says that both are kept "for the future" with no adapter
-(`tests/test_configstore.py:121-125`, `configstore.py:417-421`).
+The production watchlist already holds one `platform: eightfold` source, enabled, with
+`verified_on` null. **That comes from the operator's check of the production watchlist;
+it is not visible in this repository**, which only says that it is kept "for the
+future" with no adapter (see the docstrings of
+`test_a_platform_with_no_adapter_yet_accepts_any_declared_parameter` in
+`tests/test_configstore.py` and of the foreign-parameter check in `configstore.py`).
+An `ashby` source was in the same position until the Ashby adapter was written; the
+three points below are what then applied to it.
 
 What the code adds to that:
 
 - a source with no `verified_on` is stored and **never polled** (`config.py:117-119`,
   `run.py:62`). To activate it, a human confirms real postings and sets `verified_on`;
 - once set, and while no adapter is registered, the poll is an `error` saying the build
-  has no adapter for that platform (`run.py:101-112`). Registering yours with exactly
-  `platform = "ashby"` (or `"eightfold"`) is what ends that;
-- while there was no adapter, those sources accepted any declared parameter
-  (`configstore.py:417-426`). Once your adapter exists, they are checked against **its**
+  has no adapter for that platform (`run.py:168-180`). Registering yours with exactly
+  `platform = "eightfold"` is what ends that;
+- while there is no adapter, such a source accepts any declared parameter
+  (`configstore.py:450-452`). Once your adapter exists, it is checked against **its**
   `params`, and sync keeps only what it declares (`config.py:160-163`). Read the existing
   entries before registering, or the next save of the watchlist can be refused.
