@@ -73,6 +73,12 @@ def cmd_run(args) -> int:
                   f"{Path(args.root).resolve()}. Captures hold real employer data; "
                   f"write them outside the repository", file=sys.stderr)
             return 2
+        # Before anything is polled: a capture that fails to write comes after its
+        # poll is committed, and would stop the run halfway through the sources.
+        problem = capture_mod.prepare_directory(args.record)
+        if problem is not None:
+            print(f"refused: --record {problem}", file=sys.stderr)
+            return 2
         recorder = capture_mod.Recorder(args.record)
     cfg = _load(args)
     conn = db_mod.connect(cfg.db_path)

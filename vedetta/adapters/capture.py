@@ -24,6 +24,14 @@ Three rules this module keeps, each because breaking it would make replay lie:
 * Response bytes are recorded as they came off the wire, before any decoding, and
   replayed with the original headers, so the client decodes them exactly as it did.
 
+What a capture stores, per exchange: the method, the URL with its query string, the
+request BODY (base64), the status, the response headers in full - Set-Cookie
+included, but with its VALUE replaced by `REDACTED` at record time, since nothing in
+replay reads it and a session cookie has no business being kept at rest - and the
+response bytes. It stores NO request headers: the User-Agent follows from the
+source's `identify_as`, which the capture keeps in its `source`. A transport failure
+is stored as its class name and message.
+
 Captures hold real employer data. They are written with `CAPTURE_SUFFIX`, which the
 repository's `.gitignore` ignores wherever the file lands.
 
@@ -45,6 +53,9 @@ import httpx
 # The one name pattern every capture file has, and the one `.gitignore` ignores.
 CAPTURE_SUFFIX = ".vedetta-capture.json"
 FORMAT = 1
+# What a recorded Set-Cookie header holds instead of its value.
+REDACTED = "[redacted at record time]"
+PROBE_NAME = ".vedetta-record-probe"
 
 # What is compared per item, in this order. `key` is the identity, not a field.
 ITEM_FIELDS = ("resighting", "title", "location", "url", "published_at", "text",
@@ -126,7 +137,9 @@ class RecordingTransport(httpx.BaseTransport):
             raise
         headers = response.headers.multi_items()
         entry["status"] = response.status_code
-        entry["headers"] = [[k, v] for k, v in headers]
+        # The client gets the real headers; only the stored copy loses the cookie.
+        entry["headers"] = [[k, REDACTED if k.lower() == "set-cookie" else v]
+                            for k, v in headers]
         entry["body"] = _b64(raw)
         self.exchanges.append(entry)
         return httpx.Response(response.status_code, headers=headers, content=raw,
@@ -169,6 +182,16 @@ class ReplayTransport(httpx.BaseTransport):
                               content=base64.b64decode(entry["body"]))
 
 
+    def unconsumed(self) -> list[tuple[str, str]]:
+        """(method, url) of every recorded exchange that was never asked for.
+
+        A repair that sends fewer requests and still yields the same items is a
+        change, and replay has to say so rather than call it identical.
+        """
+        return [(e["method"], e["url"]) for queue in self._queues.values()
+                for e in queue]
+
+
 def _recorded_exception(entry: dict, request: httpx.Request) -> Exception:
     """The transport failure that was recorded, raised again as the same class."""
     cls = getattr(httpx, entry["exception"], None)
@@ -203,7 +226,10 @@ def item_record(item) -> dict:
 def error_record(exc: BaseException | None) -> dict | None:
     if exc is None:
         return None
-    return {"type": type(exc).__name__, "message": str(exc)}
+    # `http_status` because the poll stores it: two errors with one message and two
+    # statuses are two different answers.
+    return {"type": type(exc).__name__, "message": str(exc),
+            "http_status": getattr(exc, "http_status", None)}
 
 
 def result_record(items, adapter, error: BaseException | None) -> dict:
@@ -244,14 +270,44 @@ class Recorder:
             "exchanges": transport.exchanges,
             "result": result_record(items, adapter, error),
         }
+        # Serialised BEFORE the file is opened, so a value JSON cannot hold raises
+        # here and leaves no half-written capture behind.
+        text = json.dumps(document, ensure_ascii=False, indent=1)
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / capture_name(run_id, source)
-        # "x": a capture is never overwritten. Run ids are unique per database, so a
-        # clash means a reused directory and a restored copy, and is said loudly.
+        # "x": a capture is never overwritten. `prepare_directory` refuses a
+        # directory that already holds captures, so a clash here is a surprise and
+        # is said loudly.
         with open(path, "x", encoding="utf-8") as fh:
-            json.dump(document, fh, ensure_ascii=False, indent=1)
+            fh.write(text)
         self.written.append(path)
         return path
+
+
+def prepare_directory(directory: str | Path) -> str | None:
+    """Make `directory` ready for a record run, BEFORE anything is polled.
+
+    Returns why it cannot be used, or None. A capture that fails to write happens
+    after its poll is committed, so it would abort the run halfway with the run row
+    left `running` and the later sources never polled. Everything that can be
+    known beforehand is checked here instead: the directory exists, a file can be
+    created and deleted in it, and it holds no capture already.
+    """
+    directory = Path(directory)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        probe = directory / PROBE_NAME
+        with open(probe, "x", encoding="utf-8") as fh:
+            fh.write("probe")
+        probe.unlink()
+    except OSError as exc:
+        return f"{directory} is not a writable directory: {exc}"
+    existing = sorted(p.name for p in directory.glob(f"*{CAPTURE_SUFFIX}"))
+    if existing:
+        return (f"{directory} already holds {len(existing)} capture(s), e.g. "
+                f"{existing[0]}; record into an empty directory, so that no capture "
+                f"is overwritten and replay reads one run")
+    return None
 
 
 # ------------------------------------------------------------------------- replay
@@ -331,7 +387,8 @@ def replay_capture(document: dict, name: str, today: str | None = None) -> Repla
         return ReplayOutcome(name, "not replayable",
                              [f"this build has no adapter for '{platform}'"])
     adapter = adapter_cls()
-    adapter.transport = ReplayTransport(document["exchanges"])
+    transport = ReplayTransport(document["exchanges"])
+    adapter.transport = transport
     known = document.get("known_keys")
     items, error = None, None
     try:
@@ -352,6 +409,11 @@ def replay_capture(document: dict, name: str, today: str | None = None) -> Repla
     if today != document.get("captured_on"):
         skip = RELATIVE_DATE_FIELDS.get(platform, ())
     lines = compare(document["result"], replayed, skip)
+    left = transport.unconsumed()
+    if left:
+        shown = ", ".join(f"{m} {u}" for m, u in left[:FIRST_KEYS])
+        more = f" and {len(left) - FIRST_KEYS} more" if len(left) > FIRST_KEYS else ""
+        lines.append(f"{len(left)} recorded request(s) not asked: {shown}{more}")
     if skip:
         details.append(f"{', '.join(skip)}: not comparable: relative date (captured "
                        f"{document.get('captured_on')}, replayed {today})")

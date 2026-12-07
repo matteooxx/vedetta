@@ -15,6 +15,8 @@ import gzip
 import json
 import shutil
 import subprocess
+import time
+from types import SimpleNamespace
 from pathlib import Path
 
 import httpx
@@ -70,7 +72,8 @@ def _tenant(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404)
 
 
-def _record(tmp_path, offline_config, monkeypatch) -> tuple[Path, dict]:
+def _record(tmp_path, offline_config, monkeypatch,
+            tenant=_tenant) -> tuple[Path, dict]:
     """One real `execute_in` over the invented board, recorded. Returns the capture
     directory and the capture document."""
     monkeypatch.setattr(workday_mod, "POLITE_DELAY", 0)
@@ -84,7 +87,7 @@ def _record(tmp_path, offline_config, monkeypatch) -> tuple[Path, dict]:
     conn.commit()
 
     directory = tmp_path / "captures"
-    recorder = capture.Recorder(directory, inner=httpx.MockTransport(_tenant))
+    recorder = capture.Recorder(directory, inner=httpx.MockTransport(tenant))
     run_id = run_mod.start_run(conn, trigger="test", seeding=False)
     report = run_mod.execute_in(conn, cfg, run_id, recorder=recorder)
     conn.close()
@@ -231,3 +234,163 @@ def test_a_capture_file_in_the_repository_is_ignored_by_git():
         result = subprocess.run([git, "-C", str(ROOT), "check-ignore", "-q",
                                  "--no-index", where], capture_output=True, text=True)
         assert result.returncode == 0, (where, result.returncode, result.stderr)
+
+
+# --- follow-up: a record run fails before it polls, never halfway ------------------
+
+
+class _Reached(Exception):
+    """The run got past every --record check and went on to load its config."""
+
+
+def test_record_into_a_directory_already_holding_a_capture_is_refused(tmp_path,
+                                                                      monkeypatch,
+                                                                      capsys):
+    root = tmp_path / "project"
+    root.mkdir()
+    used = tmp_path / "used"
+    used.mkdir()
+    (used / f"run-1-source-1-workday{capture.CAPTURE_SUFFIX}").write_text("{}")
+
+    def went_ahead(args):
+        raise AssertionError("the run went ahead into a directory that already "
+                             "holds a capture: it would fail after the first poll "
+                             "was committed")
+
+    monkeypatch.setattr(cli_mod, "_load", went_ahead)
+    code = cli_mod.main(["--root", str(root), "run", "--record", str(used)])
+    assert code == 2
+    assert "already holds 1 capture" in capsys.readouterr().err
+
+    # An empty directory, made on the spot, passes: the checks come before the
+    # config, and the probe file is gone afterwards.
+    def reached(args):
+        raise _Reached()
+
+    monkeypatch.setattr(cli_mod, "_load", reached)
+    fresh = tmp_path / "fresh" / "captures"
+    with pytest.raises(_Reached):
+        cli_mod.main(["--root", str(root), "run", "--record", str(fresh)])
+    assert fresh.is_dir() and list(fresh.iterdir()) == []
+
+
+def test_a_value_json_cannot_hold_leaves_no_capture_file_behind(tmp_path):
+    directory = tmp_path / "w"
+    recorder = capture.Recorder(directory, inner=httpx.MockTransport(_tenant))
+    adapter = SimpleNamespace(notes=[], incomplete=False)
+    source = {"id": 1, "platform": "workday", "odd": object()}
+    with pytest.raises(TypeError):
+        recorder.write(1, source, set(), None, "2026-12-08",
+                       capture.RecordingTransport(httpx.MockTransport(_tenant)),
+                       [], adapter, None)
+    left = list(directory.iterdir()) if directory.exists() else []
+    assert left == [], f"a failed write left {left} behind"
+
+
+# --- follow-up: what replay does not ask for, and what an error carries ------------
+
+
+def test_a_recorded_request_replay_never_asks_for_is_a_difference(
+        tmp_path, offline_config, monkeypatch):
+    _, document = _record(tmp_path, offline_config, monkeypatch)
+    document["exchanges"].append({
+        "method": "GET", "url": f"{HOST}/never-asked", "request_body": "",
+        "request_body_sha256": capture._sha256(b""), "status": 200, "headers": [],
+        "body": ""})
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    (extra / f"x{capture.CAPTURE_SUFFIX}").write_text(json.dumps(document),
+                                                      encoding="utf-8")
+    [outcome] = capture.replay(extra)
+    assert outcome.status == "differs", (outcome.status, outcome.details)
+    assert f"1 recorded request(s) not asked: GET {HOST}/never-asked" in \
+        outcome.details, outcome.details
+
+
+def test_two_errors_differing_only_in_http_status_are_a_difference():
+    def result(status):
+        return capture.result_record(
+            [], SimpleNamespace(notes=[], incomplete=False),
+            AdapterError("HTTP refused", http_status=status))
+
+    lines = capture.compare(result(429), result(503))
+    assert lines and lines[0].startswith("error:"), (
+        f"a 429 and a 503 with the same message compared equal: {lines}")
+    assert result(429)["error"]["http_status"] == 429
+
+
+# --- follow-up: the replay date, and sleeping -----------------------------------
+
+
+def test_on_another_day_workday_is_never_called_identical(tmp_path, offline_config,
+                                                          monkeypatch):
+    directory, document = _record(tmp_path, offline_config, monkeypatch)
+    assert document["captured_on"] != "2000-01-01"
+    [outcome] = capture.replay(directory, today="2000-01-01")
+    assert outcome.status == "identical except fields not comparable", (
+        outcome.status, outcome.details)
+    assert any("published_at, content_hash: not comparable: relative date" in line
+               for line in outcome.details), outcome.details
+
+
+def test_a_recorded_retry_replays_without_sleeping_and_sleep_is_restored(
+        tmp_path, offline_config, monkeypatch):
+    asked = {"n": 0}
+
+    def flaky(request):
+        if request.method == "GET":
+            asked["n"] += 1
+            if asked["n"] == 1:
+                return httpx.Response(503)
+        return _tenant(request)
+
+    slept: list[float] = []
+    monkeypatch.setattr(time, "sleep", slept.append)
+    directory, document = _record(tmp_path, offline_config, monkeypatch, flaky)
+    gets = [e["status"] for e in document["exchanges"] if e["method"] == "GET"]
+    assert gets == [503, 200], gets
+    assert any(s > 0 for s in slept), f"the recording never backed off: {slept}"
+
+    calls: list[float] = []
+
+    def forbidden(seconds):
+        calls.append(seconds)
+        raise AssertionError(f"replay slept for {seconds}s")
+
+    monkeypatch.setattr(time, "sleep", forbidden)
+    [outcome] = capture.replay(directory)
+    assert calls == [], f"replay called the real time.sleep: {calls}"
+    assert (outcome.status, outcome.details) == ("identical", []), outcome
+    assert time.sleep is forbidden
+
+    # Restored also when replay itself raises.
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    damaged = {k: v for k, v in document.items() if k != "exchanges"}
+    (broken / f"b{capture.CAPTURE_SUFFIX}").write_text(json.dumps(damaged),
+                                                       encoding="utf-8")
+    with pytest.raises(KeyError):
+        capture.replay(broken)
+    assert time.sleep is forbidden
+
+
+# --- follow-up: a session cookie is not kept at rest -----------------------------
+
+
+def test_set_cookie_values_are_not_stored_and_replay_is_still_identical(
+        tmp_path, offline_config, monkeypatch):
+    secret = "tasting-room-secret-0042"
+
+    def with_cookie(request):
+        response = _tenant(request)
+        response.headers["Set-Cookie"] = f"cellar_session={secret}; Path=/"
+        return response
+
+    directory, document = _record(tmp_path, offline_config, monkeypatch, with_cookie)
+    [path] = list(directory.glob(f"*{capture.CAPTURE_SUFFIX}"))
+    assert secret not in path.read_text(encoding="utf-8")
+    cookies = [v for e in document["exchanges"] for k, v in e["headers"]
+               if k.lower() == "set-cookie"]
+    assert cookies and all(v == capture.REDACTED for v in cookies), cookies
+    [outcome] = capture.replay(directory)
+    assert (outcome.status, outcome.details) == ("identical", []), outcome
