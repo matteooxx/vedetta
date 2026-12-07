@@ -7,7 +7,10 @@
 find out whether it ran and what it saw.</p>
 
 <div class="grid">
-  <div class="tile"><div class="n">{{ counts.postings }}</div><div class="k">open postings</div></div>
+  {# The second figure is a part of the first, not taken from it: still open, and
+     still in the number above. It says how many and for how many runs, never why. #}
+  <div class="tile"><div class="n">{{ counts.postings }}</div><div class="k">open postings</div>
+    <div class="k"><a class="{{ 'warning' if counts.unseen else 'muted' }}" href="{{ url_for('postings', **unseen_view) }}">{{ counts.unseen }} not seen for {{ silent_after }} runs or more</a></div></div>
   <div class="tile"><div class="n">{{ counts.polled }}</div><div class="k">sources polled</div></div>
   <div class="tile"><div class="n">{{ counts.awaiting }}</div><div class="k">awaiting confirmation</div></div>
   <div class="tile"><div class="n">{{ counts.employers }}</div><div class="k">employers</div></div>

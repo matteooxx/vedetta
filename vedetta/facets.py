@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import run as run_mod
+
 # facet name -> (query parameter, SQL fragment template)
 # Each fragment is written to accept a list of values.
 FACETS = ("employer", "place", "skill", "label", "triage", "mode", "age")
@@ -45,6 +47,9 @@ class Selection:
     skill: list[str] = field(default_factory=list)
     mode: list[str] = field(default_factory=list)
     age: list[str] = field(default_factory=list)
+    # Only the open postings no run has seen lately (see unseen_clause). Off by
+    # default, so a bare Selection counts what it always counted.
+    unseen: bool = False
 
     @classmethod
     def from_request(cls, args) -> "Selection":
@@ -59,17 +64,23 @@ class Selection:
             triage=[v for v in args.getlist("triage") if v],
             mode=[v for v in args.getlist("mode") if v],
             age=[v for v in args.getlist("age") if v],
+            unseen=args.get("unseen") == "1",
         )
 
     @property
     def active_count(self) -> int:
-        return sum(len(getattr(self, name)) for name in FACETS) + (1 if self.q else 0)
+        # The unseen filter counts as active: it hides every posting seen lately,
+        # and a narrowing the reader can forget is on is a way to lose a posting.
+        return (sum(len(getattr(self, name)) for name in FACETS) + (1 if self.q else 0)
+                + (1 if self.unseen else 0))
 
     def as_params(self, **overrides) -> dict:
         """Query parameters for a link, with facet lists preserved."""
         params = {"scope": self.scope, "state": self.state}
         if self.q:
             params["q"] = self.q
+        if self.unseen:
+            params["unseen"] = "1"
         for name in FACETS:
             values = list(getattr(self, name))
             if values:
@@ -87,6 +98,42 @@ class Selection:
         return value in getattr(self, facet)
 
 
+# --- open, and not seen lately (D19) -------------------------------------------------
+#
+# How many runs ago any route last returned a posting: the latest run on record minus
+# its `last_seen_run`. Per posting and with no join, on purpose - `posting` has no
+# `source_id`, the only bridge to a source is `sighting`, and nothing indexes
+# `sighting(posting_id)`, so asking after the health of the route would cost on every
+# row of every list.
+#
+# The price of that is the honest limit of the measure: it says "no run has seen this
+# posting for N runs" and never why. Refused, switched off, unverified, moved, broken
+# and quietly withdrawn all read the same from here - the same as the SILENT section
+# of D16, a count of runs and not a diagnosis.
+#
+# "The latest run on record" is max(run.id), whatever its state. A failed or crashed
+# run is still a run in which nobody saw the posting; counting only finished runs
+# would stop the clock through a stretch of failures, the direction in which a
+# posting goes quietly unflagged. The cost is the other direction and small: while a
+# run is in progress, a posting it has not reached yet reads one run older until the
+# run gets to it.
+_RUNS_UNSEEN = "((SELECT max(id) FROM run) - p.last_seen_run)"
+
+
+def unseen_clause() -> tuple[str, list]:
+    """The one copy of the rule: open, and unseen for `run.SILENT_AFTER` runs or more.
+
+    Returns a SQL condition over `posting p` and its parameters. The filter, the
+    count beside it, the dashboard's second figure and the tag on each card all
+    come through here, so the threshold and the arithmetic cannot drift apart.
+
+    SILENT_AFTER is read from `run` at each call, not copied: it is the threshold
+    D16 measured, and this rule is meant to move with it. Postings matched here are
+    still open and stay in every total; this tells them apart, it removes nothing.
+    """
+    return (f"(p.closed_run IS NULL AND {_RUNS_UNSEEN} >= ?)", [run_mod.SILENT_AFTER])
+
+
 def _clauses(selection: Selection, skip: str | None = None) -> tuple[list[str], list]:
     """WHERE fragments for everything selected, optionally skipping one facet.
 
@@ -100,6 +147,11 @@ def _clauses(selection: Selection, skip: str | None = None) -> tuple[list[str], 
         where.append("p.closed_run IS NULL")
     elif selection.state == "closed":
         where.append("p.closed_run IS NOT NULL")
+
+    if selection.unseen:
+        clause, values = unseen_clause()
+        where.append(clause)
+        params += values
 
     if selection.scope == "workable":
         where.append("p.workable = 1")
@@ -190,10 +242,12 @@ def _sql(selection: Selection, skip: str | None, select: str, tail: str = "") ->
 
 
 def page(conn, selection: Selection, limit: int = 200) -> list[dict]:
+    flag, flag_params = unseen_clause()
     sql, params = _sql(selection, None, "p.*, e.display_name AS employer, e.key AS employer_key, "
-                       "(SELECT state FROM triage t WHERE t.posting_id = p.id) AS triage",
+                       "(SELECT state FROM triage t WHERE t.posting_id = p.id) AS triage, "
+                       f"{_RUNS_UNSEEN} AS runs_unseen, {flag} AS unseen",
                        "ORDER BY p.id DESC LIMIT ?")
-    rows = [dict(r) for r in conn.execute(sql, params + [limit]).fetchall()]
+    rows = [dict(r) for r in conn.execute(sql, flag_params + params + [limit]).fetchall()]
     for row in rows:
         row["labels"] = [dict(x) for x in conn.execute(
             """SELECT kind, severity, value, explain, produced_by, rule_id
@@ -337,5 +391,7 @@ def options(conn, selection: Selection) -> dict:
         sql, params = _sql(probe, None, "count(*)")
         out["age"].append({"value": key, "label": AGE_LABELS[key],
                            "n": conn.execute(sql, params).fetchone()[0]})
+
+    out["unseen"] = total(conn, Selection(**{**selection.__dict__, "unseen": True}))
 
     return out
