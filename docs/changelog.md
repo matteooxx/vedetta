@@ -942,3 +942,40 @@ is served: the NAS runs **no exit node** — the preference is unset and traffic
 internet leaves through the LAN bridge with the NAS's own address — and no proxy is set.
 So the comfortable explanation is ruled out, and what remains is the home connection's
 own address.
+
+## 2026-12-07 — why one address is refused: it is the pool, not the behaviour
+
+The 429 question is settled as far as it can be from here, and the answer removes every
+remedy that was on the table.
+
+Already established in this record: the refusal is **per address**, because from a
+different address all 35 sources answer `ok`, including the three boards this one has
+been refused by for sixteen consecutive runs. Measured locally today: the machine runs
+**no exit node** — the preference is unset and traffic to the internet leaves through
+the LAN bridge with the machine's own address — and **no proxy** is configured. So
+nothing in the path was rewriting the address.
+
+Measured with three calls to neutral services, with a generic user agent and no
+identifying data sent: the address belongs to a **consumer ISP's shared pool**, and the
+CDN that issues the refusal confirms it sees that same address with no proxy in between.
+The specific address, network and operator are deliberately **not written here**
+(ADR-0013); they are in the operator's own notes.
+
+**What follows, and it is the useful part.** A CDN scores reputation by range, and a
+consumer pool is shared by a great many subscribers, so it carries its neighbourhood's
+history regardless of how any one client behaves. Therefore **no behavioural remedy can
+work**: not spacing the requests, not the backoff, not the user agent — none of them is
+what is being judged. D10's two "honest remedies" were spacing the requests or accepting
+the refusal; **spacing is now ruled out on evidence**, and accepting the refusal is what
+is left from this line. D16 already reports those sources as silent rather than broken,
+so the digest does not mislead while that is true.
+
+The remaining alternatives are not code and not this record's to choose: a different
+address from the operator's own provider, or a different line that the operator already
+owns. Note for whoever reads this next: changing which line a request leaves from is not
+the same thing as disguising the client, and this project does not do the second.
+
+One weak datum, recorded as weak: a fourth service refused the query outright with HTTP
+403 for a generic user agent. It most likely refuses all non-browser clients, so it is
+not counted as evidence — but it was the second refusal collected from this address
+within ten minutes.
