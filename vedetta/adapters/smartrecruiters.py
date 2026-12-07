@@ -34,6 +34,7 @@ class SmartRecruitersAdapter(Adapter):
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = None,
               progress=None) -> list[RawPosting]:
+        self.identify(source)
         identifier = source["identifier"]
         known = known_keys or set()
 

@@ -31,6 +31,12 @@ posting needs a second request for its text.
 
   `source` carries `identifier` and `endpoint` (`greenhouse.py:30-31`) plus the declared
   parameters (section 3).
+- **The first statement of `fetch` is `self.identify(source)`** (ADR-0019), and every
+  request goes through `with self.client() as client:`, never a bare `httpx.Client`.
+  `identify` chooses the profile the source names in `identify_as` (the default when it
+  names none, an `AdapterError` for a name that is not a profile); `client()` sets that
+  profile's User-Agent and writes the note that records it. Without the call `client()`
+  raises, so the poll fails loudly rather than sending as anybody.
 - Return one `RawPosting` per opening (`base.py:60-71`): a stable `platform_key`, `title`,
   `location`, `url`, `published_at`, `text`, `raw`, `resighting`.
 - To fail, raise `AdapterError(message, http_status=...)` (`base.py:82-87`,
@@ -56,13 +62,17 @@ it: the runner (`run.py:100`), the watchlist validator (`configstore.py:124-126`
 `configstore.py:424`) and the watchlist sync (`config.py:121`, `config.py:160`) all read
 that one dictionary. **Never copy or rebuild it** (`__init__.py:6-10`); a test fails if
 `run.ADAPTERS` or `configstore.ADAPTERS` stops being the same object
-(`tests/test_adapter_contract.py:44-51`).
+(`test_run_uses_the_registry_itself_not_a_copy` in `tests/test_adapter_contract.py`).
 
 ## 3. `params`: the extra source keys you read
 
 If `fetch` reads a key from `source` beyond the generic ones (`platform`, `identifier`,
-`endpoint`, the verification fields), declare it:
-`params = frozenset({"my_key"})` (`base.py:92-96`; example `sitemap.py:54-55`).
+`endpoint`, the verification fields), declare it **added to the base's set**:
+`params = Adapter.params | frozenset({"my_key"})` (example: `SitemapAdapter.params` in
+`sitemap.py`). The base declares `identify_as`, which every adapter reads through
+`identify`; a `params` that replaced it instead of adding to it would make the
+watchlist refuse `identify_as` on your platform as a key your adapter never reads. An
+adapter with no keys of its own declares nothing and inherits the base's.
 
 If you do not declare it:
 
@@ -126,13 +136,30 @@ Past the detail budget a new posting is **deferred** with `self.deferred(url, de
 ## 6. What starts by itself
 
 `tests/test_adapter_contract.py` is parametrized over `ADAPTERS` itself
-(`test_adapter_contract.py:6-7`, `19`, `24`, `31`, `37`). **A new adapter is checked the
-moment it is in the registry**, with no test edited. It checks four things only: the
-registry key equals `platform` (`:20-21`); `fetch` has `source`, `known_keys`,
-`detail_budget`, `progress` (`:16`, `:25-28`); the class builds with no arguments
-(`:32-34`); `params` is a `frozenset` of non-empty strings (`:38-41`).
+(its module docstring says so, and each of the six tests named here is parametrized
+with `sorted(ADAPTERS.items())`). They are cited by name rather than by line, because
+lines move. **A new adapter is checked the moment it is in the registry**, with no
+test in that file edited. It
+checks six things: the registry key equals `platform`
+(`test_the_registry_key_is_the_adapters_platform`); `fetch` has `source`,
+`known_keys`, `detail_budget`, `progress` (`REQUIRED`,
+`test_fetch_accepts_the_four_arguments_the_runner_passes`); the class builds with no
+arguments (`test_an_adapter_is_built_with_no_arguments`); `params` is a `frozenset`
+of non-empty strings (`test_params_is_a_frozenset_of_names`); `params` includes
+`identify_as` (`test_every_adapter_declares_identify_as`); and, for every profile in
+`IDENTITIES`, every request `fetch` sends carries that profile's User-Agent, with the
+note present for exactly the non-default ones
+(`test_every_request_goes_out_under_the_sources_profile`). That last one patches `httpx.Client` to answer 404 to everything and
+needs your adapter to send **at least one request** from `CONTRACT_SOURCE` in that
+file; if it needs a key the contract source lacks, the test says so and you extend it.
 
-I checked this by putting two throwaway classes into the dictionary in-process (nothing
+One test outside that file does need an edit, on purpose:
+`tests/test_identity.py::test_every_profile_sends_the_same_number_of_requests` fails
+until your platform has an entry in its `COUNTED` table (a small board and the number
+of requests it costs), so a new adapter cannot skip the check that no profile changes
+how much is fetched.
+
+I checked this (before ADR-0019 added the last two checks) by putting two throwaway classes into the dictionary in-process (nothing
 under `vedetta/` touched): the contract file collected 25 tests instead of 17; the
 correct class passed all of them, and the one with a misspelt `fetch` and a plain `set`
 failed exactly two, with messages naming the missing arguments and the type.

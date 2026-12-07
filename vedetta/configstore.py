@@ -32,6 +32,7 @@ from pathlib import Path
 import yaml
 
 from .adapters import ADAPTERS  # the registry itself, see adapters/__init__.py
+from .adapters.base import IDENTITIES
 from .labels.engine import field_error
 
 try:  # comment-preserving round trip, used only by the editor
@@ -408,6 +409,27 @@ def _validate_watchlist(doc: dict) -> None:
                 raise ConfigError(
                     f"employer '{key}': a source needs both 'platform' and 'identifier'")
             _refuse_foreign_params(key, source)
+            _refuse_unknown_identity(key, source)
+
+
+def _refuse_unknown_identity(employer: str, source: dict) -> None:
+    """Refuse an `identify_as` that names no profile, listing the ones that exist.
+
+    Checked on every platform, including one with no adapter yet: the names are a
+    closed set in code (`adapters/base.py`, IDENTITIES), not a property of the
+    platform. Null is the same as absent - the default - because that is how the sync
+    and the adapter read it. Anything else unknown is refused, never read as the
+    default: a source would otherwise go out under an identity nobody chose, and the
+    runtime check in `Adapter.identify` would be the first to say so, on the
+    morning's poll instead of on save.
+    """
+    value = source.get("identify_as")
+    if value is None or (isinstance(value, str) and value in IDENTITIES):
+        return
+    raise ConfigError(
+        f"employer '{employer}': identify_as {value!r} is not a known profile. The "
+        f"valid names are {', '.join(IDENTITIES)}; an unknown name is refused rather "
+        f"than read as the default.")
 
 
 def _refuse_foreign_params(employer: str, source: dict) -> None:

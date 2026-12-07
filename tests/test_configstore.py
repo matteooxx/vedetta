@@ -132,6 +132,8 @@ def test_a_parameter_the_platforms_adapter_does_not_read_is_refused_by_name():
 def test_the_parameters_an_adapter_declares_are_accepted_on_its_own_platform():
     from vedetta.adapters import ADAPTERS
     params = {name: "x" for name in ADAPTERS["sitemap"].params}
+    # The one declared parameter whose value is a closed set, not free text.
+    params["identify_as"] = "browser-vedetta"
     assert params, "precondition: the sitemap adapter declares its parameters"
     configstore.validate("watchlist", _one_source(platform="sitemap", **params))
 
@@ -145,6 +147,43 @@ def test_a_platform_with_no_adapter_yet_accepts_any_declared_parameter():
     configstore.validate("watchlist", _one_source(
         platform="eightfold", endpoint="https://x.invalid/", language="en",
         job_url_pattern="/job/"))
+
+
+@pytest.mark.parametrize("platform", ["greenhouse", "workday", "eightfold"])
+def test_an_identity_profile_nobody_defined_is_refused_naming_the_three(platform):
+    """ADR-0019, C6. `identify_as` is a closed set in code. A name outside it must not
+    save, on any platform - including one with no adapter yet, where the foreign-key
+    check accepts everything - and it must not quietly become the default."""
+    with pytest.raises(configstore.ConfigError) as info:
+        configstore.validate("watchlist", _one_source(
+            platform=platform, endpoint="https://x.invalid/", identify_as="chrome"))
+    message = str(info.value)
+    assert "'chrome'" in message
+    for name in ("vedetta", "browser-vedetta", "browser"):
+        assert name in message
+
+
+@pytest.mark.parametrize("value", ["", " ", 7, True, 0, [], ["browser"],
+                                   "BROWSER", "browser "],
+                         ids=repr)
+def test_an_empty_odd_or_misspelt_identity_is_refused_too(value):
+    """Not only an unknown word. An empty or falsy value, a number, a boolean, a list,
+    a different case or a stray space are all something the operator wrote, and none
+    of them is a profile: each must be refused on save rather than read as the
+    default. Only a null means "not set"."""
+    with pytest.raises(configstore.ConfigError) as info:
+        configstore.validate("watchlist", _one_source(
+            platform="workday", endpoint="https://x.invalid/", identify_as=value))
+    message = str(info.value)
+    assert f"identify_as {value!r} is not a known profile" in message
+    for name in ("vedetta", "browser-vedetta", "browser"):
+        assert name in message
+
+
+@pytest.mark.parametrize("name", ["vedetta", "browser-vedetta", "browser", None])
+def test_every_identity_profile_saves_and_null_means_the_default(name):
+    configstore.validate("watchlist", _one_source(
+        platform="workday", endpoint="https://x.invalid/", identify_as=name))
 
 
 def test_a_profile_with_max_years_requested_is_refused_and_says_where_it_went():

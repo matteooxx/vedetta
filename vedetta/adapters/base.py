@@ -32,6 +32,38 @@ USER_AGENT = (
     "requests sent one at a time)"
 )
 
+# A web browser's User-Agent, for the sources that name a browser profile in
+# `identify_as` (ADR-0019). Nothing uses it unless a source asks for it by name.
+#
+# Copied on 2026-12-07 from Google Chrome 158 (158.0.8127.108) on Windows 10/11 x64:
+# the version read from the installed browser, written in the reduced form Chrome
+# itself sends, where everything after the major version is zeros. It was NOT
+# captured from a request on the wire. It ages: a dated browser string becomes a
+# signature of its own, and refreshing it is a release.
+#
+# What a profile does NOT change, so that nobody reads more into it: the `Accept`
+# header, the redirects, the proxy settings, the HTTP version and the TLS handshake,
+# which stays the Python client's and not a browser's. Only the User-Agent differs.
+BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+)
+
+# The closed set a source may choose from with `identify_as`. A name outside it is
+# refused when the watchlist is saved and again when a poll starts; it never falls
+# back to the default, because a configured identity silently not applied would be
+# its own kind of quiet change.
+#
+# `browser-vedetta` keeps vedetta's product token at the end, so the request still
+# says who is calling; `browser` does not. That makes `browser-vedetta` the one to try
+# first. Nothing in this file says either of them opens anything.
+DEFAULT_IDENTITY = "vedetta"
+IDENTITIES = {
+    "vedetta": USER_AGENT,
+    "browser-vedetta": f"{BROWSER_USER_AGENT} {USER_AGENT.split()[0]}",
+    "browser": BROWSER_USER_AGENT,
+}
+
 # Statuses that mean "ask again", not "the answer is no". 500/502/503/504 are a load
 # balancer or an application having a moment. A 404 is absent from this set on purpose:
 # asking a wrong URL three times does not make it right, and the Workday adapter reads a
@@ -111,7 +143,11 @@ class Adapter:
     # (platform, identifier, endpoint, the verification fields). The watchlist
     # validator refuses any of them on a source of another platform, by name: a key
     # the adapter never reads saves cleanly and then does nothing.
-    params: frozenset[str] = frozenset()
+    #
+    # `identify_as` is declared here, on the base, because every adapter reads it -
+    # through `identify`, the first statement of each `fetch`. An adapter that
+    # declares parameters of its own adds them to this set rather than replacing it.
+    params: frozenset[str] = frozenset({"identify_as"})
 
     def __init__(self, timeout: float = 25.0):
         self.timeout = timeout
@@ -140,6 +176,34 @@ class Adapter:
         self._refusal_note: int | None = None
         self.deferrals: list[str] = []
         self._deferral_note: int | None = None
+        # Which profile of IDENTITIES this adapter's requests go out under. None until
+        # `identify(source)` is called, and `client()` refuses to build anything
+        # while it is None: forgetting the call is a loud poll error, never a quiet
+        # fall-back to the default. State on the instance rather than an argument to
+        # `client`, because an adapter is built fresh for every source and the
+        # suite's stand-ins replace `client` with a callable that takes none.
+        self.identity: str | None = None
+        # The line `client()` wrote into `notes` for a non-default profile, kept so
+        # a caller that does not read `notes` - re-read - can still say it.
+        self.identity_note: str | None = None
+
+    def identify(self, source: dict) -> None:
+        """Choose the profile this source's requests are sent under.
+
+        Absent (or null) means the default. Anything else must be a name in
+        IDENTITIES, or nothing is sent at all: the watchlist is not validated on the
+        run path, so a hand-edited name reaches here unchecked, and reading a name
+        nobody recognises as the default would apply an identity nobody chose.
+        """
+        name = source.get("identify_as")
+        if name is None:
+            name = DEFAULT_IDENTITY
+        if not isinstance(name, str) or name not in IDENTITIES:
+            raise AdapterError(
+                f"identify_as {name!r} is not a profile this build knows - the valid "
+                f"names are {', '.join(IDENTITIES)}. Nothing was sent: an unknown "
+                f"name is refused rather than read as the default")
+        self.identity = name
 
     def refused(self, what: str) -> None:
         """A request refused outright, summed up into ONE note rather than many.
@@ -212,8 +276,26 @@ class Adapter:
             self.incomplete = True
 
     def client(self) -> httpx.Client:
+        """The one place a request's headers are set, and so the one place a
+        non-default identity is written down: the record and the wire cannot
+        disagree when the same line builds both.
+
+        The note is written once per adapter, and an adapter is one source's poll.
+        It names the profile and the exact string sent, and nothing else - not
+        "not as vedetta", which would be false for `browser-vedetta`.
+        """
+        if self.identity is None:
+            raise AdapterError(
+                "client() was called before identify(source): the profile to send "
+                "under was never chosen, so nothing was sent")
+        user_agent = IDENTITIES[self.identity]
+        if self.identity != DEFAULT_IDENTITY and self.identity_note is None:
+            self.identity_note = (
+                f"requests sent under the identify_as profile '{self.identity}', not "
+                f"the default - User-Agent: {user_agent}")
+            self.note(self.identity_note)
         return httpx.Client(
-            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            headers={"User-Agent": user_agent, "Accept": "application/json"},
             follow_redirects=True,
             timeout=self.timeout,
         )
@@ -320,6 +402,9 @@ class Adapter:
               detail_budget: int | None = None,
               progress=None) -> list[RawPosting]:  # pragma: no cover
         """Return one posting per opening on this source.
+
+        The first statement is ``self.identify(source)``. Without it ``client()``
+        refuses to build a client, so a forgotten call fails the poll loudly.
 
         ``known_keys`` are the platform keys already recorded for this source. An
         adapter that has to fetch a second request per posting to get its text uses

@@ -19,14 +19,23 @@ you real titles, and you decide.
 <table>
   <caption>Unconfirmed sources are listed first: they are never polled until you
   confirm them.</caption>
-  <thead><tr><th>Employer</th><th>Platform</th><th>Identifier</th><th>Confirmed</th>
-      <th>Health</th><th><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+  <thead><tr><th>Employer</th><th>Platform</th><th>Identifier</th><th>Identifies as</th>
+      <th>Confirmed</th><th>Health</th><th><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
   <tbody>
   {% for s in sources %}
   <tr>
     <td>{{ s.employer }}</td>
     <td class="mono">{{ s.platform }}</td>
     <td class="mono small">{{ s.identifier }}</td>
+    {# The profile named by identify_as (ADR-0019), never the string it sends: that
+       lives in code and in every poll's note. Anything but the default is flagged. #}
+    <td class="mono small">
+      {% if s.identify_as and s.identify_as != 'vedetta' %}
+        <span class="tag warning">{{ s.identify_as }}</span>
+      {% else %}
+        vedetta
+      {% endif %}
+    </td>
     <td class="small">
       {% if s.verified_on %}
         {{ s.verified_on }}

@@ -24,6 +24,7 @@ class GreenhouseAdapter(Adapter):
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = None,
               progress=None) -> list[RawPosting]:
+        self.identify(source)
         # The board listing already carries the description, so the budget and the
         # known keys do not apply: one request returns everything. There is nothing
         # to report progress through either, only a total at the end.
