@@ -959,7 +959,7 @@ understated it.) For production it is also why `source` is the one pre-existing 
 stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
-### D15 — A disabled source leaves its postings open **decided 2026-11-30: the operator chooses to write the missing adapter; the 152 stay open meanwhile**
+### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07, on a branch, not deployed); the 152 stay open until a human confirms the new route**
 
 Found on 2026-11-30 while measuring something else. **Measured on production after run
 79 by the orchestrator, read-only; the code facts were read in the repository.**
@@ -1011,6 +1011,70 @@ and `vedetta check` (`db.check`) reports no source count at all, so a source dis
 after being verified is in neither. No test asserts the `NOT WATCHED` text; the two
 that mention `unwatched` pass it empty.
 
+#### The adapter, written 2026-12-07
+
+`vedetta/adapters/ashby.py`, registered with one import and one entry. It serves the
+two employers that were waiting for it: the one whose 152 postings this entry is
+about, and one whose **only** source is this platform and has never been polled.
+**Eightfold is still missing**, one source: that is the last platform in the database
+with no adapter, and after this one 38 of 39 sources are on a platform the code can
+serve.
+
+**Five things measured against the platform's own demo board** — no watched employer
+was queried — that its public documentation gets wrong or omits. They are recorded
+because the next adapter for it will need them:
+
+1. **A field `id` exists and the documentation does not list it.** A UUID, the first
+   key of every posting. It is the only identifier that is not derived from the title,
+   so it is `platform_key`. Without it every posting would come back new on every run.
+2. `jobUrl` is the board URL plus that same UUID, not a slug from the title.
+3. `compensation` is **inside** each posting; the documentation's example puts it at the
+   top level, while its own table puts it inside.
+4. `address.postalAddress` also carries `postalCode`, which the table omits.
+5. The documentation's example JSON is **syntactically invalid**, so it cannot be used
+   as a fixture.
+
+Also measured: the plain and HTML descriptions arrive in the listing, so one request
+serves a whole board and there is no pagination and no detail budget; a board weighs
+about 3 MB and the adapters have no size cap, only a 25 s timeout; `publishedAt` is
+"last published", not first seen; and the country arrives as a full name
+(`"France"`), sometimes as `"USA"` in the secondary locations, and never as a
+two-letter code in what was read. One value was not a country at all but
+`"European Union"` — see D18.
+
+**The location is composed, not copied**, which is B2b applied at the adapter: the
+platform's free-text label, plus the address's country when the label does not already
+name it, compared whole-word because were the country ever a code, `"US"` is inside
+`"Houston"`. Verified in the code by an independent reviewer and measured over 720
+label-and-country pairs: a verdict is the **best** of the fragments
+(`profile.py`), so adding a fragment never lowers one that already exists; 95 pairs
+moved from no verdict to `excluded`, which is the direction B2b asks for. The real
+trap of this platform is that `addressRegion` can be `"CA"` meaning California while
+the country is `"USA"`, and can also hold a country's own name: measured, `"CA"` alone
+is judged *unknown* and is not taken for Canada.
+
+**What the operator should expect at the first healthy poll**, because none of it is
+obvious:
+
+- `close_missing` decides **per employer**, not per source, so the 152 postings
+  frozen since run 49 are closed **in that same run**. If the poll comes out `empty`
+  or `partial`, nothing is closed.
+- No avalanche of "new" in the digest: the new source has no sightings, so it is
+  treated as seeding and its postings are `seeded`, not `new`. The report will show a
+  `closed` of about 152.
+- The cross-route match (`reconcile`, rule 2) needs the normalised title **and** the
+  normalised location to be identical, and `normalise` strips punctuation. Measured
+  read-only on production: **all 152** stored raw locations already end in a
+  recognised country, so the structural blocker — a country-less old location that the
+  new one completes — **is absent from this employer's data**. What is still unknown is
+  whether the platform's own label text matches what the old route stored; that is
+  visible at the first real response and is why `verified_on` is a human step.
+- **Deploying this changes nothing by itself.** Measured in a container against a copy
+  of the real configuration: both sources sync as enabled with `verified_on` unset, so
+  neither is polled until a human confirms it. The same sync with an image that lacks
+  the adapter produces an identical database, so registering it refuses nothing and
+  strips nothing.
+
 **Relation to D10.** Same family: there the digest cannot tell "new to the world" from
 "new to us because the source was down". Here it cannot tell "this employer has no
 openings" from "we stopped looking at this employer a month ago" for the postings, but
@@ -1040,6 +1104,31 @@ the second one costs one command.
 
 The employer is deliberately not named, because this repository is public; the
 identifying detail is in the operator's own notes.
+
+### D18 — A supranational area arrives where a country is expected, and no rule can name it **open, found 2026-12-07**
+
+Numbered 18 on purpose: D16 and D17 are taken on other branches, and two entries with
+one number would be worse than a gap.
+
+Found while writing the Ashby adapter, and it is a real value and not a hypothetical:
+one posting on the platform's own demo board carries
+`address.postalAddress.addressCountry = "European Union"`. It is not a country.
+
+Measured: `location_verdict("European Union")` returns `('unknown', None)`, and
+`"Remote, European Union"` is judged *acceptable* with the reason
+`remote, country unstated`. The fragment is **kept** as a place and not dropped, so
+nothing is hidden and the direction is the safe one — but a profile that wanted to
+exclude the EU as a whole could not express it, because the vocabulary of regions
+(`places.py`) has no entry for it and the exclusions match country names.
+
+This is not the adapter's to fix: the adapter's job is to carry the platform's own
+words through, and it does. The fix belongs in the places vocabulary, and it should be
+decided rather than guessed — whether `"European Union"` should expand to its member
+states (so an exclusion of one member catches it) or become a region of its own that a
+profile can name. The two readings give opposite answers for a profile that excludes
+one member state and accepts the rest, which is why this is written down instead of
+quietly chosen. Adjacent to B2b and to D7, which fixed the mirror-image mistake of
+reading a word inside a place name as a country code.
 
 ### D5 — A live `greenhouse` source had the wrong identifier **done 2026-11-28: closed by configuration, and the employer is now reported as unwatched**
 

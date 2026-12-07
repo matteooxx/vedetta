@@ -833,3 +833,74 @@ postings - was **right**, and was confirmed by production's own arithmetic.
 A third concordant measurement, from a third hour of the day: from a different address all
 35 sources answer `ok`, including the three boards that production has been refused by
 with HTTP 429 for sixteen consecutive runs. The refusal is per address, not per board.
+
+## 2026-12-07 — the Ashby adapter: a key the platform does not document, and a deploy that is inert by design
+
+The fifth adapter. It serves the two employers that had no code to read them: the one
+whose 152 postings have been frozen open since run 49, and one whose **only** source is
+this platform and had never been polled. **Eightfold is now the last platform in the
+database with no adapter**, one source; 38 of 39 sources are on a platform the code can
+serve.
+
+The decision that mattered was the posting key, and it was settled by reading the
+platform's own demo board rather than its documentation — no watched employer was
+queried. **A field `id` exists that the documentation does not list**: a UUID, the
+first key of every posting, and the same UUID that appears in `jobUrl`. It is the only
+identifier not derived from the title, so it is `platform_key`. Had the key been taken
+from the title or the URL, every posting would have come back new on every run — a
+duplicate in the database and old news in the digest, for ever. A posting that arrives
+without it is skipped and counted, never emitted under an invented key; a board where
+**no** posting has one is an error, because the field's disappearance would mean the
+shape of the API changed and not that the board is empty.
+
+Four more things the documentation gets wrong or omits, recorded in D15 for whoever
+writes the next adapter for this platform: `jobUrl` carries the UUID and not a slug,
+`compensation` is inside each posting and not at the top level, `postalAddress` also
+carries `postalCode`, and **the documentation's own example JSON does not parse**.
+
+The location is composed rather than copied, which is B2b applied at the adapter: the
+platform's label plus the address's country when the label does not already name it,
+compared whole-word — were the country ever written as a code, `"US"` is inside
+`"Houston"`. The reasoning was checked in the code by an independent reviewer and then
+measured over 720 label-and-country pairs: a verdict is the **best** of the fragments,
+so adding one never lowers a verdict that already exists, and 95 pairs moved from no
+verdict at all to `excluded`. The trap of this platform is that `addressRegion` can be
+`"CA"` meaning California while the country is `"USA"`, and can also hold a country's
+own name; measured, `"CA"` alone is judged *unknown* and is not taken for Canada.
+
+**Deploying this changes nothing by itself, and that was measured rather than argued.**
+In a container, against a copy of the real configuration and with no network, both new
+sources sync as enabled with `verified_on` unset, so neither is polled until a human
+confirms it; the same sync run with an image that lacks the adapter produces an
+identical database, so registering it refuses nothing and strips nothing. The watchlist
+validation that the adapter guide warns about — once an adapter exists, its sources are
+checked against **its** declared parameters — passes on the real file.
+
+What the first healthy poll will do, so it is not a surprise: `close_missing` decides
+per **employer** and not per source, so the 152 postings close in that same run; there
+is no avalanche of "new", because a source with no sightings is treated as seeding and
+its postings are `seeded`; and the cross-route match needs the normalised title **and**
+location to be identical. Measured read-only on production: **all 152** stored raw
+locations already end in a recognised country, so the structural blocker is absent from
+this employer's data. Whether the platform's own label text matches what the old route
+stored is not knowable until that response arrives, which is exactly why `verified_on`
+is a human step.
+
+Three corrections of this record's own working, kept because each was caught by
+somebody other than whoever made it. A first count of those 152 locations was computed
+on the **normalised** column, where `normalise` has already stripped the punctuation,
+so a classification that split on a comma was splitting on a character that no longer
+existed; on the raw column the figure is 152 of 152 and not the 147 first reported. A
+comment justifying the location decision claimed `"San Francisco"` is judged *unknown*;
+it is judged *excluded*, because that city is in the inference table, and the example
+was replaced with one that really is unknown. And a mutation proposed against
+`"Austin, TX, Remote"` would have proved nothing for the same reason — Austin is in
+that table too — so the test uses a label that genuinely carries no country.
+
+Ten mutations in all were run against the tests, four of them written by the reviewer
+after the first round and all four surviving it: the platform's own URL ignored, the
+region dropped from the branch that has no label, the guard that keeps a malformed
+entry from costing the whole board, and the country withheld from a label that already
+has two commas. All four are red now. Suite 688 → **750 passed, 4 skipped, 4 xfailed**;
+the adapter-contract tests went from 17 to 21 collected on their own, because they are
+parametrized over the registry.
