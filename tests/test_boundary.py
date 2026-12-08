@@ -11,6 +11,7 @@ the guard, these polls are `ok` and that posting is closed.
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import httpx
 import pytest
@@ -513,3 +514,374 @@ def test_replay_reports_a_guard_note_on_a_poll_it_lets_through(tmp_path):
         directory, guard=lambda items, known: boundary.Verdict(notes=("said",)))
     assert (outcome.guard, outcome.guard_trips, outcome.guard_marks) == (
         "passes, with a note: said", False, False)
+
+
+def test_the_floor_counts_distinct_keys_not_items(world, monkeypatch):
+    """One new key listed twice is one key: below the floor, an ordinary poll."""
+    _recorded(world, monkeypatch)
+    run_id, report, row, created = _run(world, monkeypatch, _new("/job/C", "/job/C"))
+    assert row["outcome"] == "ok", dict(row)
+    assert _note(world, run_id) is None
+    assert created == 1
+    assert report["closed"] == 2, "A and B have gone and are closed"
+
+
+def test_r3_compares_keys_as_text(world, monkeypatch):
+    """An int 5 is the key "5" already on record: overlap, so no key change."""
+    _recorded(world, monkeypatch, keys=["5", "6"])
+    run_id, report, row, _created = _run(world, monkeypatch, lambda: [
+        _item(5, title="Old 5"), _item("7", title="New 7")])
+    assert row["outcome"] == "ok", dict(row)
+    assert _note(world, run_id) is None
+    assert report["closed"] == 1, "6 has gone and is closed"
+
+
+# --- R4: field drift -----------------------------------------------------------------
+#
+# The constants are set small here (a history of 3, at least 2 fresh postings), so a
+# history is three postings recorded by one earlier run. Every drift poll below also
+# carries a re-sighting of a recorded key: overlap, so R3 stays out of it, except in
+# the one test that puts the two together on purpose.
+
+BODY = "Pour, taste, bottle."
+
+
+def _small(monkeypatch, history=3, min_fresh=2):
+    """Both constants, always set by the test: what a test means must not move when
+    the module's calibrated values do."""
+    monkeypatch.setattr(boundary, "DRIFT_HISTORY", history)
+    monkeypatch.setattr(boundary, "DRIFT_MIN_FRESH", min_fresh)
+
+
+def _posting(key, title=None, location="Nowhere", body=BODY, text=None,
+             published_at=None):
+    """A posting as the Greenhouse-shaped adapters build it: the text is title,
+    location and body joined with " \\n"."""
+    title = title if title is not None else f"Old {key}"
+    if text is None:
+        text = " \n".join(filter(None, [title, location, body]))
+    return RawPosting(platform_key=key, title=title, location=location,
+                      url=f"https://bottega.invalid{key}", text=text,
+                      published_at=published_at)
+
+
+HISTORY = ["/job/A", "/job/B", "/job/C"]
+
+
+def _history(world, monkeypatch, without_location=()):
+    _run_id, _report, row, created = _run(world, monkeypatch, lambda: [
+        _posting(key, location=None if key in without_location else "Nowhere")
+        for key in HISTORY])
+    assert (row["outcome"], created) == ("ok", 3), (dict(row), created)
+
+
+def _drift_poll(*fresh, keep="/job/A"):
+    """The fresh postings, and a re-sighting of a recorded key."""
+    def factory():
+        kept = [_item(keep, title="", resighting=True)] if keep else []
+        return [*fresh, *kept]
+    return factory
+
+
+def _no_location(key):
+    return _posting(key, title=f"New {key}", location=None)
+
+
+LOCATION_NOTE = (
+    "all 2 new postings in this poll came without a location, though each of the last"
+    " 3 postings first recorded from this source had it - the platform may have"
+    " stopped sending it, or moved it; the postings were recorded as they came")
+
+
+def test_r4_a_history_all_with_a_location_and_fresh_postings_without_is_a_note(
+        world, monkeypatch):
+    _small(monkeypatch)
+    _history(world, monkeypatch)
+    run_id, report, row, created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/D"), _no_location("/job/E")))
+    assert _note(world, run_id) == LOCATION_NOTE
+    assert report["polls"][-1]["note"] == LOCATION_NOTE
+    assert created == 2
+
+
+def test_r4_never_changes_the_outcome_or_the_closures(world, monkeypatch):
+    _small(monkeypatch)
+    _history(world, monkeypatch)
+    _run_id, report, row, _created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/D"), _no_location("/job/E")))
+    assert (row["outcome"], row["error"]) == ("ok", None), dict(row)
+    assert report["closed"] == 2, "B and C have gone and are closed, note or not"
+
+
+def test_r4_one_earlier_posting_without_a_location_is_no_note(world, monkeypatch):
+    _small(monkeypatch)
+    _history(world, monkeypatch, without_location={"/job/B"})
+    run_id, _report, row, _created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/D"), _no_location("/job/E")))
+    assert row["outcome"] == "ok"
+    assert _note(world, run_id) is None
+
+
+def test_r4_one_fresh_posting_fewer_than_the_minimum_is_no_note(world, monkeypatch):
+    # A minimum above 1, set here: at the calibrated minimum of 1 there is no M-1.
+    _small(monkeypatch, history=3, min_fresh=2)
+    _history(world, monkeypatch)
+    run_id, _report, row, _created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/D")))
+    assert row["outcome"] == "ok"
+    assert _note(world, run_id) is None
+
+
+def test_r4_a_history_shorter_than_drift_history_is_no_note(world, monkeypatch):
+    """"Every one of the last N" needs N: two postings on record are not three."""
+    _small(monkeypatch, history=3, min_fresh=2)
+    _run(world, monkeypatch, lambda: [_posting("/job/A"), _posting("/job/B")])
+    run_id, _report, _row, _created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/D"), _no_location("/job/E")))
+    assert _note(world, run_id) is None
+
+
+def test_r4_history_is_only_postings_first_recorded_from_this_source(
+        world, monkeypatch):
+    """A posting another source created, attached here later by reconcile rule 2,
+    says nothing about what this source sends - though it is this source's newest
+    sighting of a posting."""
+    _small(monkeypatch)
+    conn, cfg = world
+    conn.execute("INSERT INTO source (id, employer_id, platform, identifier, enabled, "
+                 "verified_on) VALUES (2, 1, 'stub2', 'bottega-2', 1, '2026-01-01')")
+    conn.commit()
+    shared = dict(title="Shared Post", location=None, body=None)
+    other = _stub(lambda: [_posting("/p/1", **shared)])
+    monkeypatch.setitem(run_mod.ADAPTERS, "stub2", other)
+
+    def run(factory):
+        monkeypatch.setitem(run_mod.ADAPTERS, "stub", _stub(factory))
+        run_id = run_mod.start_run(conn, "test", False)
+        run_mod.execute_in(conn, cfg, run_id)
+        return run_id
+
+    run(lambda: [_posting(key) for key in HISTORY])
+    # Attached by rule 2 to the posting source 2 created: same title and location.
+    run(lambda: [*(_posting(key) for key in HISTORY),
+                 _posting("/job/P", **shared)])
+    first_here = conn.execute(
+        "SELECT count(*) FROM sighting WHERE source_id=1 AND platform_key='/job/P'"
+    ).fetchone()[0]
+    assert first_here == 1, "the shared posting was not attached to this source"
+
+    run_id = run(_drift_poll(_no_location("/job/D"), _no_location("/job/E")))
+    note = conn.execute("SELECT note FROM source_poll WHERE run_id=? AND source_id=1",
+                        (run_id,)).fetchone()[0]
+    assert note == LOCATION_NOTE
+
+
+def test_r4_body_drift_caught_through_whitespace(world, monkeypatch):
+    """Greenhouse-shaped: no body, so the text is title and location joined with
+    " \\n" - and the title has its own doubled space. Collapsed, it is the bare join."""
+    _small(monkeypatch)
+    _history(world, monkeypatch)
+
+    def bare(key):
+        return _posting(key, title=f"New  {key}", body=None)
+
+    run_id, _report, row, _created = _run(world, monkeypatch, _drift_poll(
+        bare("/job/D"), bare("/job/E")))
+    assert row["outcome"] == "ok"
+    assert _note(world, run_id) == (
+        "all 2 new postings in this poll came without an advert body, though each of"
+        " the last 3 postings first recorded from this source had it - the platform"
+        " may have stopped sending it, or moved it; the postings were recorded as"
+        " they came")
+
+
+def test_r4_body_drift_is_not_caught_on_a_smartrecruiters_shaped_item(
+        world, monkeypatch):
+    """Pins the blind spot: SmartRecruiters puts its labels into the text, so a
+    posting without a body is still more than its title and location. A change that
+    makes this fire must be deliberate."""
+    _small(monkeypatch)
+    _history(world, monkeypatch)
+
+    def labelled(key):
+        return _posting(key, title=f"New {key}", body="Full-time, Cellar")
+
+    run_id, _report, _row, _created = _run(world, monkeypatch, _drift_poll(
+        labelled("/job/D"), labelled("/job/E")))
+    assert _note(world, run_id) is None
+
+
+def test_r4_one_note_names_every_drifted_field(world, monkeypatch):
+    _small(monkeypatch)
+    _history(world, monkeypatch)
+
+    def stripped(key):
+        return RawPosting(platform_key=key, title=f"New {key}", text=f"New {key}")
+
+    run_id, _report, _row, _created = _run(world, monkeypatch, _drift_poll(
+        stripped("/job/D"), stripped("/job/E")))
+    assert _note(world, run_id) == (
+        "all 2 new postings in this poll came without a location, a url and an advert"
+        " body, though each of the last 3 postings first recorded from this source had"
+        " them - the platform may have stopped sending them, or moved them; the"
+        " postings were recorded as they came")
+
+
+def test_r4_on_a_key_change_poll_both_notes_are_said(world, monkeypatch):
+    _small(monkeypatch)
+    _history(world, monkeypatch)
+    run_id, _report, row, _created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/D"), _no_location("/job/E"), keep=None))
+    assert row["outcome"] == "partial", "R3's flag, untouched by R4"
+    note = _note(world, run_id)
+    assert note.startswith("none of the 2 keys this poll returned is among the 3"), note
+    assert note.endswith(f"these keys; {LOCATION_NOTE}"), note
+
+
+def test_r4_the_digest_shows_a_note_not_short(world, monkeypatch):
+    _small(monkeypatch)
+    _history(world, monkeypatch)
+    _run_id, report, _row, _created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/D"), _no_location("/job/E")))
+    body = render.render_text(report)
+    lines = body.splitlines()
+    note = lines.index("  NOTE    Bottega (stub)")
+    assert lines[note + 1] == f"          {LOCATION_NOTE}", lines[note:note + 3]
+    assert "SHORT" not in body
+    assert "FAILED" not in body
+
+
+def test_r4_reads_history_once_and_only_past_r1_and_r2():
+    reads = []
+
+    def history():
+        reads.append(1)
+        return []
+
+    with pytest.raises(boundary.AdapterError):
+        boundary.check([_item("/job/R-1", title="Cellar Hand"),
+                        _item("/job/R-1", title="Taster")], set(), history=history)
+    with pytest.raises(boundary.AdapterError):
+        boundary.check([_item("/job/R-1", title="")], set(), history=history)
+    assert reads == [], "history was read for a poll the guard refuses"
+    boundary.check([_item("/job/R-1")], set(), history=history)
+    assert reads == [1]
+
+
+def test_replay_with_guard_says_r4_is_not_evaluated_and_counts_nothing(
+        tmp_path, capsys):
+    directory = tmp_path / "captures"
+    _capture_known(directory, JOBS, ())
+    line = ("    guard: field drift (R4) not evaluated - it reads this source's "
+            "history, and a replay has no database")
+
+    assert cli_mod.main(["replay", str(directory), "--guard"]) == 0
+    out = capsys.readouterr().out
+    assert line in out.splitlines(), out
+    assert "    guard: passes" in out.splitlines(), out
+    assert "0 of 1 source(s) would be refused by the guard" in out
+    assert "0 of 1 source(s) would be recorded partial by the guard" in out
+
+    assert cli_mod.main(["replay", str(directory)]) == 0
+    assert "not evaluated" not in capsys.readouterr().out
+
+
+FIVE = ["/job/A", "/job/B", "/job/C", "/job/D", "/job/E"]
+
+
+def _five(world, monkeypatch, **fields):
+    _run_id, _report, row, created = _run(world, monkeypatch, lambda: [
+        _posting(key, **fields) for key in FIVE])
+    assert (row["outcome"], created) == ("ok", 5), (dict(row), created)
+
+
+def test_r4_a_title_fallback_row_is_not_body_history(world, monkeypatch):
+    """A posting stored under `title-fallback` came with no text at all; it says
+    nothing about whether this source sends a body, so it is not in the body's
+    history - even when it is the newest posting."""
+    _small(monkeypatch, history=5, min_fresh=1)
+    _five(world, monkeypatch)
+    # No location: its stored text is then the title alone, exactly the bare join,
+    # so were it read as history it would say "no body". With a location it would
+    # read as a body - title-fallback stores the title only - and prove nothing.
+    _run(world, monkeypatch, lambda: [_posting("/job/F", location=None, text="")])
+    stored = world[0].execute(
+        "SELECT t.origin FROM posting_text t JOIN sighting s ON s.posting_id = "
+        "t.posting_id WHERE s.platform_key = '/job/F'").fetchone()[0]
+    assert stored == "title-fallback"
+
+    run_id, _report, _row, _created = _run(world, monkeypatch, _drift_poll(
+        _posting("/job/G", title="New /job/G", body=None)))
+    assert _note(world, run_id) == (
+        "the new posting in this poll came without an advert body, though each of"
+        " the last 5 postings first recorded from this source had it - the platform"
+        " may have stopped sending it, or moved it; the postings were recorded as"
+        " they came")
+
+
+def test_r4_an_item_under_a_known_key_is_not_fresh(world, monkeypatch):
+    """Greenhouse and Ashby emit a posting already recorded in full, not as a
+    re-sighting. Its location says nothing about the new posting beside it."""
+    _small(monkeypatch, history=5, min_fresh=1)
+    _five(world, monkeypatch)
+    run_id, _report, row, _created = _run(world, monkeypatch, lambda: [
+        _posting("/job/A"), _no_location("/job/F")])
+    assert row["outcome"] == "ok"
+    assert _note(world, run_id) == (
+        "the new posting in this poll came without a location, though each of the"
+        " last 5 postings first recorded from this source had it - the platform may"
+        " have stopped sending it, or moved it; the postings were recorded as they"
+        " came")
+
+
+def test_r4_a_missing_publication_date_is_named(world, monkeypatch):
+    _small(monkeypatch, history=5, min_fresh=1)
+    _five(world, monkeypatch, published_at="2026-12-01")
+    run_id, _report, _row, _created = _run(world, monkeypatch, _drift_poll(
+        _posting("/job/F", title="New /job/F")))
+    assert _note(world, run_id) == (
+        "the new posting in this poll came without a publication date, though each"
+        " of the last 5 postings first recorded from this source had it - the"
+        " platform may have stopped sending it, or moved it; the postings were"
+        " recorded as they came")
+
+
+# A database error while reading history and any other exception are treated apart
+# on purpose. R4 can only add a note, so a history it cannot read costs that note and
+# nothing else: the poll is recorded as it is, and says R4 was not evaluated. Any
+# other exception is a fault in the code, and hiding it behind a note would turn a
+# bug into a silence; it fails the poll, as an unexpected exception always has.
+
+def _history_fails(monkeypatch, exc):
+    def broken(conn, source_id, n=None):
+        raise exc
+    monkeypatch.setattr(boundary, "read_history", broken)
+
+
+def test_r4_a_database_error_reading_history_costs_only_the_note(world, monkeypatch):
+    _small(monkeypatch, history=5, min_fresh=1)
+    _five(world, monkeypatch)
+    _history_fails(monkeypatch, sqlite3.OperationalError(
+        "unable to open C:/private/where.db"))
+    run_id, report, row, created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/F")))
+    assert (row["outcome"], row["error"]) == ("ok", None), dict(row)
+    assert created == 1
+    note = _note(world, run_id)
+    assert note == ("field drift (R4) not evaluated: reading this source's history "
+                    "failed (OperationalError); the postings were recorded as they "
+                    "came"), note
+    assert "where.db" not in note
+    assert report["closed"] == 4, "B to E have gone and are closed, as on any ok poll"
+
+
+def test_r4_any_other_error_reading_history_still_fails_the_poll(world, monkeypatch):
+    _small(monkeypatch, history=5, min_fresh=1)
+    _five(world, monkeypatch)
+    _history_fails(monkeypatch, ValueError("a bug"))
+    _run_id, report, row, created = _run(world, monkeypatch, _drift_poll(
+        _no_location("/job/F")))
+    assert row["outcome"] == "error", dict(row)
+    assert row["error"].startswith("ValueError"), row["error"]
+    assert created == 0
+    assert report["closed"] == 0

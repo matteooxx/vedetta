@@ -348,6 +348,9 @@ class ReplayOutcome:
     guard: str | None = None
     guard_trips: bool = False
     guard_marks: bool = False
+    # Guard rules that could not be evaluated here, by name: R4, which needs the
+    # source's history, and a replay has no database. Neither a trip nor a mark.
+    guard_unevaluated: tuple = ()
     # (items, error) as the replay produced them, for the guard. Not compared.
     replayed: tuple = field(default=(None, None), repr=False, compare=False)
 
@@ -409,10 +412,11 @@ def _short(value, limit: int = 300) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-def _guard_verdict(guard, items, error, known) -> tuple[str, bool, bool]:
+def _guard_verdict(guard, items, error, known) -> tuple[str, bool, bool, tuple]:
     """What `guard` - the runner's own check, passed in - says of the replayed items:
-    (verdict, trips, marks). `trips`: the runner would record an error. `marks`: it
-    would record the items, and the poll `partial`.
+    (verdict, trips, marks, unevaluated). `trips`: the runner would record an error.
+    `marks`: it would record the items, and the poll `partial`. `unevaluated`: the
+    rules it could not judge without a database.
 
     Passed in rather than imported: it is vedetta's side of the boundary
     (`vedetta/boundary.py`), and this module may import only the standard library,
@@ -421,21 +425,25 @@ def _guard_verdict(guard, items, error, known) -> tuple[str, bool, bool]:
     """
     if error is not None:
         return ("not evaluated: the adapter itself raised, so the poll is an error "
-                "before the guard is reached"), False, False
+                "before the guard is reached"), False, False, ()
     try:
+        # No history: the guard says which rules that leaves unevaluated, rather
+        # than judging them against an empty one.
         verdict = guard(items, set(known or ()))
         notes, partial = tuple(verdict.notes), bool(verdict.partial)
+        unevaluated = tuple(verdict.unevaluated)
     except AdapterError as exc:
-        return f"would fail: {exc}", True, False
+        return f"would fail: {exc}", True, False, ()
     except Exception as exc:  # a fault in the guard ends this verdict, not the replay
         # Counted as a trip: nothing was proven about this source.
-        return f"could not be evaluated: {type(exc).__name__}", True, False
+        return f"could not be evaluated: {type(exc).__name__}", True, False, ()
     if partial:
-        return f"would mark the poll partial: {'; '.join(notes)}", False, True
+        return (f"would mark the poll partial: {'; '.join(notes)}", False, True,
+                unevaluated)
     if notes:
         # A note the runner would add to a poll it records as it is.
-        return f"passes, with a note: {'; '.join(notes)}", False, False
-    return "passes", False, False
+        return f"passes, with a note: {'; '.join(notes)}", False, False, unevaluated
+    return "passes", False, False, unevaluated
 
 
 def replay_capture(document: dict, name: str, today: str | None = None,
@@ -452,7 +460,8 @@ def replay_capture(document: dict, name: str, today: str | None = None,
         outcome.guard = "not evaluated: not replayable"
         return outcome
     items, error = outcome.replayed
-    outcome.guard, outcome.guard_trips, outcome.guard_marks = _guard_verdict(
+    (outcome.guard, outcome.guard_trips, outcome.guard_marks,
+     outcome.guard_unevaluated) = _guard_verdict(
         guard, items, error, document.get("known_keys"))
     return outcome
 

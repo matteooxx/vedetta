@@ -221,7 +221,10 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
         # one opening, or a poll none of whose items can be placed, raises here and
         # is recorded below as an `error` poll, with nothing recorded or closed.
         # A poll it lets through may still carry its notes, and its `partial`.
-        verdict = boundary.check(items, keys)
+        # R4 reads this source's history, once, only if R1 and R2 let the poll by.
+        verdict = boundary.check(
+            items, keys,
+            history=lambda: boundary.read_history(conn, source["id"]))
     except AdapterError as exc:
         # The notes go in HERE too, and that is the point of this branch's existence
         # being spelled out at all. They used to be recorded only on the way out of a

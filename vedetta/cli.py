@@ -501,6 +501,10 @@ def cmd_replay(args) -> int:
             print(f"    {line}")
         if outcome.guard is not None:
             print(f"    guard: {outcome.guard}")
+        for rule in outcome.guard_unevaluated:
+            # Said, not counted: neither a refusal nor a mark, and no exit code.
+            print(f"    guard: {rule} not evaluated - it reads this source's history, "
+                  f"and a replay has no database")
     identical = sum(1 for o in outcomes if o.status == "identical")
     print()
     print(f"{identical} of {len(outcomes)} source(s) identical")
