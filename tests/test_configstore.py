@@ -139,19 +139,19 @@ def test_the_parameters_an_adapter_declares_are_accepted_on_its_own_platform():
 
 
 def test_a_platform_with_no_adapter_yet_accepts_any_declared_parameter():
-    """The plan's decision, and a case that exists in the live watchlist: an
-    `eightfold` source is kept for the future with no adapter behind it, as an `ashby`
-    one was until that adapter was written. Refusing its keys would stop the operator
+    """The plan's decision, and a case the live watchlist has had twice: a source kept
+    for the future with no adapter behind it, as `ashby` and then `eightfold` ones were
+    until those adapters were written. Refusing its keys would stop the operator
     saving the whole file from the interface; the runtime already says loudly that the
     adapter is missing. (The employers' names stood here once and were taken out: the
     repository is public and does not name who is watched.)
     """
     configstore.validate("watchlist", _one_source(
-        platform="eightfold", endpoint="https://x.invalid/", language="en",
+        platform="futura", endpoint="https://x.invalid/", language="en",
         job_url_pattern="/job/"))
 
 
-@pytest.mark.parametrize("platform", ["greenhouse", "workday", "eightfold"])
+@pytest.mark.parametrize("platform", ["greenhouse", "workday", "futura"])
 def test_an_identity_profile_nobody_defined_is_refused_naming_the_three(platform):
     """ADR-0019, C6. `identify_as` is a closed set in code. A name outside it must not
     save, on any platform - including one with no adapter yet, where the foreign-key

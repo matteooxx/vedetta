@@ -149,9 +149,9 @@ defers.
 These are the five things an adapter promises and that the code now checks or enforces.
 The first two are enforced at runtime by the runner's guard (next section); the third
 and fifth by tests that run over `ADAPTERS`; the fourth by the adapters' own code, in
-all five of them (Greenhouse, SmartRecruiters, Ashby and Workday count keyless records,
-the sitemap adapter counts unread pages), and by a contract test for three of them
-(Greenhouse, SmartRecruiters and Workday). Rules 3 and 4 are also worded in the
+all six of them (Greenhouse, SmartRecruiters, Ashby, Eightfold and Workday count keyless records,
+the sitemap adapter counts unread pages), and by a contract test for four of them
+(Greenhouse, SmartRecruiters, Eightfold and Workday). Rules 3 and 4 are also worded in the
 docstring of `Adapter.fetch` (`base.py:437`).
 
 1. **Each opening has one non-empty `platform_key`, and two items with the same key are
@@ -179,7 +179,7 @@ docstring of `Adapter.fetch` (`base.py:437`).
 4. **An entry the adapter leaves out is counted in a note, never skipped in silence; and
    when every entry is left out, it raises.** A record with no key is counted and the
    listing marked `incomplete` in Greenhouse (`greenhouse.py:62-100`), SmartRecruiters
-   (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`) and Workday
+   (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`), Eightfold (`eightfold.py:121-130`, `353-398`) and Workday
    (`workday.py:87-98`, `126-141`), where an entry has no key when it has no
    `externalPath`, no `bulletFields` and no title that is more than whitespace (`_key`,
    `workday.py:361-381`, which keeps every key recorded before unchanged); a listing of
@@ -189,7 +189,7 @@ docstring of `Adapter.fetch` (`base.py:437`).
    for each cause (`sitemap.py:268-305`), and does **not** mark the listing incomplete:
    a page that is gone is not a short listing. Checked by
    `test_a_response_where_every_record_lacks_its_key_raises` for Greenhouse,
-   SmartRecruiters and Workday; the per-adapter counting is tested in
+   SmartRecruiters, Eightfold and Workday; the per-adapter counting is tested in
    `tests/test_greenhouse_smartrecruiters_fetch.py`, `tests/test_workday_smartrecruiters.py`
    and `tests/test_sitemap_adapter.py`.
 5. **An adapter imports only the standard library, `httpx` and its siblings in
@@ -391,23 +391,95 @@ through the runner, register a stub with `monkeypatch.setitem(run_mod.ADAPTERS, 
 
 ## If the platform is `eightfold`
 
-The production watchlist already holds one `platform: eightfold` source, enabled, with
-`verified_on` null. **That comes from the operator's check of the production watchlist;
-it is not visible in this repository**, which only says that it is kept "for the
-future" with no adapter (see the docstrings of
-`test_a_platform_with_no_adapter_yet_accepts_any_declared_parameter` in
-`tests/test_configstore.py` and of the foreign-parameter check in `configstore.py`).
-An `ashby` source was in the same position until the Ashby adapter was written; the
-three points below are what then applied to it.
+The adapter is written (`vedetta/adapters/eightfold.py`), registered, and **not deployed
+and not yet run against the real board**. What it knows of the platform is one set of
+read-only measurements; where they were silent it reads conservatively.
 
-What the code adds to that:
+The production watchlist holds one `platform: eightfold` source, enabled, with
+`verified_on` null (the operator's check of production; not visible in this repository).
+Before it can be polled, the operator adds to that entry:
 
-- a source with no `verified_on` is stored and **never polled** (`config.py:117-119`,
-  `run.py:63`). To activate it, a human confirms real postings and sets `verified_on`;
-- once set, and while no adapter is registered, the poll is an `error` saying the build
-  has no adapter for that platform (`run.py:173-185`). Registering yours with exactly
-  `platform = "eightfold"` is what ends that;
-- while there is no adapter, such a source accepts any declared parameter
-  (`configstore.py:450-452`). Once your adapter exists, it is checked against **its**
-  `params`, and sync keeps only what it declares (`config.py:160-163`). Read the existing
-  entries before registering, or the next save of the watchlist can be refused.
+1. **`domain`**, the employer's own domain as the board knows it - a bare host with at
+   least one dot, no scheme, path or port. Without it the poll is an error naming the
+   key (`eightfold.py:488-493`) and no request is sent; the board itself answers 422.
+2. **`identifier`** must be the tenant alone, the `<tenant>` of `<tenant>.eightfold.ai`
+   (`eightfold.py:481-485`). The address is built from it and from nothing else:
+   `endpoint` is not read, so it may stay as the board's `/careers` page for the human.
+3. Nothing a sitemap reads: once the adapter is registered the watchlist editor refuses
+   `job_url_pattern`, `language` and the other sitemap keys on this source, by name
+   (`configstore.py:435-463`), and sync drops them (`config.py:160-163`). Read the entry
+   before the next save.
+4. **`verified_on`**, after a trial on a copy of the data with `--stdout` (runbook
+   section 2.3) shows real postings.
+5. **The first reading** lasts over an hour and the run lock is presumed stale after 30
+   minutes (backlog D31): start it by hand well clear of the daily run, and start nothing
+   else until it ends.
+
+**How the listing is walked** (`_list`, `eightfold.py:134-320`). The board
+was measured serving two views of its listing, alternating between requests seconds
+apart: the same list, one with a few more postings at the top, its `count` flipping
+between N and N+k. A walk by fixed offsets loses up to k postings each time the answers
+go from the richer view to the poorer. So the walk is anchored on ids:
+
+- each request starts two positions before the furthest point read (`STEP`,
+  `eightfold.py:41`), counted in the poorest view of the last `RECENT` answers
+  (`:49`), so consecutive pages overlap whichever view answers;
+- a page is **linked** when its first keyed entry has already been read, or when it
+  starts at 0 (`_linked`, `:551-560`); keyless entries before that entry are
+  stepped over. A linked page leaves no gap, because the views share their order below
+  the top;
+- an unlinked page is asked again `BACK_OFF` earlier (`:44`), at most
+  `MAX_BACK_OFFS` times (`:45`, twenty positions back); one that still cannot
+  be linked is said in one note, the poll is SHORT, and the walk goes on;
+- a page that begins inside a run of positions without an id cannot link, and
+  stepping back would only find pages that gain nothing: once a position without an id
+  has been counted - which makes the poll SHORT whatever else is read - such a page is
+  taken as it is (`:211-222`), so the run cannot hold the walk. Each position
+  without an id is counted once however many overlapping pages read it, told by its
+  place among the keyed entries (`_absorb`, `:353-398`); where it cannot be
+  told - views more than a page apart, a page inside a run after the views changed -
+  it is counted again rather than not at all, and the number is bounded by what the
+  fullest view holds beside the keyed postings read (`:541-548`): exact on one
+  view read whole, never below the positions read, never 0;
+- the walk ends at a linked short page or past the largest `count` seen; a FULL page
+  reaching past every count declared means the board holds more than it says, and is
+  said, the poll SHORT (`:244-252`); the
+  distinct ids are compared with the **smallest** `count` seen (`:307-319`): a whole
+  walk collects at least the poorer view, while the larger would call every walk begun
+  on the poorer view short by k;
+- the postings only the fuller view holds sit at its top, so a walk that never read
+  start 0 on the view with the largest `count` asks it again, up to `TOP_AGAIN` times
+  (`:56`, rule `:282-302`); if it still has not - or the fuller view
+  is richer than a page - and a posting on record was not seen, the poll is SHORT;
+- at most `MAX_REQUESTS` listing requests (`:59`), back-offs included, past
+  which the poll is SHORT with a note.
+
+The property, tested against stand-ins with two views on every rhythm of answers and
+with postings added and removed mid-walk (`tests/test_eightfold.py`): every posting
+present on every view answered is collected, or the poll is SHORT. Never an `ok` poll
+missing one; nor one missing a posting on record that any view answered, unless k or
+more postings are taken down during the walk after the top was read on the poorer view -
+the fuller view's count then falls to the one already read, and its top is not asked
+again. It assumes
+the views agree on the order of the postings they share and differ only at the top; a
+posting re-dated to the top during the walk can be missed, as on any offset walk, and a
+view missing a posting further down hides it without a word.
+
+**What it costs**, at the measured size (about 2,080 positions), with a pause of 1.5 s
+before every request (`POLITE_DELAY`, `eightfold.py:62`): about 260 listing
+requests when the views agree (some six and a half minutes of pauses), about 350 when
+two views four apart answer at random (about nine), with on average about one more
+to read the top again at the end; then one detail per new posting
+within the detail budget of 150 (under four minutes more). Views eight or more apart
+can reach the cap of 700, in strict alternation or at random (32 walks in 100 at k 8-12
+in the reviewer's simulation), and the poll is then SHORT. A first reading has no budget: about 2,080
+details, some 52 minutes of pauses, over an hour in all.
+
+The first request of a connection is answered 429 with no `Retry-After` and asked once
+more after 6 s (`FIRST_429_WAIT`, `eightfold.py:66`; `base.py:394-412`). That
+refusal is expected and, the first time in a poll that the second answer is 200,
+**not reported** (operator's decision of 2026-12-08; `Adapter._worth_saying`); a capture
+of the poll still holds both exchanges. A second one in the same poll is said: a session
+lost mid-poll would otherwise cost a wait per request with no trace. Any other retry is still noted, and a second bare 429 is a refusal. The whole
+poll is one client, so the session cookie the board sets on that first 200 is sent with
+every later request: the poll costs one refusal, not one per request.

@@ -441,8 +441,8 @@ def _refuse_foreign_params(employer: str, source: dict) -> None:
 
     A platform with no adapter in this build is checked against no adapter at all:
     every declared parameter is accepted. That is a decision, and the live watchlist
-    is why - it keeps an `eightfold` source for the future, as it kept an `ashby` one
-    until that adapter was written, and refusing its keys would stop the whole file
+    is why - it kept an `ashby` and then an `eightfold` source for the future until
+    each adapter was written, and refusing their keys would stop the whole file
     being saved from the interface. The runtime already says loudly that the adapter
     is missing (run.poll).
     """

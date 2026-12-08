@@ -56,10 +56,12 @@ def test_every_adapter_declares_identify_as(key, cls):
 
 
 # One source every adapter can read far enough to send a request: Workday needs the
-# endpoint, the sitemap adapter the pattern, the other two the identifier.
+# endpoint, the sitemap adapter the pattern, Eightfold the domain, the other two the
+# identifier. Eightfold builds its address from the identifier and never reads the
+# endpoint, so the Workday one here costs it nothing.
 CONTRACT_SOURCE = {"identifier": "acme",
                    "endpoint": "https://x.invalid/wday/cxs/acme/site/jobs",
-                   "job_url_pattern": "/job/"}
+                   "job_url_pattern": "/job/", "domain": "acme.invalid"}
 
 
 @pytest.mark.parametrize("profile", sorted(IDENTITIES))
@@ -170,6 +172,8 @@ def test_an_answer_of_the_wrong_shape_raises_and_never_returns(key, cls, shape,
 EMPTY_LISTING = {
     "greenhouse": {"jobs": []},
     "ashby": {"jobs": []},
+    "eightfold": {"status": 200, "error": {"message": "", "body": ""},
+                  "data": {"positions": [], "count": 0}, "metadata": None},
     "smartrecruiters": {"content": [], "totalFound": 0},
     "workday": {"jobPostings": [], "total": 0},
 }
@@ -242,6 +246,10 @@ def test_the_import_check_itself_refuses_what_it_should(tmp_path):
 # Workday's listing is a POST answered here with the same page every time; shorter
 # than one page, it is read once.
 KEYLESS = {
+    "eightfold": {"status": 200, "error": {"message": "", "body": ""},
+                  "data": {"positions": [{"name": "Role A"},
+                                         {"name": "Role B", "displayJobId": "R-1"}],
+                           "count": 2}, "metadata": None},
     "greenhouse": {"jobs": [{"title": "Role A"}, {"title": "Role B"}]},
     "smartrecruiters": {"content": [{"name": "Role A"}, {"name": "Role B"}],
                         "totalFound": 2},
@@ -257,7 +265,7 @@ def test_a_response_where_every_record_lacks_its_key_raises(key, no_sleep):
         result = adapter.fetch(dict(CONTRACT_SOURCE))
     except AdapterError as exc:
         # The all-keyless failure itself, not another AdapterError on the way to it:
-        # the three adapters' messages share these words.
+        # the adapters' messages share these words.
         assert "came without" in str(exc), str(exc)
         assert sent
         if key == "workday":

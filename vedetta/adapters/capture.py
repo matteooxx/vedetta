@@ -34,10 +34,10 @@ is stored as its class name and message.
 
 Cookie state is NOT replayed. The placeholder is not a well-formed cookie, so on
 replay the client may hold a cookie named after it and send it back on later
-requests. That is harmless today for two reasons: no adapter reads a cookie, and
-request headers are not part of the replay key, so nothing that is matched or
-compared can see it. An adapter that one day depends on a session cookie cannot be
-proven by replay until this changes.
+requests. Request headers are not part of the replay key, so nothing matched or
+compared can see it. The Eightfold board does depend on a session cookie, set on its
+first 200: its captures replay exactly, but replay cannot prove the cookie is kept -
+test_the_whole_poll_is_one_client_and_costs_one_refusal does.
 
 Captures hold real employer data. They are written with `CAPTURE_SUFFIX`, which the
 repository's `.gitignore` ignores wherever the file lands.

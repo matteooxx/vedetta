@@ -179,13 +179,13 @@ rather than per employer.
 
 | Status | Platform |
 | --- | --- |
-| Implemented | Greenhouse, SmartRecruiters, Workday, Ashby, sitemap + schema.org `JobPosting` |
+| Implemented | Greenhouse, SmartRecruiters, Workday, Ashby, Eightfold, sitemap + schema.org `JobPosting` |
 | Designed, not yet written | Lever |
 
 Greenhouse, SmartRecruiters, Workday and the sitemap path reach 36 confirmed sources
 across 40 employers on the author's own watchlist — 21 on Greenhouse, 6 through the
-sitemap path, 5 on SmartRecruiters, 4 on Workday. The Ashby adapter is written and
-has no confirmed source yet.
+sitemap path, 5 on SmartRecruiters, 4 on Workday. The Ashby and Eightfold adapters are
+written and have no confirmed source yet.
 
 The sitemap path deserves a note: many careers sites publish `sitemap.xml` listing
 every job URL, and their detail pages carry schema.org `JobPosting` markup because

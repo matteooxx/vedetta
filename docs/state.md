@@ -10,15 +10,16 @@ and the work ahead is breadth (more adapters) and tuning (the rule file), not de
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 
-- Five adapters are registered (`ADAPTERS` in `vedetta/adapters/__init__.py`): Ashby,
-  Greenhouse, sitemap, SmartRecruiters, Workday. ADR-0019 (per-source identification)
+- Six adapters are registered (`ADAPTERS` in `vedetta/adapters/__init__.py`): Ashby,
+  Eightfold, Greenhouse, sitemap, SmartRecruiters, Workday. Eightfold was added on
+  2026-12-08 and has not run against the real board. ADR-0019 (per-source identification)
   and ADR-0020 (no second translation layer) are accepted; both are built and **not
   deployed**.
 - The runner guards the adapters' output (`vedetta/boundary.py`): a collapsed or
   unplaceable listing is an `error`, a lost key continuity records the poll `partial`,
   and field drift adds a note. The poll outcomes are `ok`, `empty`, `partial` and
-  `error`. The four adapters with a platform key (Ashby, Greenhouse, SmartRecruiters,
-  Workday) count records without one, mark the listing incomplete, and raise when no
+  `error`. The five adapters with a platform key (Ashby, Eightfold, Greenhouse,
+  SmartRecruiters, Workday) count records without one, mark the listing incomplete, and raise when no
   record has one; the sitemap adapter, keyed by URL, counts the job pages it read and
   could not record, without marking the listing incomplete.
 - `vedetta run --record DIR` captures what a poll received, and `vedetta replay DIR`
@@ -111,8 +112,8 @@ the EU directive is not live on any European portal yet.
 
 
 `improvements-backlog.md` holds the proposed improvements in priority order (the B and C
-series, and the D series found since, to D30). Five adapters are written — Greenhouse,
-sitemap, SmartRecruiters, Workday and Ashby. As of 2026-10-09, four of them were in use,
+series, and the D series found since, to D31). Six adapters are written — Greenhouse,
+sitemap, SmartRecruiters, Workday, Ashby and Eightfold. As of 2026-10-09, four of them were in use,
 covering 36 confirmed sources across 39 employers; the current count is not in the
 repository. As of that date, next were **B2b** (country-less schema.org
 addresses slipping past the location exclusions), **B3** (showing which rule produced

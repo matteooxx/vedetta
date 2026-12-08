@@ -74,9 +74,9 @@ IDENTITIES = {
 # to wait a stated amount, which is worth honouring. A 429 with NO `Retry-After` is
 # something else, and on 18 November 2026 four Workday tenants showed what: a Cloudflare
 # block page, 28,626 bytes of HTML returned with status 429, to a single request sent
-# cold. Nothing was being throttled - the client was being refused. Retrying that twice
-# more asks a server that just said no the same question three times, which is how a
-# polite crawler becomes a blocked one. The exact thing this module says it avoids.
+# cold. Nothing was being throttled - the client was being refused; asking it twice more
+# is how a polite crawler becomes a blocked one. The one exception, per adapter, once:
+# `ask_again_after_bare_429`, for a platform measured answering a first request so.
 RETRY_ON = frozenset({429, 500, 502, 503, 504})
 
 # Three attempts in all. Enough to ride out the single blip that is most of what goes
@@ -387,28 +387,28 @@ class Adapter:
                 wait = delay
             else:
                 if last or response.status_code not in RETRY_ON:
-                    if shrugged_off:
+                    if shrugged_off and self._worth_saying(shrugged_off, response):
                         self.note(self._retry_note(what, shrugged_off, response))
                     return response
                 asked_to_wait = _retry_after(response)
                 if response.status_code == 429 and asked_to_wait is None:
-                    # A refusal, not a throttle. See RETRY_ON: a 429 without
-                    # `Retry-After` is what a bot-management page looks like, and
-                    # asking again changes nothing except how many times we knocked.
-                    # The status is returned exactly as the last attempt would have
-                    # returned it, so every caller behaves as before - what changes is
-                    # that the other two requests are never sent.
-                    #
-                    # The note is written even on the FIRST attempt, which is the whole
-                    # difference between this and a silent saving of two requests. The
-                    # Workday detail fetch swallows a non-200 on purpose - the posting
-                    # is kept with fewer labels rather than dropped - so this note is
-                    # the ONLY trace that an advert's text was refused rather than
-                    # absent. Stopping early must not also stop saying so.
+                    challenge = _challenge(response)
+                    # An adapter whose platform answers a session's first request with
+                    # a bare 429 - no Retry-After, no bot challenge - and 200 on the
+                    # next sets `ask_again_after_bare_429`: asked once more, after it.
+                    if (self.ask_again_after_bare_429 is not None and challenge is None
+                            and self.BARE_429 not in shrugged_off):
+                        shrugged_off.append(self.BARE_429)
+                        time.sleep(self.ask_again_after_bare_429)
+                        continue
+                    # Otherwise a refusal, not a throttle (RETRY_ON): the status is
+                    # returned as the last attempt would have returned it, and the
+                    # note is written even on the first attempt - for a detail that
+                    # swallows a non-200 it is the only trace of a refused advert.
                     self.refused(
                         what + (f" (after {', '.join(shrugged_off)})"
                                 if shrugged_off else ""),
-                        challenge=_challenge(response))
+                        challenge=challenge)
                     return response
                 shrugged_off.append(f"HTTP {response.status_code}")
                 wait = asked_to_wait or delay
@@ -491,6 +491,36 @@ class Adapter:
         An adapter whose listing already carries everything ignores all three.
         """
         raise NotImplementedError
+
+    # Seconds to wait before asking ONCE more after a 429 that carries neither
+    # `Retry-After` nor `cf-mitigated` (`retrying`). None - every adapter but one -
+    # keeps the rule of RETRY_ON: such a 429 is a refusal and is not asked again.
+    # Set by an adapter whose platform was measured answering exactly that to the
+    # first request of a session and 200 to the same request seconds later; a
+    # second bare 429 is still a refusal, with the refusal note.
+    ask_again_after_bare_429: float | None = None
+    # How that one re-ask is written in `retrying`'s account - apart from the "HTTP 429"
+    # of a 429 that did carry Retry-After, so the two cannot be taken for each other.
+    BARE_429 = "HTTP 429 with no Retry-After"
+
+    # Set once a poll's first bare-429-then-200 has gone unsaid (`_worth_saying`).
+    # Per poll: the runner builds an adapter for each poll.
+    _bare_429_hidden = False
+
+    def _worth_saying(self, shrugged_off: list[str], response) -> bool:
+        """Whether a request that took more than one attempt leaves a note. Always,
+        except for the FIRST time in a poll that the re-ask after a bare 429 is the
+        whole story and it was answered 200: the platform that needs it does that to
+        every poll's first request, and a daily line saying so would teach the reader
+        to skip the notes. The capture still holds both exchanges. A second such
+        re-ask in one poll is said - a session lost mid-poll would otherwise cost a
+        wait per request with no trace. Always true of an adapter that does not
+        re-ask: only the re-ask writes BARE_429."""
+        if shrugged_off == [self.BARE_429] and response.status_code == 200:
+            if not self._bare_429_hidden:
+                self._bare_429_hidden = True
+                return False
+        return True
 
 
 _WS = re.compile(r"\s+")

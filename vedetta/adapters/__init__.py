@@ -10,6 +10,7 @@ tests pass while patching a dictionary the code never reads. Import the name, ne
 rebuild or copy the dictionary.
 """
 from .ashby import AshbyAdapter
+from .eightfold import EightfoldAdapter
 from .greenhouse import GreenhouseAdapter
 from .sitemap import SitemapAdapter
 from .smartrecruiters import SmartRecruitersAdapter
@@ -17,6 +18,7 @@ from .workday import WorkdayAdapter
 
 ADAPTERS = {
     AshbyAdapter.platform: AshbyAdapter,
+    EightfoldAdapter.platform: EightfoldAdapter,
     GreenhouseAdapter.platform: GreenhouseAdapter,
     SitemapAdapter.platform: SitemapAdapter,
     SmartRecruitersAdapter.platform: SmartRecruitersAdapter,

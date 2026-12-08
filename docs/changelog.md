@@ -1200,3 +1200,52 @@ close its postings; so would an Ashby board whose entries are all keyless or unl
 `incomplete` is now read first: such a poll is SHORT with 0 postings and closes nothing,
 and a plain empty answer is EMPTY and closes as before. The interface's run page says
 "Answered short" for a `partial` poll, where it said "Short listing". Not deployed.
+
+## 2026-12-08 — an Eightfold adapter: built, not deployed, not yet run against the real board
+
+`vedetta/adapters/eightfold.py`, registered with one import and one entry: the last
+platform in the database with no adapter. Built from one set of read-only measurements;
+it has never been run against the board, and the one source on that platform stays
+unpolled until the operator adds its `domain` and, after a trial on a copy, sets
+`verified_on` (`adding-an-adapter.md`, "If the platform is `eightfold`").
+
+Shaped as the Workday adapter, by the operator's decision of 2026-12-08: the whole
+listing on every poll, ten positions a page with 1.5 s between requests (the pace
+measured, nothing faster tried); a posting already recorded re-sighted from the listing
+alone; one detail per new posting within the detail budget, the rest deferred and the
+poll SHORT; a first reading with no budget. The key is `str(id)`, never the
+requisition number. An envelope that says failure inside an HTTP 200 is an error.
+
+The listing is walked anchored on ids, decided by the operator the same day after a
+measurement: the board serves two views of its list, alternating between requests, one
+with a few more postings at the top, so a walk by offsets would lose postings each time
+the answers went from the richer to the poorer view, and a rule built first - SHORT
+whenever `count` moved - would have fired on every poll. Each page now starts two
+before the furthest point read, measured in the poorest recent view; a page whose
+first keyed entry was not already read is asked again from earlier, and one that still
+cannot be joined is said and makes the poll SHORT. Tested as a property against
+stand-ins with two views on every rhythm and with postings added and removed mid-walk:
+every posting on every view answered is collected, or the poll is SHORT. About 260
+listing requests at the measured size when the views agree, about 350 when they
+alternate at random. The total is compared with the smallest `count` seen. Found in
+review and fixed the same day: a run of eight positions without an id held the walk
+until its cap; a `count` smaller than the board ended the walk early as `ok`; and a
+posting only the richer view holds was read only if that view answered start 0 - the
+top is now asked again at the end, and a poll that cannot read it with a posting on
+record unseen is SHORT. A third review the same day: the top is asked again up to eight
+times, not three; a posting without an id only the fuller view's top holds is counted,
+so the poll is SHORT; and each position without an id is counted once however many
+overlapping pages read it, the number bounded by what the board holds beside the keyed
+postings read - exact on one view, never below the positions read.
+
+One change outside the adapter: `retrying` asks **once** more, after a pause, after a
+429 that carries neither `Retry-After` nor `cf-mitigated`, for an adapter that sets
+`ask_again_after_bare_429` - only this one, because the board answers the first request
+of a connection exactly that way and with 200 a few seconds later. Every other adapter is
+unchanged, proven per adapter; a second such 429 is a refusal with the refusal note, and
+a challenged 429 is never asked again. That first refusal is expected and, the first time
+in a poll the re-ask is answered 200, leaves no note (operator's decision of 2026-12-08;
+a second is said); any other retry is noted as before. The whole poll is one client, so the session cookie the board
+sets is kept: a poll costs one refusal. What it leaves open is backlog D31, the run lock
+first among it: a first reading of the measured board outlasts the lock's 30 minutes.
+Suite 1028 to 1188 passed, 4 skipped, 4 xfailed. Not deployed.

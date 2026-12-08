@@ -1018,7 +1018,8 @@ two employers that were waiting for it: the one whose 152 postings this entry is
 about, and one whose **only** source is this platform and has never been polled.
 **Eightfold is still missing**, one source: that is the last platform in the database
 with no adapter, and after this one 38 of 39 sources are on a platform the code can
-serve.
+serve. *(2026-12-08: the Eightfold adapter is written, not deployed and not run
+against the real board; what it leaves open is D31.)*
 
 **Five things measured against the platform's own demo board** — no watched employer
 was queried — that its public documentation gets wrong or omits. They are recorded
@@ -2012,6 +2013,71 @@ reads the titles, which is its purpose, so this is a limit and not a fault; it i
 because the guard's coverage is otherwise "every poll".
 
 ---
+
+### D31 — Eightfold: what the first adapter leaves open **open, found 2026-12-08, built, not deployed**
+
+Written from one set of read-only measurements of one board and never run against it.
+
+- **The run lock does not last a first reading.** `runlock.STALE_AFTER` is 30 minutes
+  counted from the lock's `started_at`, never refreshed (`runlock.py:20`, `:38-48`). A
+  first reading of the measured board is over an hour (about 2,070 details 1.5 s apart),
+  so a second run started after 30 minutes takes the lock over and the two interleave.
+  Both poll every source - the Eightfold board read whole twice at once, since it has no
+  sighting until the first reading returns - and the first run, ending, deletes the lock
+  the second holds, so a third could start unlocked. A first reading started by hand 30
+  to 70 minutes before the daily run, or a Run now more than 30 minutes into one the
+  daily run began, does exactly this. The heartbeat is not at risk: progress is
+  reported per listing page and per advert, and written at least every 20 calls
+  (`progress.py:28-35`), well inside its 10 minutes.
+- **The re-read command does not cover it.** `reread.PLATFORMS` is Workday and
+  SmartRecruiters (`reread.py:146`): a posting whose detail failed keeps its listing
+  text (title and places) for good. A rule that reads the advert's body never fires on
+  it, so its labels rest on title and place alone. `_read_entry` already returns the
+  detail's status, as Workday's does, so adding it is a listing join and a platform
+  name.
+- **A refused detail costs two requests.** The once-more after a bare 429 applies to
+  every request, not only the first, because where a connection is reopened cannot be
+  seen from here. On a board refusing every detail that is two requests and a 6 s wait
+  per new posting, up to the budget, before the poll ends.
+- **The pace is the one measured, not the one needed.** 1.5 s passed five times in a
+  row; nothing faster was tried, and nothing tells whether some 260 to 350 listing
+  requests at that pace pass.
+- **Two views, measured 2026-12-08: decided and built the same day.** Seven listing
+  requests of one client, 3 s apart, read `count` N, N, N, N+4, N, N+4, N+4: the board
+  serves two views of the same list, one with four more postings at the top. A rule
+  that made a poll SHORT whenever `count` moved, built first, would have fired on every
+  poll; it was removed. Built instead, by the operator's decision: an overlapping walk
+  anchored on ids (`adding-an-adapter.md`, "If the platform is `eightfold`"), SHORT only
+  when a page cannot be linked to what was read. What stays open: views eight or more
+  apart can exhaust MAX_REQUESTS - at 2,080 postings, in the reviewer's simulation, 32
+  random walks in 100 at k 8-12
+  and 93 at k 13-20, all SHORT; the walk relies on two things it cannot check: the views
+  share their order (a posting re-dated to the top mid-walk can be missed), and they
+  differ only at the top (a view missing a posting further down hides it without a
+  word). A third, that a posting on the richer view only is collected only when that
+  view answers start 0, is mostly closed: the top is asked again, up to eight times, at the end
+  of a walk that never read it on the fullest view, and a poll that still has not, with
+  a posting on record unseen, is SHORT - which happens on any day a posting on record
+  was taken down, so on most days: in the reviewer's stand-in walks at k 4, with the
+  richer view answering 30 of 100 requests, 24 polls in 100 with three re-asks and 3 to
+  4 in 100 with eight (at half the requests, 6 and 0); with views more than a page
+  apart, every such day. The count is how the fuller view is recognised, so k postings
+  taken down during the walk make it look like the top already read, and its own
+  postings then go unasked.
+  A run of positions without an id no longer holds the walk (it made it run to the cap);
+  a full page past every declared `count` is said. And k was measured once, at 4.
+- **The daily NOTE line: closed 2026-12-08.** The operator decided the expected first
+  refusal is not reported when the re-ask is answered 200 (`Adapter._worth_saying`); the
+  capture keeps both exchanges, and every other retry is still noted.
+- **A repeated id that differs** (title, places or address) is said in a note and makes
+  the poll SHORT, the first copy kept (`_said_clashes` in `eightfold.py`); nothing
+  measured shows whether the board ever does it.
+- **Undecided by the measurements**, and read conservatively: the location filter
+  (unused, measured unreliable); `standardizedLocations` (unused, the one seen read
+  "Multiple Locations"); the detail's own `location` and `publicUrl` (unused, so a
+  posting reads the same with or without its detail); `department` (kept in `raw`
+  only); whether `count` is the same on every page (checked on every page); whether an
+  `id` can be anything but an integer (a non-empty string is taken as it is).
 
 ## Deliberately not doing
 

@@ -114,7 +114,7 @@ CREATE TABLE employer (
 CREATE TABLE source (
   id             INTEGER PRIMARY KEY,
   employer_id    INTEGER NOT NULL REFERENCES employer(id),
-  platform       TEXT NOT NULL,            -- greenhouse | workday | phenom | ...
+  platform       TEXT NOT NULL,            -- greenhouse | workday | eightfold | ...
   identifier     TEXT NOT NULL,            -- slug/tenant, EXTRACTED, never guessed
   endpoint       TEXT,                     -- resolved URL when not derivable
   discovered_by  TEXT NOT NULL,            -- which technique proposed it
