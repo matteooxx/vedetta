@@ -142,8 +142,9 @@ class SitemapAdapter(Adapter):
             # as the failure it is, never as an employer with no openings. Pages left
             # to a later poll by the budget were not read and do not count here.
             raise AdapterError(
-                f"{_count(spent, 'job page', 'job pages')} matching job_url_pattern "
-                f"{'was' if spent == 1 else 'were'} read and not one gave a posting, "
+                f"{_count(len(self._unread_urls), 'job page', 'job pages')} matching "
+                f"job_url_pattern {'was' if len(self._unread_urls) == 1 else 'were'} "
+                f"read and not one gave a posting, "
                 f"and no posting already recorded was listed - "
                 f"{self._unread_breakdown()}. A sitemap has no valid empty answer: "
                 f"this is the site no longer serving the pages this source reads, "
@@ -280,6 +281,11 @@ class SitemapAdapter(Adapter):
         closing a posting again. Nothing is recorded for these URLs, so they are
         read again next poll - which is what the note says.
         """
+        if url in self._unread_urls:
+            # The same URL listed twice in the sitemap and read twice: the note
+            # counts distinct pages. The items are not deduplicated here - a page
+            # listed twice that does give a posting still gives it twice.
+            return
         self._unread_urls.append(url)
         self._unread_by[why] += 1
         n = len(self._unread_urls)

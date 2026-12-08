@@ -506,8 +506,15 @@ def cmd_replay(args) -> int:
     print(f"{identical} of {len(outcomes)} source(s) identical")
     if args.guard:
         trips = sum(1 for o in outcomes if o.guard_trips)
+        marks = sum(1 for o in outcomes if o.guard_marks)
         print(f"{trips} of {len(outcomes)} source(s) would be refused by the guard")
-        if trips:
+        print(f"{marks} of {len(outcomes)} source(s) would be recorded partial by the "
+              f"guard (key continuity)")
+        # A mark is not a failure, and it exits 1 all the same. On the captures this
+        # is run on - current data, before a switch-on - the expected count is zero,
+        # and any source counted is a poll whose closures the guard would hold back:
+        # something to read before it happens for real, not after.
+        if trips or marks:
             return 1
     return 0 if identical == len(outcomes) else 1
 
@@ -591,7 +598,7 @@ def main(argv=None) -> int:
     replay_parser.add_argument(
         "--guard", action="store_true",
         help="also say, per source, whether the runner's guard would refuse the "
-             "replayed poll (exit 1 if any would)")
+             "replayed poll or record it partial (exit 1 if any would)")
     replay_parser.set_defaults(func=cmd_replay)
 
     sub.add_parser("check").set_defaults(func=cmd_check)

@@ -25,8 +25,21 @@ items and never touches the adapter - the suite's stand-in adapters implement on
   reconcile's rules: an item is placed if its key is already recorded for this
   source (rule 1, whatever it carries), or if it is not a re-sighting and has a
   title. An empty list is not this module's business: the poll is `empty`.
+* R3, key continuity. The source has keys on record, the poll returns at least
+  KEY_CHANGE_FLOOR distinct keys, and not one of them is on record. Not an error: the
+  items are recorded - which is what keeps it from recurring, since the next poll
+  finds these keys known - and `check` returns a note and `partial`, so nothing of
+  this employer is closed on the strength of a listing whose keys no longer line up
+  with the ones recorded.
+
+R1 and R2 raise. Anything else `check` has to say comes back in the `Verdict` it
+returns: notes that `poll` joins into the poll's note, and a flag that `poll` ORs
+with `adapter.incomplete`. A rule that only adds a note adds it to `notes`; the
+signature does not change for it.
 """
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from .adapters.base import AdapterError
 
@@ -52,11 +65,43 @@ def _plural(n: int, one: str, many: str) -> str:
 NOTHING_KEPT = ("nothing from this poll was recorded and nothing of this employer "
                 "was closed")
 
+# R3 fires only when a poll returns at least this many distinct keys, none on record.
+# Measured read-only on a copy of production on 2026-12-08: 2,708 past polls of a
+# source that already had keys recorded. In none of them did the keys returned have
+# zero overlap with that source's earlier keys; the nearest was one poll in which 24
+# of its 64 keys were already known. The plan's rule is 1 + the largest such poll
+# size, with a minimum of 2; with no such poll the largest size is 0, so
+# max(1 + 0, 2) = 2, the minimum. The minimum is there
+# because a one-key turnover is how a one-posting board behaves - its one opening
+# closes and another opens - and that is not a change of key scheme. The edges, from
+# the same copy: 74 past polls returned exactly 1 key, which this floor never
+# judges, and 18 returned exactly 2, the smallest poll it does.
+#
+# On those 2,708 polls R3 would have fired on none, at this floor or any other: the
+# floor decides what a future poll must look like, not how often it fired before.
+KEY_CHANGE_FLOOR = 2
 
-def check(items, known_keys) -> None:
-    """Raise AdapterError if these items must not reach reconcile. Returns None."""
+
+@dataclass(frozen=True)
+class Verdict:
+    """What `check` has to say of a poll it lets through.
+
+    `notes` are joined into the poll's note, after the adapter's own. `partial` is
+    ORed with `adapter.incomplete`: True records the poll `partial`, so nothing of
+    this employer is closed on it.
+    """
+    notes: tuple[str, ...] = ()
+    partial: bool = False
+
+
+PASSES = Verdict()
+
+
+def check(items, known_keys) -> Verdict:
+    """Raise AdapterError if these items must not reach reconcile (R1, R2); else
+    return what the runner must add to the poll (R3)."""
     if not items:
-        return
+        return PASSES
 
     fresh = [item for item in items if not item.resighting]
 
@@ -89,12 +134,55 @@ def check(items, known_keys) -> None:
     # A None key never matches rule 1 - `platform_key = NULL` is never true - even
     # where "None" is a recorded key, so it is not turned into the string here.
     known = {str(key) for key in (known_keys or ())}
-    for item in items:
-        if item.platform_key is not None and str(item.platform_key) in known:
-            return
-        if not item.resighting and item.title:
-            return
-    raise AdapterError(
-        f"none of the {_plural(len(items), 'posting', 'postings')} returned can be "
-        f"placed: each is without a title, or a re-sighting of a key this source has "
-        f"no record of; {NOTHING_KEPT}")
+    if not any(_placeable(item, known) for item in items):
+        raise AdapterError(
+            f"none of the {_plural(len(items), 'posting', 'postings')} returned can "
+            f"be placed: each is without a title, or a re-sighting of a key this "
+            f"source has no record of; {NOTHING_KEPT}")
+
+    return _key_continuity(items, known)
+
+
+def _placeable(item, known) -> bool:
+    if item.platform_key is not None and str(item.platform_key) in known:
+        return True
+    return bool(not item.resighting and item.title)
+
+
+def _key_continuity(items, known) -> Verdict:
+    """R3. Reached only past R2, so at least one item is placeable; and with no key
+    known, every placeable item is fresh with a title - all of it is recorded.
+
+    "Distinct keys" and "known" are compared as text, as `platform_key` is stored.
+    A None key is left out of both: it never matches a recorded key in reconcile,
+    so it is not a key this poll returned. A re-sighting carries a key the adapter
+    found among the known ones, so one re-sighting is overlap and R3 cannot fire:
+    it fires only on a poll with no re-sighting at all.
+
+    The source's first poll has nothing on record and never fires it.
+
+    Stated residual, for a board larger than the detail budget. On the day of a key
+    change, the adapters that read details (workday, smartrecruiters, sitemap) read
+    only `budget` of the now-unknown postings and defer the rest; this poll is
+    `partial` and closes nothing. On the next poll the keys read yesterday are
+    known, come back as re-sightings, and are overlap: that poll is `ok`, and
+    `close_missing` retires every posting of this employer not seen in it - which
+    includes each still-unread posting, whose old key is no longer listed and whose
+    new key has not been read yet. A deferral never sets `incomplete`, so nothing
+    holds those closures back. Such a posting is reopened when its advert is
+    finally read and reconcile rule 2 matches it on title and location; one whose
+    title or location changed too stays closed and is created again as new.
+    """
+    if not known:
+        return PASSES
+    returned = {str(item.platform_key) for item in items
+                if item.platform_key is not None}
+    if len(returned) < KEY_CHANGE_FLOOR or returned & known:
+        return PASSES
+    return Verdict(notes=(
+        f"none of the {len(returned)} keys this poll returned is among the "
+        f"{len(known)} this source has on record - the platform may have changed "
+        f"how it identifies an opening. The postings were recorded, an unchanged "
+        f"title and location joining its earlier record; nothing of this employer "
+        f"was closed on this poll, and the next poll is compared with these keys",),
+        partial=True)

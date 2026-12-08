@@ -342,3 +342,174 @@ def test_replay_with_guard_says_what_the_runner_would_do(tmp_path, capsys, jobs,
     # Without --guard: no verdict, and the exit code is replay's alone.
     assert cli_mod.main(["replay", str(directory)]) == 0
     assert "guard:" not in capsys.readouterr().out
+
+
+# --- R3: key continuity ------------------------------------------------------------
+#
+# Each case first records an ok poll of two openings under keys A and B, so the source
+# has keys on record; that poll also closes the fixture's posting 900, which is why
+# the closures counted below are A's and B's alone.
+
+OLD = ["/job/A", "/job/B"]
+
+
+def _recorded(world, monkeypatch, keys=OLD):
+    run_id, report, row, created = _run(world, monkeypatch, lambda: [
+        _item(key, title=f"Old {key}") for key in keys])
+    assert (row["outcome"], created) == ("ok", len(keys)), (dict(row), created)
+    return run_id
+
+
+def _new(*keys):
+    return lambda: [_item(key, title=f"New {key}") for key in keys]
+
+
+def _note(world, run_id):
+    return world[0].execute("SELECT note FROM source_poll WHERE run_id=?",
+                            (run_id,)).fetchone()[0]
+
+
+def _open(world, keys):
+    """How many of the postings first recorded under `keys` are still open."""
+    marks = ",".join("?" * len(keys))
+    return world[0].execute(
+        f"SELECT count(DISTINCT p.id) FROM posting p JOIN sighting s "
+        f"ON s.posting_id = p.id WHERE s.platform_key IN ({marks}) "
+        f"AND p.closed_run IS NULL", list(keys)).fetchone()[0]
+
+
+R3_NOTE = (
+    "none of the 2 keys this poll returned is among the 2 this source has on record"
+    " - the platform may have changed how it identifies an opening. The postings were"
+    " recorded, an unchanged title and location joining its earlier record; nothing"
+    " of this employer was closed on this poll, and the next poll is compared with"
+    " these keys")
+
+
+def test_no_overlap_at_the_floor_is_a_note_and_a_partial_poll(world, monkeypatch):
+    assert boundary.KEY_CHANGE_FLOOR == 2
+    _recorded(world, monkeypatch)
+    run_id, report, row, created = _run(world, monkeypatch, _new("/job/C", "/job/D"))
+    assert (row["outcome"], row["error"]) == ("partial", None), dict(row)
+    assert _note(world, run_id) == R3_NOTE
+    assert report["polls"][-1]["note"] == R3_NOTE
+    # Not an error: the items are recorded, which is what keeps it from recurring.
+    assert created == 2
+    keys = {r[0] for r in world[0].execute(
+        "SELECT platform_key FROM sighting WHERE run_id=?", (run_id,))}
+    assert keys == {"/job/C", "/job/D"}
+
+
+def test_the_poll_with_no_overlap_closes_nothing(world, monkeypatch):
+    _recorded(world, monkeypatch)
+    _run_id, report, _row, _created = _run(world, monkeypatch,
+                                           _new("/job/C", "/job/D"))
+    assert report["closed"] == 0, (
+        f"{report['closed']} posting(s) closed on a poll whose keys all changed")
+    assert _open(world, OLD) == 2
+
+
+def test_no_overlap_below_the_floor_is_no_note_and_ok(world, monkeypatch):
+    """A one-key turnover is how a one-posting board behaves."""
+    _recorded(world, monkeypatch)
+    run_id, report, row, _created = _run(world, monkeypatch, _new("/job/C"))
+    assert row["outcome"] == "ok", dict(row)
+    assert _note(world, run_id) is None
+    assert report["closed"] == 2
+
+
+@pytest.mark.parametrize("kept", [
+    pytest.param(lambda: _item("/job/A", title="Old /job/A"), id="read-again"),
+    pytest.param(lambda: _item("/job/A", title="", resighting=True), id="re-sighting"),
+])
+def test_one_key_already_recorded_is_no_note(world, monkeypatch, kept):
+    _recorded(world, monkeypatch)
+    run_id, report, row, _created = _run(
+        world, monkeypatch, lambda: [*_new("/job/C", "/job/D")(), kept()])
+    assert row["outcome"] == "ok", dict(row)
+    assert _note(world, run_id) is None
+    assert report["closed"] == 1, "B has gone and is closed, as on any ok poll"
+
+
+def test_the_poll_after_a_recorded_key_change_is_ok_again(world, monkeypatch):
+    """Two polls through `execute_in`: the change is recorded once, then the new keys
+    are the known ones and the next poll is ordinary - including its closures.
+
+    A and B are recorded on two runs, not one, so that a comparison with anything
+    but the keys on record now - say, keys older than the last poll - still sees
+    the change itself and shows on the poll after it."""
+    _recorded(world, monkeypatch)
+    _run_id, _report, row, _created = _run(world, monkeypatch, lambda: [
+        _item(key, title=f"Old {key}") for key in OLD])
+    assert row["outcome"] == "ok"
+    _run_id, _report, row, _created = _run(world, monkeypatch,
+                                           _new("/job/C", "/job/D"))
+    assert row["outcome"] == "partial"
+
+    run_id, report, row, created = _run(world, monkeypatch, _new("/job/C", "/job/D"))
+    assert row["outcome"] == "ok", dict(row)
+    assert _note(world, run_id) is None
+    assert created == 0
+    assert report["closed"] == 2, "A and B, gone since the change, close now"
+    assert _open(world, OLD) == 0
+
+
+def test_the_digest_shows_the_key_change_as_short_with_its_note(world, monkeypatch):
+    _recorded(world, monkeypatch)
+    _run_id, report, _row, _created = _run(world, monkeypatch,
+                                           _new("/job/C", "/job/D"))
+    body = render.render_text(report)
+    lines = body.splitlines()
+    short = lines.index("  SHORT   Bottega (stub)")
+    assert lines[short + 1] == f"          {R3_NOTE}", lines[short:short + 3]
+    assert "1 short" in body
+    assert "FAILED" not in body
+    assert "NOTE    Bottega" not in body
+
+
+def _capture_known(directory, jobs, known):
+    """One Greenhouse poll recorded against an invented board, by a source that
+    already has `known` on record."""
+    board = httpx.MockTransport(lambda request: httpx.Response(200, json={"jobs": jobs}))
+    recorder = capture.Recorder(directory, inner=board)
+    adapter = GreenhouseAdapter()
+    transport = recorder.attach(adapter)
+    items = adapter.fetch(dict(GH_SOURCE), known_keys=set(known))
+    recorder.write(1, GH_SOURCE, set(known), None, "2026-12-08", transport, items,
+                   adapter, None)
+
+
+JOBS = [{"id": 1, "title": "Cellar Hand"}, {"id": 2, "title": "Taster"}]
+
+
+@pytest.mark.parametrize("known, verdict, marked, code", [
+    pytest.param({"7", "8"},
+                 "guard: would mark the poll partial: none of the 2 keys this poll "
+                 "returned is among the 2 this source has on record", 1, 1,
+                 id="keys-changed"),
+    pytest.param({"1", "8"}, "guard: passes", 0, 0, id="control"),
+])
+def test_replay_with_guard_reports_a_key_change_apart_from_a_failure(
+        tmp_path, capsys, known, verdict, marked, code):
+    directory = tmp_path / "captures"
+    _capture_known(directory, JOBS, known)
+
+    assert cli_mod.main(["replay", str(directory), "--guard"]) == code
+    out = capsys.readouterr().out
+    assert ": identical" in out, out
+    assert verdict in out, out
+    assert "would fail" not in out
+    assert "0 of 1 source(s) would be refused by the guard" in out, out
+    assert (f"{marked} of 1 source(s) would be recorded partial by the guard "
+            f"(key continuity)") in out, out
+
+
+def test_replay_reports_a_guard_note_on_a_poll_it_lets_through(tmp_path):
+    """No rule returns a note alone yet; a verdict that does is still reported, not
+    turned into a bare "passes"."""
+    directory = tmp_path / "captures"
+    _capture_known(directory, JOBS, ())
+    [outcome] = capture.replay(
+        directory, guard=lambda items, known: boundary.Verdict(notes=("said",)))
+    assert (outcome.guard, outcome.guard_trips, outcome.guard_marks) == (
+        "passes, with a note: said", False, False)

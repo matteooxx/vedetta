@@ -220,7 +220,8 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
         # What may reach reconcile (`boundary.py`): a key that no longer identifies
         # one opening, or a poll none of whose items can be placed, raises here and
         # is recorded below as an `error` poll, with nothing recorded or closed.
-        boundary.check(items, keys)
+        # A poll it lets through may still carry its notes, and its `partial`.
+        verdict = boundary.check(items, keys)
     except AdapterError as exc:
         # The notes go in HERE too, and that is the point of this branch's existence
         # being spelled out at all. They used to be recorded only on the way out of a
@@ -267,7 +268,7 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
     # It is not an error, because a failure notice that is usually nothing teaches the
     # reader to skip failure notices. It is not ok either, because close_missing must
     # not retire a posting that may be absent only because the listing was short.
-    note = "; ".join(adapter.notes) or None
+    note = "; ".join([*adapter.notes, *verdict.notes]) or None
     # `partial` turns on whether the listing can be trusted to be the whole board,
     # not on whether the adapter had something to say. A complete listing with a note
     # on it is still `ok`: marking it partial would stop this source ever closing a
@@ -275,7 +276,7 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
     # note that recurs every run.
     if not items:
         outcome = "empty"
-    elif adapter.incomplete:
+    elif adapter.incomplete or verdict.partial:
         outcome = "partial"
     else:
         outcome = "ok"

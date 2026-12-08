@@ -160,8 +160,10 @@ class _Board:
     """A sitemap listing `pages`, each answering as told: "ok" (a JobPosting),
     "bare" (200, no JobPosting), "down" (the connection fails), or an int status."""
 
-    def __init__(self, pages):
+    def __init__(self, pages, listing=None):
         self.pages = pages
+        # The order the sitemap lists them in, repeats allowed; by default each once.
+        self.listing = list(listing) if listing is not None else list(pages)
         self.read: list[str] = []
 
     def __enter__(self):
@@ -175,7 +177,8 @@ class _Board:
             return _Resp(status=404)
         if url.endswith("/sitemap.xml"):
             return _Resp("<urlset>" + "".join(
-                f"<url><loc>{_page(n)}</loc></url>" for n in self.pages) + "</urlset>")
+                f"<url><loc>{_page(n)}</loc></url>" for n in self.listing)
+                + "</urlset>")
         self.read.append(url)
         n = url.rsplit("/", 1)[1]
         how = self.pages[n]
@@ -188,10 +191,10 @@ class _Board:
         return _Resp("gone", status=how)
 
 
-def _fetch(monkeypatch, pages, known=(), budget=None):
+def _fetch(monkeypatch, pages, known=(), budget=None, listing=None):
     monkeypatch.setattr(sitemap_mod, "POLITE_DELAY", 0)
     adapter = sitemap_mod.SitemapAdapter()
-    board = _Board(pages)
+    board = _Board(pages, listing)
     monkeypatch.setattr(adapter, "client", lambda: board)
     items = adapter.fetch(dict(SOURCE), known_keys={_page(n) for n in known},
                           detail_budget=budget)
@@ -273,6 +276,40 @@ def test_pages_left_for_later_by_the_budget_are_not_counted_as_unread(monkeypatc
         f"reached - and is asked again next poll: {_page(2)}"], adapter.notes
     deferred = [n for n in adapter.notes if "detail budget" in n]
     assert len(deferred) == 1 and deferred[0].startswith("2 adverts were not read")
+
+
+def test_a_page_listed_twice_and_failing_twice_is_one_unread_page(monkeypatch):
+    """The note counts distinct pages. The items are NOT deduplicated: a page listed
+    twice that does give a posting still gives it twice, as it always has."""
+    adapter, items, board = _fetch(monkeypatch, {"1": "ok", "2": 410},
+                                   listing=["1", "2", "1", "2"])
+    assert board.read == [_page(1), _page(2), _page(1), _page(2)]
+    assert [i.platform_key for i in items] == [_page(1), _page(1)]
+    assert adapter.notes == [
+        "1 job page matched job_url_pattern but was not recorded - 0 answered "
+        "without a schema.org JobPosting, 1 with an error status, 0 could not be "
+        f"reached - and is asked again next poll: {_page(2)}"], adapter.notes
+
+
+def test_a_page_listed_twice_counts_once_in_the_failure_too(monkeypatch):
+    with pytest.raises(AdapterError) as raised:
+        _fetch(monkeypatch, {"2": 410}, listing=["2", "2"])
+    assert str(raised.value).startswith(
+        "1 job page matching job_url_pattern was read and not one gave a posting, "
+        "and no posting already recorded was listed - 0 answered without a "
+        "schema.org JobPosting, 1 with an error status, 0 could not be reached."), (
+        str(raised.value))
+
+
+def test_every_page_deferred_and_nothing_known_is_empty_not_a_failure(monkeypatch):
+    """`and spent`: pages left for a later poll by the budget were not read, so
+    nothing says they fail - the poll is `empty`, with the deferral said."""
+    adapter, items, board = _fetch(monkeypatch, {"1": "ok", "2": 410}, budget=0)
+    assert items == []
+    assert board.read == []
+    assert len(adapter.notes) == 1, adapter.notes
+    assert adapter.notes[0].startswith("2 adverts were not read and not recorded")
+    assert adapter.incomplete is False
 
 
 def test_shape_b_fourteen_gone_and_one_bare_beside_new_and_known(monkeypatch):
