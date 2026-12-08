@@ -1081,3 +1081,18 @@ The suite went from 857 passed, 4 skipped, 4 xfailed to **988 passed, 4 skipped,
 `boundary.py`, the runner (`poll`, and the recorder passed through `execute_in`) and the
 command line. The next step is a second real run on a different day, whose
 outcomes per source must match what `replay --guard` predicted.
+
+## 2026-12-08 — Workday keeps the keyless rule too: built, not deployed
+
+The review of the adapter documentation found that Workday still broke rule 4 of the
+contract. An entry with no `externalPath`, no `bulletFields` and a title of `None` was
+keyed `"None"`, one key shared by every such entry, so they merged into one posting - the
+defect already removed from Greenhouse - and one with an empty title was skipped with no
+count and no note. Both, and a title that is only whitespace (a key of spaces that the
+runner's guard refuses, failing the whole poll), are now counted as Greenhouse,
+SmartRecruiters and Ashby count them: skipped, one note for the poll, the listing marked
+`incomplete` so nothing is closed on it, and an `AdapterError` when every entry of a
+non-empty listing is keyless, judged over every page. Every key recorded before is
+byte-for-byte unchanged: the path; else `str()` of the bullet fields; else the title,
+unstripped. Rule 4 is now kept by all five adapters, and the all-keyless contract test
+covers three of them. Not deployed.

@@ -96,7 +96,7 @@ editing that file.
 Only for a key that is in `known_keys`, when you are *not* re-reading its page: emit
 `RawPosting(platform_key=key, title="", url=url, resighting=True)`
 (`base.py:423-428`; `smartrecruiters.py:61-63`, `sitemap.py:120-121`,
-`workday.py:94-96`). The runner then keeps the posting open, creates nothing, and carries
+`workday.py:101-103`). The runner then keeps the posting open, creates nothing, and carries
 the previous content hash forward (`run.py:327-336`, `run.py:404-418`).
 
 If you do not set it:
@@ -121,7 +121,7 @@ labels the stored row `title-fallback`; the engine's `body` is then that title
 
 That is acceptable when the platform really has no advert text, and wrong when it has one
 you did not fetch. The five existing adapters all fill it with title, location and body
-(`greenhouse.py:83`, `workday.py:269`, `smartrecruiters.py:170`, `sitemap.py:344`,
+(`greenhouse.py:83`, `workday.py:292`, `smartrecruiters.py:170`, `sitemap.py:344`,
 `ashby.py:112-114`); do the same when you can.
 
 What you put in `text` at first sight is **kept whole** in `posting_text`
@@ -138,16 +138,13 @@ Past the detail budget a new posting is **deferred** with `self.deferred(url, de
 
 ## 6. The contract, in five rules
 
-These are the five things an adapter promises and that the code now checks or enforces, with one known exception under rule 4 (Workday,
-below).
+These are the five things an adapter promises and that the code now checks or enforces.
 The first two are enforced at runtime by the runner's guard (next section); the third
 and fifth by tests that run over `ADAPTERS`; the fourth by the adapters' own code, in
-four of them (Greenhouse, SmartRecruiters and Ashby count keyless records, the sitemap
-adapter counts unread pages), and by a contract test for two of them (Greenhouse and
-SmartRecruiters). Workday is the exception: an entry with no path, no bullet fields and
-an empty title is skipped with no note (`workday.py:88-91`), and one whose title is
-missing is keyed `"None"`; see D20. Rules 3 and 4 are also worded in the docstring of `Adapter.fetch`
-(`base.py:410`).
+all five of them (Greenhouse, SmartRecruiters, Ashby and Workday count keyless records,
+the sitemap adapter counts unread pages), and by a contract test for three of them
+(Greenhouse, SmartRecruiters and Workday). Rules 3 and 4 are also worded in the
+docstring of `Adapter.fetch` (`base.py:410`).
 
 1. **Each opening has one non-empty `platform_key`, and two items with the same key are
    the same opening.** Enforced by R1 (`boundary.py:154-178`). Exact duplicates are
@@ -174,14 +171,19 @@ missing is keyed `"None"`; see D20. Rules 3 and 4 are also worded in the docstri
 4. **An entry the adapter leaves out is counted in a note, never skipped in silence; and
    when every entry is left out, it raises.** A record with no key is counted and the
    listing marked `incomplete` in Greenhouse (`greenhouse.py:62-100`), SmartRecruiters
-   (`smartrecruiters.py:51-96`) and Ashby (`ashby.py:79-88`, `120-135`); a listing of
-   nothing but such records is an `AdapterError`, never an empty board. The sitemap
+   (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`) and Workday
+   (`workday.py:87-98`, `126-141`), where an entry has no key when it has no
+   `externalPath`, no `bulletFields` and no title that is more than whitespace (`_key`,
+   `workday.py:361-381`, which keeps every key recorded before unchanged); a listing of
+   nothing but such records is an `AdapterError`, never an empty board, judged over
+   every page of a paginated listing. The sitemap
    adapter counts the job pages it read and could not record, in one note with a count
    for each cause (`sitemap.py:268-305`), and does **not** mark the listing incomplete:
    a page that is gone is not a short listing. Checked by
-   `test_a_response_where_every_record_lacks_its_key_raises` for Greenhouse and
-   SmartRecruiters; the per-adapter counting is tested in
-   `tests/test_greenhouse_smartrecruiters_fetch.py` and `tests/test_sitemap_adapter.py`.
+   `test_a_response_where_every_record_lacks_its_key_raises` for Greenhouse,
+   SmartRecruiters and Workday; the per-adapter counting is tested in
+   `tests/test_greenhouse_smartrecruiters_fetch.py`, `tests/test_workday_smartrecruiters.py`
+   and `tests/test_sitemap_adapter.py`.
 5. **An adapter imports only the standard library, `httpx` and its siblings in
    `vedetta/adapters/`.** Not the database, not the configuration, not the runner.
    Checked over every module in that directory by
@@ -337,7 +339,7 @@ docstring says so). Tests are cited by name rather than by line, because lines m
   (`test_an_answer_of_the_wrong_shape_raises_and_never_returns`; it demands
   `AdapterError`, and also `AttributeError` for `[]`). The platform's well-formed empty
   listing returns `[]` (`test_a_valid_empty_listing_returns_an_empty_list`). A response
-  in which every record lacks its key raises, for Greenhouse and SmartRecruiters
+  in which every record lacks its key raises, for Greenhouse, SmartRecruiters and Workday
   (`test_a_response_where_every_record_lacks_its_key_raises`). These tests send nothing
   over a network: they install a stand-in transport through `adapter.transport`
   (`base.py:154`) and stub the retry sleep.

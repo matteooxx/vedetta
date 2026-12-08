@@ -236,13 +236,16 @@ def test_the_import_check_itself_refuses_what_it_should(tmp_path):
     assert "os" not in found and "" not in found
 
 
-# The all-keyless shape: every record lacks its key. Step 3 of the plan makes these
-# two raise; until then Greenhouse returns items keyed "None" and SmartRecruiters
-# returns [] (read as an empty employer).
+# The all-keyless shape: every record lacks its key. Before the keyless rule
+# Greenhouse returned items keyed "None", SmartRecruiters returned [] (read as an
+# empty employer), and Workday keyed a missing title "None" and skipped an empty one.
+# Workday's listing is a POST answered here with the same page every time; shorter
+# than one page, it is read once.
 KEYLESS = {
     "greenhouse": {"jobs": [{"title": "Role A"}, {"title": "Role B"}]},
     "smartrecruiters": {"content": [{"name": "Role A"}, {"name": "Role B"}],
                         "totalFound": 2},
+    "workday": {"jobPostings": [{"title": None}, {"title": ""}], "total": 2},
 }
 
 
@@ -252,8 +255,15 @@ def test_a_response_where_every_record_lacks_its_key_raises(key, no_sleep):
     sent = _serve(adapter, lambda r: httpx.Response(200, json=KEYLESS[key]))
     try:
         result = adapter.fetch(dict(CONTRACT_SOURCE))
-    except AdapterError:
+    except AdapterError as exc:
+        # The all-keyless failure itself, not another AdapterError on the way to it:
+        # the three adapters' messages share these words.
+        assert "came without" in str(exc), str(exc)
         assert sent
+        if key == "workday":
+            # One page, shorter than PAGE: one listing POST, and no advert asked for.
+            assert [r.method for r in sent] == ["POST"], [
+                (r.method, str(r.url)) for r in sent]
         return
     pytest.fail(f"{key} returned {[p.platform_key for p in result]} instead of "
                 f"raising on a response with no record keyed")

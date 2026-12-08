@@ -13,7 +13,7 @@ were silently thin become twenty rows reported as still refused, one line per
 posting. A row nobody can account for is the silence this project exists to prevent,
 and "we were refused" is an account.
 
-The text is read through the adapter's own `_read_entry` (`workday.py:213`,
+The text is read through the adapter's own `_read_entry` (`workday.py:237`,
 `smartrecruiters.py:109`), which `fetch` also calls. One formula, for the reason
 `backfill.py:11-14` gives: a second answer to "what does this posting say" drifts
 from the first, and the posting keeps whichever was written last.
@@ -88,8 +88,8 @@ as a retryable non-200, which is the opposite of what it means.
 A DOCUMENT THAT CARRIES A PLACE BUT NO ADVERT IS NOT A REWRITE, and this is the
 one case the plan's seven rows do not cover. Workday's listing hides a
 multi-site posting behind "2 Locations" - 42 of 127 on the first board tested
-(`workday.py:28`, `:253-256`) - and `_read_entry` replaces that count with the
-detail document's real places whenever it has them (`workday.py:257-259`). So a
+(`workday.py:28`, `:276-279`) - and `_read_entry` replaces that count with the
+detail document's real places whenever it has them (`workday.py:281-283`). So a
 200 whose `jobDescription` is EMPTY still changes the text: the title stays,
 and the "2 Locations" beside it becomes "Dublin, Ireland". Nothing was
 read, and the text is not what it was.
@@ -205,7 +205,7 @@ def _entry(raw: str | None) -> dict | None:
 
     The `if raw` guard is not tidiness: `json.loads(None)` raises `TypeError`, which
     `except ValueError` does not catch. `isinstance` for the reason the adapters now
-    check it (`workday.py:312-320`): a `raw` that parses to a list has no `.get`, and
+    check it (`workday.py:336-344`): a `raw` that parses to a list has no `.get`, and
     in bulk one such row would abort the whole command.
     """
     try:
@@ -234,7 +234,7 @@ def listing_text(platform: str, entry: dict) -> str:
     really returns for a listing-only read.
     """
     if platform == "workday":
-        # workday.py:245-248, 268
+        # workday.py:270-272, 292
         parts = [(entry.get("title") or "").strip(), entry.get("locationsText")]
     elif platform == "smartrecruiters":
         # smartrecruiters.py:131-133, 146
@@ -274,7 +274,7 @@ def _read(adapter, client, source: dict, entry: dict, key: str, url: str | None)
 
     `key` and `url` are read out of the database - `sighting.platform_key` of the
     posting's first sighting, and `posting.url` - and never re-derived from `entry`.
-    That is the duplication `workday.py:240-243` warns about, the only one that could
+    That is the duplication `workday.py:264-267` warns about, the only one that could
     attribute a re-read advert to a different posting than the one asked about, and
     it is avoided entirely rather than justified.
 
@@ -472,7 +472,7 @@ def reread(conn, config, apply: bool = False,
                 # as well as against what is stored, and that second half
                 # is the whole of it: a Workday detail document that carries
                 # a real place but an EMPTY `jobDescription` substitutes the
-                # listing's "2 Locations" (`workday.py:257-259`), so the
+                # listing's "2 Locations" (`workday.py:281-283`), so the
                 # text changes although no advert was read. See the module
                 # docstring: filing that as a rewrite would write the row,
                 # stop it ever equalling its listing join again, and remove

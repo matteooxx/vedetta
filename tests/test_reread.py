@@ -116,7 +116,7 @@ def _thin_workday(entry=None) -> RawPosting:
     """What the real adapter emits when the advert request got nothing back.
 
     `text` is the listing join and nothing else, and `raw` is the listing entry:
-    `_read_entry` appends no body when `_detail` returns none (`workday.py:251-254`).
+    `_read_entry` appends no body when `_detail` returns none (`workday.py:275-278`).
     """
     entry = WD_ENTRY if entry is None else entry
     path = entry.get("externalPath") or ""
@@ -428,7 +428,7 @@ def test_a_place_without_an_advert_is_not_a_rewrite(tmp_path, monkeypatch,
 
     Workday hides a multi-site posting behind "2 Locations" and `_read_entry`
     substitutes the detail document's real places for that count
-    (`workday.py:257-259`). So a 200 whose `jobDescription` is EMPTY still changes
+    (`workday.py:281-283`). So a 200 whose `jobDescription` is EMPTY still changes
     the text. Reading that as a rewrite would say "the advert was read" where none
     was, write the row, stamp it `late-read`, leave `posting.location` disagreeing
     with the text - and, the part that decides it, remove the row from this

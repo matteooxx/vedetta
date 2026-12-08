@@ -97,8 +97,8 @@ loud-failure tests run without being written, and a runtime guard catches key mi
 | --- | --- |
 | A declarative mapping engine | Field mapping stays in Python, one file per platform |
 | A neutral format on disk between collecting and translating | Collection and translation still run in one process today |
-| Splitting adapters into a collecting half and a translating half | A one-line hook in `Adapter.client()`, which every poll goes through; and Workday captures compare `published_at` and the content hash only on the day they were recorded, because it counts "posted N days ago" from the day the adapter runs (`workday.py:365-381`, `capture.py:75`) |
-| Putting the guard in the adapters | The guard runs after `fetch` and is generic, so it cannot see what an adapter swallowed - which is why rule 4 of the contract exists, enforced in three adapters |
+| Splitting adapters into a collecting half and a translating half | A one-line hook in `Adapter.client()`, which every poll goes through; and Workday captures compare `published_at` and the content hash only on the day they were recorded, because it counts "posted N days ago" from the day the adapter runs (`workday.py:411-427`, `capture.py:75`) |
+| Putting the guard in the adapters | The guard runs after `fetch` and is generic, so it cannot see what an adapter swallowed - which is why rule 4 of the contract exists, enforced in three adapters when this was decided and in all five now |
 | One severity for everything | R1 and R2 fail the poll; R3 is a note and records the poll `partial`, which the digest shows as SHORT; R4 is a note. Postings recorded during a field drift stay thin |
 | Migrating the existing adapters onto a new shape | None. Three adapters gain loud handling of records they already dropped or mis-keyed; for every other record their output is identical, proven by replay |
 
@@ -109,7 +109,7 @@ future is many *sites* rather than a few platforms, a selector-based layer would
 each new site configuration only, and this gives that up. The five adapters each keep
 their own way of flattening an advert's HTML (`greenhouse.py` `_unescape`,
 `sitemap.py` `_plain`, and the others) and three hand-written re-sighting loops
-(`smartrecruiters.py:61-63`, `sitemap.py:120-121`, `workday.py:94-96`); that
+(`smartrecruiters.py:61-63`, `sitemap.py:120-121`, `workday.py:101-103`); that
 duplication may be exactly the maintenance cost the operator feels, and this leaves all
 of it. It also adds new ways for a poll to fail and new notes to a digest whose authors
 already warn against noise. And it puts real employer data on disk on the PC.

@@ -189,7 +189,7 @@ class SmartRecruitersAdapter(Adapter):
         (`base.py:291-308`).
 
         `AdapterError` is caught for the reason Workday catches it
-        (`workday.py:230`): `retrying` raises once the attempts are spent, and letting
+        (`workday.py:325`): `retrying` raises once the attempts are spent, and letting
         that out of here would fail the WHOLE poll for the employer instead of costing
         this one posting its labels.
 

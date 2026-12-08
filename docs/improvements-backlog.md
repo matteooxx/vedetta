@@ -1785,7 +1785,7 @@ therefore still merge with no error and no note. A new opening that reuses a key
 on record arrives as an item with a title, finds that key through `reconcile`'s first
 rule (`run.py:327-336`) and is read as the old posting. And two postings carrying one
 **fallback** key - Workday builds the key from the title when an entry has no path
-(`workday.py:89`) - with the same title, location and url are the same shape to R1
+(`_key`, `workday.py:361-381`) - with the same title, location and url are the same shape to R1
 (`boundary.py:166-170` compares sets of shapes) and are merged, which is right if they
 are copies and wrong if they are two openings. The second was inferred by a reviewer, not
 measured.
@@ -1793,19 +1793,14 @@ measured.
 Not fixed because both would need the guard to compare against what is recorded, not
 only within one poll, and no case of either has been seen.
 
-Workday also keeps an older gap against rule 4 of the contract: the fallback key is
-`str(bulletFields or title)` (`workday.py:89`), so an entry with no path, no bullet fields
-and no title is keyed `"None"` (the shared key removed from Greenhouse on this branch),
-and one whose title is empty is skipped with no count and no note (`workday.py:90-91`).
-Neither has been seen on real data; the fix is Greenhouse's keyless rule applied to the
-fallback.
+Workday's older gap against rule 4 (a missing title keyed `"None"`, an empty one skipped in silence) was closed on 2026-12-08 with Greenhouse's keyless rule: such an entry, and one whose title is only whitespace, is counted in one note with the listing `incomplete`, a listing of nothing else raises, and every key recorded before is unchanged (`_key`, `workday.py:361-381`).
 
 ### D21 — R1 can fail an employer for a run on a false alarm, on the platform whose listing repeats a posting **open, found 2026-12-08**
 
 Workday's listing is read page by page with no deduplication
-(`workday.py:156`), and a posting can appear on two pages when the board changes while it
+(`workday.py:179`), and a posting can appear on two pages when the board changes while it
 is read. Exact copies are tolerated by R1. But a new posting is read through its detail
-document, which replaces a location that is only a count (`workday.py:258-260`): if that
+document, which replaces a location that is only a count (`workday.py:281-283`): if that
 read fails for one of the two copies, the copies differ in location, R1 sees one key
 carrying two shapes, and the poll is an `error` for that employer for that run.
 
@@ -1849,9 +1844,10 @@ type.
 
 ### D25 — The keyless rule: one keyless record served on every poll keeps that employer SHORT and closes nothing **open, the price of a choice made in arbitration**
 
-Greenhouse, SmartRecruiters and Ashby skip a record without its key, count it in one note
-and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
-`ashby.py:79-88`, `120-135`), and raise only when every record is keyless. A poll marked
+Greenhouse, SmartRecruiters, Ashby and Workday skip a record without its key, count it in
+one note and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
+`ashby.py:79-88`, `120-135`, `workday.py:87-98`, `126-141`), and raise only when every
+record is keyless. A poll marked
 incomplete is recorded `partial` (`run.py:282`), and `close_missing` closes nothing for an
 employer with a `partial` poll (`run.py:516-517`). So a board that serves one keyless
 posting on **every** poll reads SHORT every day, and nothing of that employer is closed
