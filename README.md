@@ -73,6 +73,8 @@ job boards.
 vedetta init             # create the database, load the watchlist
 vedetta run --stdout     # poll and print instead of sending
 vedetta run              # poll and send the digest
+vedetta run --record DIR # as run, also writing one capture per source to DIR (outside the repo, on a copy)
+vedetta replay DIR       # the current adapters on those captures: no network, no database (--guard: the runner's checks)
 vedetta check            # read-only integrity report
 vedetta relabel          # re-apply rules and profile to postings already stored
 vedetta outbox           # digests queued but not yet delivered

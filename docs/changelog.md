@@ -1036,3 +1036,48 @@ alike, so what it refuses is not the client's identity. That makes this datum we
 a different reason than the one first given here: it says nothing about the user
 agent, and it is not counted as evidence — but it was the second refusal collected
 from this address within ten minutes.
+
+## 2026-12-08 — a loud boundary and a record-and-replay tool, instead of a translation layer: built, not deployed
+
+The operator asked whether a layer should sit between what the sites and APIs give and
+vedetta. The answer, recorded in ADR-0020, is no: `RawPosting` already is that layer, a
+second one would express only the cheapest lines of each adapter, and what goes wrong
+when a platform changes shape went wrong silently. What was built instead, in eight
+commits on the branch `confine-rumoroso` (`0f4cb67` to `f9ab362`), **not deployed**:
+
+- a capture seam: `vedetta run --record DIR` writes one capture per source and
+  `vedetta replay DIR` runs the current adapters on them with no network and no database;
+  captures hold real employer data, are kept outside the repository, and are ignored by
+  `.gitignore`; a first round of fixes to replay itself before its first real run;
+- contract tests over the adapter registry: a wrong answer raises, an empty listing stays
+  empty, adapters import no database, an all-keyless response raises;
+- Greenhouse and SmartRecruiters count a record without its key and raise when every
+  record lacks it; the sitemap adapter counts the job pages it read and could not record,
+  and raises when pages were read and nothing came back;
+- a guard in the runner (`vedetta/boundary.py`): a poll whose keys collapse, or that
+  places nothing, is an `error` (R1, R2); a poll whose keys all changed is recorded
+  `partial` once (R3); a field that new postings stopped carrying is a note (R4);
+  `vedetta replay DIR --guard` evaluates it on captures;
+- the contract written into the `Adapter.fetch` docstring and `docs/adding-an-adapter.md`
+  (rewritten, with every line reference re-read), and the residuals of each rule one by
+  one in the backlog (D20 to D30).
+
+**Two real measurements, both sending no request.** The record run of this day covered
+35 sources, and replaying its 35 captures the same day gave 35 of 35 identical. After
+all steps, the same 35 captures replay as 32 identical and 3 different, the three
+sitemap sources that read pages yielding nothing; on all three only the notes differ and
+the items are the same. The guard refused none and marked none. All four Workday sources
+answered 429 on the record run, so the guard is unproven on real data for that
+platform (D22).
+
+Each rule was also measured on a read-only copy of production before it was built or
+switched on: no stored key is empty or `"None"` among 716,072 sightings; none of 2,708
+past polls had every key unknown; R4, simulated over 1,268 past polls, would have fired
+on none, so its thresholds (5 and 1) come from the plan's rule and not from an edge in
+the data.
+
+The suite went from 857 passed, 4 skipped, 4 xfailed to **988 passed, 4 skipped,
+4 xfailed**. Production code changed only in the adapters (with the new `capture.py`), the new
+`boundary.py`, the runner (`poll`, and the recorder passed through `execute_in`) and the
+command line. The next step is a second real run on a different day, whose
+outcomes per source must match what `replay --guard` predicted.

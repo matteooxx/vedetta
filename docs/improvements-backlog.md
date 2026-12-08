@@ -1774,6 +1774,192 @@ Three limits, written down rather than fixed:
   that an adapter fault and the poll notes it, and the error is in the safe direction:
   a tag too many, never a posting hidden.
 
+### D20 — The runner's guard does not check re-sightings: a reused key and a shared fallback key still merge silently **open, found 2026-12-08**
+
+Numbered 20 on purpose, with D21 to D30 after it: D17 is taken on another branch and
+D18 and D19 are above, so these ten are the residuals of one piece of work, ADR-0020,
+one entry each.
+
+R1 (`boundary.py:154`) looks only at the items that are not re-sightings. Two things
+therefore still merge with no error and no note. A new opening that reuses a key already
+on record arrives as an item with a title, finds that key through `reconcile`'s first
+rule (`run.py:327-336`) and is read as the old posting. And two postings carrying one
+**fallback** key - Workday builds the key from the title when an entry has no path
+(`workday.py:89`) - with the same title, location and url are the same shape to R1
+(`boundary.py:166-170` compares sets of shapes) and are merged, which is right if they
+are copies and wrong if they are two openings. The second was inferred by a reviewer, not
+measured.
+
+Not fixed because both would need the guard to compare against what is recorded, not
+only within one poll, and no case of either has been seen.
+
+Workday also keeps an older gap against rule 4 of the contract: the fallback key is
+`str(bulletFields or title)` (`workday.py:89`), so an entry with no path, no bullet fields
+and no title is keyed `"None"` (the shared key removed from Greenhouse on this branch),
+and one whose title is empty is skipped with no count and no note (`workday.py:90-91`).
+Neither has been seen on real data; the fix is Greenhouse's keyless rule applied to the
+fallback.
+
+### D21 — R1 can fail an employer for a run on a false alarm, on the platform whose listing repeats a posting **open, found 2026-12-08**
+
+Workday's listing is read page by page with no deduplication
+(`workday.py:156`), and a posting can appear on two pages when the board changes while it
+is read. Exact copies are tolerated by R1. But a new posting is read through its detail
+document, which replaces a location that is only a count (`workday.py:258-260`): if that
+read fails for one of the two copies, the copies differ in location, R1 sees one key
+carrying two shapes, and the poll is an `error` for that employer for that run.
+
+It needs both coincidences - a repeated posting and a failed detail read of one copy -
+and it clears on the next poll, since the keys it refused were not recorded. Transient,
+and a failure that says what it saw. Left as it is because making R1 tolerant of a
+location difference would open the very hole it exists to close.
+
+### D22 — The guard is unproven on real data for the platform with the fallback key **open, found 2026-12-08**
+
+All four Workday sources answered 429 on the record run of 2026-12-08, so none of them
+produced a capture with items, and the guard has never been run on a real Workday
+listing - the one platform whose key can be the fallback of D20 and D21. The record run
+covered 35 sources; on the 30 whose adapter answered, the guard passed on all, and on
+the 5 whose adapter raised it was not evaluated. Why they answered 429 is a separate
+matter (D16 and the changelog entry of 2026-12-07); what this entry records is the
+consequence for the guard. Whether R1 fires on a real Workday listing is therefore
+unknown, and the way to find out is a record run that Workday serves, which is not a
+code change.
+
+### D23 — 150 of 2,744 past polls returned more items than sightings were written, and the dropped duplicates are not stored **open, found 2026-12-08**
+
+Measured read-only on a copy of production while building R1. A sighting is unique per
+run, source and key and is written with `INSERT OR IGNORE` (`run.py:418`), so an item
+repeating a key costs nothing and leaves no trace. Whether any of the dropped copies
+differed in content - which is what R1 would call a collision - cannot be known from the
+data. None of the 35 captures of the record run has a repeated key, so today there is
+nothing to compare.
+
+What would settle it is a capture of a poll that has such a repeat, which is why the
+captures are kept.
+
+### D24 — A key that is neither text nor a number passes the guard **open, found 2026-12-08, no adapter emits one**
+
+`boundary.py` compares keys as text (`:91-92`, `:169-170`), so a key that is a list or a
+mapping is stringified and passes where the database would refuse it later; the poll then
+fails as it did before the guard, with a less direct message. No adapter emits such a
+key, and a test pins that a falsy id such as 0 keeps its key. Left for whoever writes an adapter
+whose platform sends one: the right place is a rule 1 check in the guard that names the
+type.
+
+### D25 — The keyless rule: one keyless record served on every poll keeps that employer SHORT and closes nothing **open, the price of a choice made in arbitration**
+
+Greenhouse, SmartRecruiters and Ashby skip a record without its key, count it in one note
+and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
+`ashby.py:79-88`, `120-135`), and raise only when every record is keyless. A poll marked
+incomplete is recorded `partial` (`run.py:282`), and `close_missing` closes nothing for an
+employer with a `partial` poll (`run.py:516-517`). So a board that serves one keyless
+posting on **every** poll reads SHORT every day, and nothing of that employer is closed
+for as long as it lasts.
+
+That was chosen over failing the whole board for one bad record, which would discard the
+postings that are fine. On the 35 captures of the record run no posting on either
+platform lacks its key, so nothing appears in the digest today. If it ever does recur,
+the operator's options are to accept the daily line, or to make the adapter tolerate one
+keyless record by name.
+
+### D26 — Sitemap: dead pages are asked again on every poll, count against the detail budget, and a transient error counts as a dead page **open, with one question for the operator**
+
+Three consequences of how the sitemap adapter treats a job page it read and could not
+record (`sitemap.py:268-305`, `314-352`):
+
+- **Asked again on every poll, and the note recurs daily.** Nothing is recorded for such
+  a page, so the next poll reads it again; the note says so ("asked again next poll").
+  That is the price of a note over a failure. It never marks the listing incomplete, on
+  purpose: a recurring flag would stop that employer ever closing a posting.
+- **Dead pages count against the detail budget of 150.** `spent` is incremented before
+  the read (`sitemap.py:130`). More dead pages than 150 ahead of new ones would put every
+  new page off, on every poll. This was already so; the notes now make it visible.
+- **A transient 5xx is a dropped page.** A detail page gets one attempt
+  (`sitemap.py:322`, no `retrying`), so a single server error is counted with the dead
+  ones for that poll and read again on the next.
+
+Measured on the record run of 2026-12-08, sending no further request: three sources read
+pages that yielded nothing - 7, 14 and 4 pages - and 21 of those 25 answered 410. One of
+the three wrote no note at all before the change.
+
+**The open question, the operator's.** For a source that is established and whose
+re-sightings keep the poll `ok` while none of the newly read pages translate, the
+default built is a NOTE every day: never a false FAILED, but a site that drops its markup
+shows only as a note. The alternative is FAILED above a count of untranslated pages:
+louder, but a source whose pattern also matches pages that are not jobs would fail daily.
+The deciding fact is how many matched pages are persistently unreadable per source; the
+figures above are the first measurement of it.
+
+### D27 — R3, key continuity: three limits **open, found 2026-12-08**
+
+R3 (`boundary.py:201-238`, floor `:123`) records a poll `partial`, once, when a source has
+keys on record, the poll returns at least two distinct keys and none is on record.
+
+- **A small board that turns over completely in one day shows SHORT once** and closes
+  nothing for that employer on that run. A higher floor would remove that and blind the
+  rule on small boards; the floor of 2 is the minimum, and no past poll came near it.
+- **One surviving key disarms the rule.** A partial change of keys is not seen.
+- **On a real change of keys on a board larger than the detail budget of 150**, the
+  adapters that read details read 150 of the now-unknown postings on the first day and
+  defer the rest. The poll is `partial` and closes nothing; on the second day the keys
+  read are known, the poll is `ok`, and `close_missing` retires every posting not seen,
+  which is about the board less 300. They reopen as their adverts are read
+  (`boundary.py:202-226` says this in code); one whose title or location also changed
+  stays closed and returns as new. Without the rule, the first day itself closes the
+  board less 150.
+
+### D28 — R4, field drift: numbers taken by a rule, a weak body calibration, one blind spot, a cost that grows **open, found 2026-12-08**
+
+R4 (`boundary.py:334-361`) notes when new postings lack a field the source always sent.
+
+- **The thresholds are 5 and 1 (`boundary.py:84-85`), taken by the plan's rule - the
+  smallest pair that fires on no past poll - and not from an edge in the data**: nothing
+  fired in any of the twenty cells, so there was no edge to read. With a minimum of 1,
+  one new posting lacking a field the last five had makes a note. Both numbers are the
+  operator's to raise. No real drift has ever been seen, so the rule has never fired on
+  real data.
+- **The body calibration is weak.** It was simulated on 381 of the 1,268 polls; the
+  others include adverts that failed to load at first sight and were re-read later,
+  which is the likeliest way a body goes missing.
+- **A blind spot.** On SmartRecruiters the text always carries labels beside the title
+  (`smartrecruiters.py:157`), so a missing advert is never judged missing; a test pins
+  it.
+- **Cost.** One query per poll over the `sighting` table, with no index and no schema
+  change (`boundary.py:377-405`): 14.6 s for a whole run on a copy with 40 sources and
+  724,076 sightings, and it grows with the table. The operator saw the figure and chose to
+  build it as planned, on every poll.
+- **Two ways to skip the read are provably identical in result and not built:** when
+  fewer fresh items come than the minimum, and when every field is present on some fresh
+  item.
+- **`has_body` would credit a title-only text with a body** when the posting has a
+  location (`boundary.py:269-276`: the text is compared with title and location joined,
+  so a text of the title alone differs from it). No adapter produces a title-only text.
+
+### D29 — Capture and replay: cookies are not replayed, the R3 verdict is not stored, and an unexpected error writes its full message **open, found 2026-12-08**
+
+- **Cookie state is not replayed.** A recorded `Set-Cookie` value is replaced at record
+  time and the placeholder is not a well-formed cookie (`capture.py:26-40`). Harmless
+  while no adapter reads a cookie; an adapter that does cannot be proven by replay until
+  this changes.
+- **A capture does not store the R3 verdict.** It stores the adapter's result and the
+  refusal, if any (`capture.py:272-290`); R3 is computed again at replay from the
+  recorded known keys. So a capture says nothing of what the runner decided at the time.
+- **`run.poll`'s generic `except` writes the full exception message** into
+  `source_poll.error` (`run.py:257-262`), which can carry a path. Pre-existing, not
+  introduced by this work; the guard's own messages quote keys cut to 60 characters
+  (`boundary.py:88`) for the same reason.
+
+### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
+
+`vedetta/web/app.py:263-294`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:288`), outside `run.poll`, so nothing from
+`boundary.check` applies to what it shows: a key collapse reads as a longer list of
+titles, and a keyless response reads as a short one. It already records nothing and
+discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
+reads the titles, which is its purpose, so this is a limit and not a fault; it is listed
+because the guard's coverage is otherwise "every poll".
+
 ---
 
 ## Deliberately not doing

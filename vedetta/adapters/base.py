@@ -448,6 +448,14 @@ class Adapter:
         posting is not new again when its advert finally is. Left out, it is new on
         the poll that reads it, and recorded whole through the first-sight path.
 
+        Two more rules of the contract, about what is NOT returned. A response in a
+        shape this adapter does not read **raises** ``AdapterError``: it never returns
+        an empty list, because an empty list is a valid answer that means "no openings"
+        and the poll would be recorded as an empty board. And an entry the adapter
+        leaves out, because it has no key or cannot be read, is **counted in a note**
+        and never skipped in silence; when the leftovers are the whole listing, that
+        is the same case as a shape the adapter does not read, and it raises.
+
         ``progress`` is called as ``progress(done, total, what)`` while the adapter
         works. It matters on the slow ones: a source with 465 detail pages to read
         otherwise reports nothing for twenty minutes, which from outside is
