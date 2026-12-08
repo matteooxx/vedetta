@@ -80,6 +80,8 @@ vedetta relabel          # re-apply rules and profile to postings already stored
 vedetta outbox           # digests queued but not yet delivered
 vedetta digest --list    # runs that found postings and reported none
 vedetta dedupe           # postings stored twice, reported before anything changes
+vedetta backfill-text    # store the text of postings collected before it was kept (Greenhouse; --apply writes)
+vedetta reread-text      # re-read the advert of postings stored with only their listing row (Workday, SmartRecruiters; --apply writes)
 ```
 
 The first run after a watchlist change **seeds silently**: it records what already

@@ -4,7 +4,7 @@
 that broke, correctly and so that it stays stable - without having seen how this was
 built?
 
-Written against `6f27035`. Every command, flag, key and message below was read in the
+Written against `6f27035`; its file:line references were re-checked at `c3482da` on 2026-12-08. Every command, flag, key and message below was read in the
 code at that commit; where a line number is given it is the one to open, and if it has
 drifted the behaviour is what to check. What an adapter must do is in
 [`adding-an-adapter.md`](adding-an-adapter.md) and is not repeated here: this file is

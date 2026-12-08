@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-10-09 (twenty-fourth revision — published, and the documents audited against the code)
+**Last updated:** 2026-12-08 (twenty-fifth revision — brought up to date with the code at `c3482da`; the paragraphs about production keep the date they were true, 2026-10-09)
 
 ## Phase
 
@@ -8,6 +8,25 @@
 is published** at `github.com/matteooxx/vedetta` under MIT. It is now in operation,
 and the work ahead is breadth (more adapters) and tuning (the rule file), not design.
 
+**What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
+
+- Five adapters are registered (`ADAPTERS` in `vedetta/adapters/__init__.py`): Ashby,
+  Greenhouse, sitemap, SmartRecruiters, Workday. ADR-0019 (per-source identification)
+  and ADR-0020 (no second translation layer) are accepted; both are built and **not
+  deployed**.
+- The runner guards the adapters' output (`vedetta/boundary.py`): a collapsed or
+  unplaceable listing is an `error`, a lost key continuity records the poll `partial`,
+  and field drift adds a note. The poll outcomes are `ok`, `empty`, `partial` and
+  `error`. The four adapters with a platform key (Ashby, Greenhouse, SmartRecruiters,
+  Workday) count records without one, mark the listing incomplete, and raise when no
+  record has one; the sitemap adapter, keyed by URL, counts the job pages it read and
+  could not record, without marking the listing incomplete.
+- `vedetta run --record DIR` captures what a poll received, and `vedetta replay DIR`
+  (with `--guard`) runs the current adapters over those captures with no network and no
+  database. The commands also include `backfill-text` and `reread-text`.
+- `docs/sources-runbook.md` is the guide to adding a source, reading a digest line and
+  repairing a broken source; `AGENTS.md` holds the standing rules for working in the
+  repository. The suite is 1014 passed, 4 skipped, 4 xfailed.
 The publication is the test ADR-0013 set for itself in the first week: generic and
 publishable from the first line, not retrofitted. Nothing had to be torn apart to do
 it, which is the answer. The private half — one machine's layout, one person's
@@ -63,6 +82,8 @@ posting IDs and publication dates, so no headless browser is needed. Evidence in
 | 0014 | The server is the only host; AI is an optional external worker. Amends ADR-0006 |
 | 0015 | The PC copy is temporary; the server becomes the only home. Supersedes part of ADR-0002 |
 | 0017 | Published under MIT with the documents; pushed from the server by a deploy key; nothing publishes automatically |
+| 0019 | Per-source identification: honest User-Agent by default, a browser string only where a source names it, always on the record. Built, enabled on no source |
+| 0020 | No second translation layer: `RawPosting` is the layer; a loud boundary and record-and-replay are built instead. Built, not deployed |
 
 ## What is proposed but not yet decided
 
@@ -89,8 +110,11 @@ was built and then removed at the operator's request. Salary extraction was decl
 the EU directive is not live on any European portal yet.
 
 
-`improvements-backlog.md` holds 18 proposed improvements in priority order. Four adapters are done — Greenhouse, sitemap, SmartRecruiters and Workday — covering
-36 confirmed sources across 39 employers. Next are **B2b** (country-less schema.org
+`improvements-backlog.md` holds the proposed improvements in priority order (the B and C
+series, and the D series found since, to D30). Five adapters are written — Greenhouse,
+sitemap, SmartRecruiters, Workday and Ashby. As of 2026-10-09, four of them were in use,
+covering 36 confirmed sources across 39 employers; the current count is not in the
+repository. As of that date, next were **B2b** (country-less schema.org
 addresses slipping past the location exclusions), **B3** (showing which rule produced
 an exclusion and on what text), and a decision on the three large boards deferred for
 request-volume reasons.

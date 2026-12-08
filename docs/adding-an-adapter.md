@@ -4,7 +4,7 @@
 exactly, to add a hiring platform?
 
 Every behaviour below carries the `file:line` where it can be read, as of 2026-12-08 at
-`6f27035` (998 tests passing, 4 skipped, 4 xfailed). Every reference in this file was
+`c3482da` (1014 tests passing, 4 skipped, 4 xfailed). Every reference in this file was
 re-read against that commit on 2026-12-08, including those the earlier edits had left
 stale. If a line number has drifted, the behaviour is what to check, not the number.
 

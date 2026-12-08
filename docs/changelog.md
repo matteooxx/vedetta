@@ -1147,3 +1147,16 @@ client, not a request to wait` instead of `HTTP 429`, in the four adapters that 
 what they were, byte for byte. No new outcome, column or retry rule: such a poll is
 FAILED, and SILENT after ten runs, exactly as before. A capture of a challenged poll now
 replays as `differs`, in its notes and error text only. Not deployed.
+
+## 2026-12-08 — the living documents brought up to date with the code at c3482da
+
+Documentation only. `docs/state.md` (five adapters, ADR-0019 and ADR-0020, capture and
+replay, the boundary guard, the keyless rule, the runbook and AGENTS.md; production counts
+kept with the date they were true, 2026-10-09), `docs/data-model.md` (the `partial` outcome,
+`source_poll.note`, the `run` and `posting` columns added since, the closing rule as built,
+and the code references that had drifted), the command list in `README.md`
+(`backfill-text`, `reread-text`) and the headers of `docs/adding-an-adapter.md` and
+`docs/sources-runbook.md`, whose references were re-checked. The code references in
+`docs/adding-a-sector.md` were corrected, and its test counts re-measured. The source and employer counts
+in `README.md` and `docs/state.md` disagree with each other and cannot be checked from
+the repository; they are left for the operator.
