@@ -152,7 +152,8 @@ and replayed the same day, 35 of 35 identical).
   across pages, and a poll can be recorded `partial` for a day because a small board
   turned over.
 - **New lines can appear in the digest.** The sitemap note recurs daily for a page that
-  stays dead. The residuals of each rule are recorded one by one in
+  stays dead; the operator decided on 2026-12-08 that it stays a NOTE and does not become a
+  FAILED above a count, the alternative and its price being on record in D26. The residuals of each rule are recorded one by one in
   `docs/improvements-backlog.md` (D20 to D30), stated rather than hidden.
 - **Two silent cases remain:** a platform that changes the *format* of a value that is
   still present, and a key whose *meaning* changes while the field stays. The guard

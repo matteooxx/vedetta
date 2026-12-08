@@ -1859,7 +1859,7 @@ platform lacks its key, so nothing appears in the digest today. If it ever does 
 the operator's options are to accept the daily line, or to make the adapter tolerate one
 keyless record by name.
 
-### D26 — Sitemap: dead pages are asked again on every poll, count against the detail budget, and a transient error counts as a dead page **open, with one question for the operator**
+### D26 — Sitemap: dead pages are asked again on every poll, count against the detail budget, and a transient error counts as a dead page **open; the NOTE-or-FAILED question was decided on 2026-12-08: it stays a NOTE**
 
 Three consequences of how the sitemap adapter treats a job page it read and could not
 record (`sitemap.py:268-305`, `314-352`):
@@ -1879,13 +1879,15 @@ Measured on the record run of 2026-12-08, sending no further request: three sour
 pages that yielded nothing - 7, 14 and 4 pages - and 21 of those 25 answered 410. One of
 the three wrote no note at all before the change.
 
-**The open question, the operator's.** For a source that is established and whose
+**Decided by the operator on 2026-12-08: the NOTE stays, not FAILED.** Two real runs gave
+the same counts on the same three sources (7, 14 and 4 pages). The alternative and its
+price stay on record. For a source that is established and whose
 re-sightings keep the poll `ok` while none of the newly read pages translate, the
 default built is a NOTE every day: never a false FAILED, but a site that drops its markup
 shows only as a note. The alternative is FAILED above a count of untranslated pages:
 louder, but a source whose pattern also matches pages that are not jobs would fail daily.
-The deciding fact is how many matched pages are persistently unreadable per source; the
-figures above are the first measurement of it.
+The fact that would reopen it is how many matched pages are persistently unreadable per
+source; the figures above are the measurement so far.
 
 ### D27 — R3, key continuity: three limits **open, found 2026-12-08**
 
@@ -1895,6 +1897,8 @@ keys on record, the poll returns at least two distinct keys and none is on recor
 - **A small board that turns over completely in one day shows SHORT once** and closes
   nothing for that employer on that run. A higher floor would remove that and blind the
   rule on small boards; the floor of 2 is the minimum, and no past poll came near it.
+  The floor stays as calibrated, the operator's choice of 2026-12-08, to be revisited if
+  it proves noisy in production.
 - **One surviving key disarms the rule.** A partial change of keys is not seen.
 - **On a real change of keys on a board larger than the detail budget of 150**, the
   adapters that read details read 150 of the now-unknown postings on the first day and
@@ -1914,7 +1918,8 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
   fired in any of the twenty cells, so there was no edge to read. With a minimum of 1,
   one new posting lacking a field the last five had makes a note. Both numbers are the
   operator's to raise. No real drift has ever been seen, so the rule has never fired on
-  real data.
+  real data. They stay as calibrated, the operator's choice of 2026-12-08, to be revisited
+  if they prove noisy in production.
 - **The body calibration is weak.** It was simulated on 381 of the 1,268 polls; the
   others include adverts that failed to load at first sight and were re-read later,
   which is the likeliest way a body goes missing.

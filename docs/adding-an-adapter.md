@@ -4,13 +4,17 @@
 exactly, to add a hiring platform?
 
 Every behaviour below carries the `file:line` where it can be read, as of 2026-12-08 at
-`f9ab362` (988 tests passing, 4 skipped, 4 xfailed). Every reference in this file was
+`6f27035` (998 tests passing, 4 skipped, 4 xfailed). Every reference in this file was
 re-read against that commit on 2026-12-08, including those the earlier edits had left
 stale. If a line number has drifted, the behaviour is what to check, not the number.
 
 An adapter speaks to one *platform*, not to one employer (`vedetta/adapters/base.py:3-4`).
 It returns what the platform said plus a stable key, and never decides whether a posting
 is interesting (`base.py:6-7`).
+
+To add an employer on a platform that already has an adapter, or to repair a source that
+broke, follow the procedure in [`sources-runbook.md`](sources-runbook.md); this file is
+about writing the adapter itself.
 
 ## 1. The file and the class
 
@@ -228,8 +232,9 @@ it already gets.
   it is a real poll that writes to the database. It writes one file per source and run,
   named `run-<run>-source-<id>-<platform>.vedetta-capture.json`
   (`capture.py:218-220`). Add `--stdout` to print the digest instead of sending it. To
-  record one new source, put only that source in the copy's watchlist, verified: that is
-  one request for a one-request platform.
+  record one source only, see `docs/sources-runbook.md` section 2: syncing a watchlist
+  never removes a source that is already in the database, so a shorter watchlist on a
+  copy of the database does not shorten the run.
 - **Replay:** `vedetta replay DIR`. It runs the **current** adapters on the recorded
   answers, with no network and no database (`cli.py:480-493`), and says per source
   `identical`, `differs` (with the lines that differ, and any recorded request the

@@ -1,0 +1,376 @@
+# Sources runbook: adding a source, reading a signal, repairing one
+
+**Date:** 2026-12-08. **Question this answers:** how do I add a source, or repair one
+that broke, correctly and so that it stays stable - without having seen how this was
+built?
+
+Written against `6f27035`. Every command, flag, key and message below was read in the
+code at that commit; where a line number is given it is the one to open, and if it has
+drifted the behaviour is what to check. What an adapter must do is in
+[`adding-an-adapter.md`](adding-an-adapter.md) and is not repeated here: this file is
+about the procedure around it. The reasons are in
+[`decisions/ADR-0020-no-second-translation-layer.md`](decisions/ADR-0020-no-second-translation-layer.md).
+
+Every example uses invented names and `.invalid` hosts. Keep it that way: this
+repository is public (ADR-0013).
+
+## 0. Three standing rules
+
+a. **Nothing is tried against production.** Every trial is a run on a coherent copy of
+   the database and the configuration, with `--stdout`, which prints the digest and
+   returns before anything is queued or sent (`cli.py:105-111`). A coherent copy of
+   the database is not a file copy: it runs in WAL mode (`db.py:18`), so the `-wal` file
+   carries committed data. Copy with SQLite's own backup, which reads a consistent
+   snapshot and is safe while the database is in use. Before any `run` on a copy, read the
+   `database :` line `init` prints and confirm it is the copy:
+
+   ```sh
+   python -c "import sqlite3; s = sqlite3.connect('file:SRC.db?mode=ro', uri=True); d = sqlite3.connect('DEST.db'); s.backup(d); d.close()"
+   ```
+
+b. **Captures hold real employers' data.** They live outside the repository and are
+   never committed. The `.gitignore` rule `*.vedetta-capture.json` is a net under that
+   rule, not the rule: it does not catch a capture that was renamed
+   (`adding-an-adapter.md` section 8).
+
+c. **A change to an adapter or to the guard is proven twice, and its author does not
+   approve it.** Once by replay on captures (section 3 below), and once by tests, each
+   of which was shown to fail when the thing it guards is broken (apply the breaking
+   change on a copy of the file kept beside it, see the test go red for the right
+   reason, restore from the copy). Someone who did not write the change reads it and
+   repeats some of those mutations.
+
+## 1. Which case are you in
+
+| What you observe | Section |
+| --- | --- |
+| A new employer, on a platform the code already supports (greenhouse, smartrecruiters, workday, ashby, sitemap) | 2 |
+| A platform with no adapter | 5 |
+| A digest line for a source changed: FAILED, SHORT, NOTE, EMPTY or SILENT | 3 |
+| A source answers `ok` and nothing is wrong in the digest, but it returns fewer or poorer postings than the site shows | 3, last row, then 4 |
+
+The last case has no line to read, by definition. The guard (section 3) exists to turn
+the cases it can recognise into lines; what it cannot see is listed in
+`improvements-backlog.md` D28 and in the consequences of ADR-0020. The way to find
+it is to compare the source's count with the site by hand, and to read the capture
+(section 2, step 4).
+
+## 2. Adding a source on a supported platform
+
+### 2.1 Find the platform and the identifier
+
+Open the employer's public careers page and look at where the postings actually live: the
+address of a posting, or of the frame that lists them, names the platform and carries the
+identifier. What the identifier is, per platform, from the adapters:
+
+| `platform` | `identifier` | Extra keys |
+| --- | --- | --- |
+| `greenhouse` | the board name (`greenhouse.py:31`) | none |
+| `ashby` | the board name, used exactly as written, a dot included (`ashby.py:44`) | none |
+| `smartrecruiters` | the company identifier (`smartrecruiters.py:38`) | none |
+| `workday` | any non-empty label for the tenant | `endpoint`, required: the full list URL ending in `/jobs`; the tenant and the site name are two strings that cannot be guessed (`workday.py:69-74`, module docstring) |
+| `sitemap` | the host, used to find `/sitemap.xml` when `endpoint` is not given (`sitemap.py:156-158`) | `job_url_pattern`, required (`sitemap.py:83-87`); optional `job_url_exclude`, `sitemap_include`, `sitemap_exclude`, `language` (default `en`) (`sitemap.py:58-60`, `89-95`) |
+
+Every source may also carry `identify_as` (`base.py:150`). Absent, it sends the project's
+own User-Agent, which says what vedetta is (`DEFAULT_IDENTITY`, `base.py:60`); the
+browser profiles are for a source that refuses that, and are decided case by case under
+ADR-0019. The web interface's editor refuses, by name, a key nothing reads and a key the source's
+adapter does not read, when the watchlist is saved (`configstore.py:205-228`, `435-463`).
+A file edited by hand is **not** checked: `init` and `run` sync it as it is and drop a key
+they do not know without a word (`config.py:160-163`). Check a hand-edited file before
+using it:
+
+```sh
+python -c "from vedetta import configstore; configstore.validate('watchlist', open('TRIAL/config/watchlist.yaml', encoding='utf-8').read()); print('valid')"
+```
+
+### 2.2 The watchlist entry, and what `verified_on` means
+
+The watchlist is `config/watchlist.yaml`; the shipped `config/watchlist.example.yaml` is
+the model. An employer is a `key`, a `display_name` and a list of `sources`; a source is
+`platform`, `identifier` and the keys above, and optionally `discovered_by`, `evidence`,
+`verified_on`, `verified_note` and `enabled` (`configstore.py:177-188`). Invented
+example:
+
+```yaml
+employers:
+  - key: example-corp
+    display_name: Example Corp
+    sources:
+      - platform: greenhouse
+        identifier: examplecorp
+        verified_on: 2026-12-08
+        verified_note: "read 12 postings; titles match the employer"
+```
+
+**`verified_on` is the line between stored and polled.** A source without it is written
+to the database and never polled; its employer is listed as not watched in the digest when it has no other enabled,
+verified source (`config.py:114-119`, `run.py:52-66`, `run.py:69-85`, `cli.py:44-57`). It is a date on
+which a human looked at real postings from the source and confirmed they belong to this
+employer - not a formality, because identifiers can resolve to the wrong company. Set it
+only after step 2.4 below, and say what you checked in `verified_note`. The Sources page
+of the web interface has a Sample button that fetches a few live postings so a human can
+read titles (`web/app.py:263-294`); it calls `fetch` outside `run.poll`, so the guard does
+not apply to it (backlog D30), and it is no substitute for the trial below.
+
+A source can also be added in the web interface: `/config/watchlist` is an editor for the
+same file, which validates before it saves (`web/app.py:334-381`,
+`configstore.py:47`). Either way the file is the single source of truth, and the database
+is synced from it at the start of every `vedetta init` and `vedetta run`
+(`cli.py:47`, `cli.py:88`).
+
+### 2.3 The trial: one source, on a copy, recorded
+
+The package must be installed first, as `AGENTS.md` says (`pip install -e ".[ui,dev]"`);
+`python -c "import vedetta; print(vedetta.__file__)"` shows which checkout is being run.
+
+`vedetta run` has no option to choose a source. It polls every enabled, verified source
+in the database (`run.py:52-66`), and syncing a watchlist never removes a source from
+the database (`config.py:114-189` only inserts and updates). So a shorter watchlist on a
+copy of an existing database does **not** shorten the run. Two ways that do:
+
+- **A new source: a fresh root.** Make an empty directory with `config/watchlist.yaml`
+  holding only the new employer, and point the program at it; the database is created at
+  `runtime/vedetta.db` under that root (`config.py:49-52`, `init` was run this way to
+  check):
+
+  ```sh
+  vedetta --root TRIAL --config-dir TRIAL/config init
+  vedetta --root TRIAL --config-dir TRIAL/config run --record DIR --stdout
+  ```
+
+  `DIR` must be outside `TRIAL` (the program refuses a directory inside its root,
+  `cli.py:74-78`) and must be empty or new (`capture.py:303-336`). The first poll of a
+  source is a seeding poll (below), which is exactly what a new source will be in
+  production. Rules and profile fall back to the example files in the config directory,
+  or to nothing if the directory has none; for a trial that only reads postings that is
+  enough, but the labels in its digest are not the production ones.
+- **An existing source, to repair or re-check: the copy of the database, the others
+  switched off.** Copy the database (rule a), put a watchlist in the copy's config
+  directory in which every other employer, or source, carries `enabled: false`
+  (`config.py:114-189` writes `enabled` on every sync, and the poll query requires it,
+  `run.py:62-63`), and run the same two commands with `--root` at the copy (`COPY`). The
+  program opens the database named by `database` in the settings, relative to `--root`
+  (`config.py:49-52`; `runtime/vedetta.db` when no settings file sets it). Put the copy at
+  `COPY/runtime/vedetta.db`. If you copy a `settings.yaml` into the copy's config
+  directory, check that its `database` is not an absolute path to the production file.
+  `init` prints the path it opened on its first line (`database : ...`): read it before
+  `run`.
+
+Whatever you do, **do not `--record` a run of the whole watchlist unless you mean to**: it
+is one real poll of every source, with the detail pages of the ones that read them.
+
+**What a first poll does (seeding).** A source with no sighting on record is seeding
+(`run.py:533-547`; a source whose earlier polls all failed is still seeding). Seeding
+changes four things:
+
+1. **No detail budget** (`run.py:196`). Normally a poll reads at most 150 new advert
+   pages for the adapters that read one per posting; a seeding poll reads all of them,
+   so a large SmartRecruiters, Workday or sitemap board is a long run of requests to
+   someone else's server. Know the size first.
+2. **The postings are recorded and labelled but reported as seeded**, not as news
+   (`run.py:654`); the digest says `SEEDED <n> existing postings from <m> newly watched
+   source(s)` (`digest/render.py:80-87`).
+3. **Nothing is sent when every source of the run was seeding and nothing is new**
+   (`digest/dispatch.py:45-47`); with `--stdout` the digest is only printed.
+4. **Closures are unaffected**: `close_missing` runs as always, and on a first poll there
+   is nothing on record to close. The guard's key-continuity rule (R3) has nothing to
+   compare with and cannot fire (`boundary.py:225-226`); field drift (R4) needs five
+   earlier postings (`boundary.py:84`, `drifted`).
+
+### 2.4 Read what was recorded
+
+The capture is `DIR/run-<run>-source-<id>-<platform>.vedetta-capture.json`
+(`capture.py:218-220`). Read its result without opening the postings' text:
+
+```sh
+python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); r=d['result']; print(len(r['items']),'items;','incomplete' if r['incomplete'] else 'complete'); print(*r['notes'],sep='\n'); print(r['error']); print(d['guard'])" DIR/run-1-source-1-greenhouse.vedetta-capture.json
+```
+
+(`result` holds `items`, `notes`, `incomplete` and `error`, `capture.py:246-257`; `guard`
+is the runner's refusal if there was one, `capture.py:287`.) Then replay it with the
+runner's checks:
+
+```sh
+vedetta replay DIR --guard
+```
+
+Before trusting the source, check:
+
+- **The keys are the platform's own stable ids**, not made of anything that changes: open
+  a few `key` values in the capture and compare them with the platform's own identifier
+  for a posting (a number, a UUID, a path). A key made from a title changes whenever the
+  title does (`adding-an-adapter.md` section 6, rule 1).
+- **No note about keyless records** (`... came without an 'id' ...`): that note means the
+  platform returned records the adapter could not key, and the listing is marked
+  incomplete.
+- **The count is plausible against the site**: the number of items against what the
+  careers page shows, counted by hand once.
+- **`vedetta replay DIR --guard` reports the source as `identical` and the guard as
+  `passes`**, with no refusal and no mark; `not evaluated` for field drift is expected,
+  because a replay has no database (`cli.py:504-507`).
+- **The second poll on the copy creates nothing.** Run it again, into a new directory
+  (a directory that already holds a capture is refused, `capture.py:333-335`):
+  `vedetta --root TRIAL --config-dir TRIAL/config run --record DIR2 --stdout`. The digest
+  must carry no new postings for the source. An adapter that reads a detail page per
+  posting must return re-sightings for the keys it knows (`adding-an-adapter.md` section
+  4), and its second poll is the first with a detail budget of 150 (`run.py:196`).
+
+If all of that holds, set `verified_on` in the production watchlist with a
+`verified_note`, and let the scheduled run do the real first poll.
+
+**What the digest shows the first days.** The first run: the `SEEDED` paragraph above,
+and the source counted among the `ok` polls under SOURCE HEALTH (an `ok` source is not
+named there) (`digest/render.py:165-183`). From the second
+run its new postings are reported as news. Notes appear as `NOTE` lines under the
+health section (`digest/render.py:236-240`); a recurring one is a decision for the
+operator, not noise to ignore (the sitemap one, backlog D26, is the example). A source
+that fails for `SILENT_AFTER` = 10 runs in a row moves from FAILED to SILENT
+(`run.py:99`).
+
+## 3. Reading a line, and repairing
+
+The words are those of `digest/render.py` (the health section starts at `:165`); the
+messages are those of the adapters (`adapters/*.py`) and of the guard (`boundary.py`).
+"Recorded" means the poll's postings are kept; "closed" means `close_missing` retires
+postings not seen this run: it skips an employer with any `error` or `partial` poll
+(`run.py:511-518`), and that is the whole of what "nothing closed" means below.
+
+| Line | What it means | Recorded / closed that day | Look first at | Fix path |
+| --- | --- | --- | --- | --- |
+| FAILED "board '...' not found (404) - the identifier is wrong, not the employer quiet" (Greenhouse, Ashby); "company '...' not found (404) - the identifier is wrong, ..." (SmartRecruiters); "endpoint not found (404) - the tenant or site name is wrong, ..." (Workday); "sitemap returned HTTP 404" (sitemap) | The identifier, endpoint or sitemap address resolves to nothing: wrong, moved, or the board is gone | Nothing recorded; nothing closed | The employer's careers page: does it still use this platform and this identifier? | Configuration only: correct `identifier` or `endpoint` in the watchlist, then section 2.3 |
+| FAILED `HTTP 429`, with the note "1 request was refused with 429 and no Retry-After, so it was not asked again: ..." | The platform refused the client: **not a shape change** | Nothing recorded; nothing closed | Whether the refusal is per address (backlog D16, changelog 2026-12-07) | Not an adapter repair. The poll is retried at the next run |
+| FAILED `HTTP 5xx`, "transport: ConnectError" | The platform or the connection failed (adapters that retry did so first, `base.py:331-408`) | Nothing recorded; nothing closed | Whether it clears at the next run | Wait; if it persists it becomes SILENT after 10 runs |
+| FAILED "response had no 'jobs' key" / "'jobs' list" (Greenhouse, Ashby), "no 'content' key" (SmartRecruiters), "no 'jobPostings' key" (Workday), "response was not JSON" | **The shape changed**: the answer is not the one the adapter reads | Nothing recorded; nothing closed | Section 3.1, step 1 | Section 3.1 |
+| FAILED "all N postings came without an 'id' ..." (Greenhouse, Ashby), "... 'id' or a 'uuid' ..." (SmartRecruiters), "... 'externalPath', 'bulletFields' or a title ..." (Workday), each ending "the response has changed shape" | The field a key is made from was renamed or removed on every record | Nothing recorded; nothing closed | The capture: which field now carries the id | Section 3.1 |
+| FAILED "N postings share K key(s) with a different title, location or url (for example '...')" (R1) | The key no longer identifies one opening, or the listing repeats a posting whose copies differ (a false alarm on Workday, backlog D21) | Nothing recorded; nothing closed | The capture's `guard` entry and the repeated key | If the platform's key changed meaning: section 3.1. If it is the repeated-posting false alarm it clears next poll |
+| FAILED "N posting(s) came with an empty key" (R1) | Records came whose key is empty | Nothing recorded; nothing closed | As above | Section 3.1: the adapter must count such records, not emit them |
+| FAILED "none of the N posting(s) returned can be placed" (R2) | Every item lacks a title or is a re-sighting of a key not on record | Nothing recorded; nothing closed | Titles missing in the capture | Section 3.1 |
+| FAILED sitemap "N job pages matching job_url_pattern were read and not one gave a posting, ..." | Pages were read and none translated, and no posting already on record was listed: the site stopped serving what this source reads | Nothing recorded; nothing closed | The capture: status codes and markup of the pages | The pattern or the markup changed: `job_url_pattern`, or section 3.1 |
+| FAILED sitemap "the sitemap returned N URLs but none matched job_url_pattern" | The pattern matches nothing | Nothing recorded; nothing closed | The pattern against real URLs in the capture | Configuration only |
+| SHORT with "N posting(s) came without an 'id' ... and not recorded" (and the Workday and SmartRecruiters variants) | A few records have no key and were left out and counted; the rest are fine | The others recorded; **nothing closed for this employer** | Which records and whether it recurs; a record served on every poll keeps the employer SHORT (backlog D25) | If it recurs: the adapter's keying (section 3.1) or accept it knowingly |
+| SHORT with "none of the N keys this poll returned is among the M this source has on record" (R3) | Every key is new: see below | Postings recorded; **nothing closed for this employer that day**; clears by itself next poll (the keys are now known) | Below | Usually nothing |
+| NOTE "N job pages matched job_url_pattern but were not recorded - ... - and are asked again next poll" (sitemap) | Matched pages that gave no posting; the poll is still `ok` | Recorded; closes as usual | The counts per cause in the note: 410 and 404 are closed adverts, a markup count is a possible redesign | Nothing, unless the markup count grows: then section 3.1. The open question and the cost are backlog D26 |
+| NOTE "... came without a location / a url / a publication date / an advert body, though each of the last 5 postings first recorded from this source had it" (R4) | The platform may have stopped sending or moved the field | Recorded; closes as usual | The capture of that poll: is the field missing, or renamed | Section 3.1 for a field; nothing for a one-off |
+| NOTE "field drift (R4) not evaluated: reading this source's history failed (...)" | The history query could not read the database | Recorded as it came | The database | Not an adapter matter |
+| EMPTY "a board with no postings, or a wrong identifier" | The platform answered, with no postings | An empty poll is not an error: **an employer with another source that answered `ok` has its postings closed** (`run.py:511-518`) | Is the board really empty? Compare with the site | If it is wrong: the identifier |
+| SILENT "no ok poll for N runs in a row" | The last 10 polls hold no `ok` (`run.py:99`); the line prints the last reason | As the last reason | The last reason it prints | The row of that reason |
+| (nothing: fewer or poorer postings than the site shows) | A change the guard cannot see: a value's format, a key whose meaning changed, an advert body that is never missing from the text (SmartRecruiters, backlog D28) | Recorded | A manual comparison with the site, and the capture | Section 4, then 3.1 |
+
+**R3, "none of the N keys ... on record".** The guard fires when a source has keys on
+record, the poll returns at least two distinct keys and none is on record
+(`boundary.py:123`, `:201-238`). Three things cause it; look at them in this order:
+(1) **the endpoint or identifier was changed** in the watchlist, so this is a different
+board and every key is new; (2) **the platform changed its ids**; (3) **a small board
+turned over completely in one day**. In none of them is the adapter wrong, as long as the
+new keys are the platform's own. The poll is recorded and `partial` once. On a board
+larger than the detail budget of 150, the postings not yet read are closed on the second
+day and reopen as their adverts are read (backlog D27): look at the digest of the day
+after.
+
+### 3.1 The repair procedure
+
+For a shape change (the rows that say "section 3.1"):
+
+1. **Reproduce on a copy.** Copy the database (rule a), switch the other sources off
+   (section 2.3), and run `vedetta --root COPY --config-dir COPY/config run --record NEW
+   --stdout`. The failed poll is recorded too: its capture holds the adapter's own error.
+   Do this before changing anything: this capture is what proves the repair, and the old
+   one is what proves you broke nothing (step 5).
+2. **Read the new shape** in `NEW/run-<run>-source-<id>-<platform>.vedetta-capture.json`:
+   the recorded response bodies are stored base64-encoded (`capture.py:109-110`), and the
+   guard entry says if the runner refused the adapter's output.
+3. **Fix the adapter**, and only its `fetch` loop where the platform's field changed. The
+   rules it must keep are `adding-an-adapter.md` section 6; the example of this repair, with
+   its expected output, is section 9 of that file. The invariant of section 4 below is not
+   negotiable.
+4. **Prove it on the failed capture.** On a platform answered in one request (Greenhouse,
+   Ashby), `vedetta replay NEW --guard` shows the repaired source as `differs` - the
+   capture holds the failure, and the difference is the repair - with the guard line
+   `passes`, and the items are the ones you expect. On a platform that reads a detail page
+   per new posting (SmartRecruiters, Workday, the sitemap), the failed poll stopped before
+   any detail page was asked, so a posting not yet on record makes the repaired source
+   `not replayable`, naming the request that was never recorded; the proof is then a
+   second `vedetta run --record NEW2 --stdout` on a fresh copy, with the fix in place,
+   read as in section 2.4. Every other source must stay `identical` (or `identical except
+   fields not comparable` for Workday on a day other than the capture's, `capture.py:498-515`).
+5. **Prove you broke nothing.** `vedetta replay OLD --guard` on a capture of the same
+   adapter kept **from before** the change: every source `identical`. This is the step
+   captures are kept for. For Workday the status is `identical except fields not
+   comparable`, since OLD is from another day, and the exit status is then 1 all the same;
+   read its lines rather than the exit code.
+6. **Tests.** Add a fixture test for the new shape, written by hand and anonymised
+   (`adding-an-adapter.md` section 11), and run the full suite. Each new test is shown red
+   by a mutation (rule c).
+7. **Review and release.** A reviewer who did not write it repeats mutations. A human
+   commits and deploys; the first scheduled poll afterwards is checked in the digest.
+
+For a source that only needs configuration (404, a pattern), the cycle is: edit the
+watchlist, section 2.3, section 2.4.
+
+## 4. The invariant: a key already recorded stays byte-identical
+
+`reconcile` matches a posting on `(source, platform_key)` first (`run.py:327-336`). A key
+that changes by a character no longer finds its posting by that first rule. The posting is
+then matched by its normalised title and location (`reconcile`'s second rule,
+`run.py:356-367`) if both are unchanged; otherwise it is created again and reported as
+news, and the old record, no longer seen, is closed. On an adapter that reads a detail page
+per new posting, every changed key is also a detail read against the budget of 150, so on a
+larger board the rest is deferred and closed the next day (backlog D27). Only a test that
+pins a key's exact value notices it, as `test_workday_keys_recorded_before_are_byte_identical`
+does; nothing else sees both forms at once. So every repair must show that the key function maps every input it
+used to map to the same output; only inputs that previously produced no usable key may
+change (as the Workday keyless rule did: every key that could exist before is
+byte-identical, only the cases that were `"None"` or skipped became counted).
+
+How to show it:
+
+- **Replay old captures**: `vedetta replay OLD --guard` is `identical` on every capture of
+  the adapter kept from before (step 5). `identical` compares every field of every item, keys and content hashes included,
+  and the notes, the incomplete flag and the error (`capture.py:223-235`, `366-407`).
+- **Cross-check old and new key functions.** Write the old expression and the new
+  function side by side in a scratch script and run both over every combination of the
+  inputs they read (each field absent, null, empty, whitespace, present); they must
+  differ only on the inputs you meant to change. The Workday change was checked over 540
+  combinations of three fields.
+- **Count key forms on a read-only copy.** Before changing a key function, find which
+  forms exist in production data, so that a fallback never used is not rewritten for
+  nothing, and one that is used is not broken:
+
+  ```sh
+  python -c "import sqlite3; c = sqlite3.connect('file:COPY.db?mode=ro', uri=True); print(c.execute(\"SELECT s.platform, s.identifier, count(DISTINCT sg.platform_key), min(length(sg.platform_key)), max(length(sg.platform_key)) FROM sighting sg JOIN source s ON s.id = sg.source_id GROUP BY s.id\").fetchall())"
+  ```
+
+  and, for a key made of a fallback, a count of the keys that are not the primary form
+  (`WHERE sg.platform_key NOT LIKE '/%'` for a path-keyed platform, for example). A count of
+  zero means the fallback has never been used.
+
+**When the platform itself changed its ids.** Then the old keys are gone from the
+platform and nothing can map them. The guard marks the day (R3, section 3); the adapter
+is not wrong if the new ids are the platform's own, and there is nothing to repair.
+Postings whose title and location are unchanged are matched to their earlier record by
+`reconcile`'s second rule; the rest are created again (`boundary.py:211-226` states the
+consequences for a board larger than the detail budget).
+
+## 5. Adding a platform
+
+1. Read `adding-an-adapter.md`: sections 1 to 5 for the class and the registry line, 6 for
+   the contract, 11 for the fixtures.
+2. The order that held: **the contract test entries first** (`EMPTY_LISTING` and the keyless
+   case in `tests/test_adapter_contract.py`, the `COUNTED` table in `tests/test_identity.py`,
+   section 10 of `adding-an-adapter.md`), then **the adapter against a capture** of one request to a
+   demo board (section 8), then **the guard's verdicts** with `vedetta replay DIR --guard`,
+   then **one real run on a copy** of the data with only that source (section 2.3 here).
+3. Register it in `vedetta/adapters/__init__.py` and nowhere else; then the checklist
+   below.
+
+## 6. Before proposing a merge
+
+- [ ] The full suite is green, with the counts written in the changelog.
+- [ ] Every new test has its mutation, shown red for the right reason and restored.
+- [ ] Replay of every existing capture: `identical`, except what the change intends.
+- [ ] `vedetta replay DIR --guard`: the guard refuses and marks nothing unintended.
+- [ ] No key on record changed (section 4).
+- [ ] No employer name, address, host, port, posting title or capture in the diff.
+- [ ] The changelog says "built, not deployed" (or what was deployed, and when).
+- [ ] Reviewed by someone who did not write it, who repeated some mutations.

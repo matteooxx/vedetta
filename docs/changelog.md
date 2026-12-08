@@ -1096,3 +1096,30 @@ non-empty listing is keyless, judged over every page. Every key recorded before 
 byte-for-byte unchanged: the path; else `str()` of the bullet fields; else the title,
 unstripped. Rule 4 is now kept by all five adapters, and the all-keyless contract test
 covers three of them. Not deployed.
+
+## 2026-12-08 — the sources runbook, and the final real run on a fresh copy
+
+`docs/sources-runbook.md` is the procedure for adding a source on a supported platform,
+for reading a digest line, for repairing a source that broke, and for keeping a key that is
+already recorded unchanged, written so that a person or a session that did not see this
+work built can follow it. It links to `docs/adding-an-adapter.md` for what an adapter must
+do instead of repeating it, and corrects one sentence there: syncing a watchlist never
+removes a source from the database, so a shorter watchlist on a copy of the database does
+not make a run poll one source.
+
+The final real run, on a fresh copy of the data with the image built from `6f27035`: 35
+sources polled, 31 `ok` and 4 errors. One error was a 404 on a single-request board, and
+three were 429 on one platform; the fourth source of that platform answered, with 170
+postings, every key a path, all already known, and no note. The guard refused none and
+marked none; there was no keyless note and no field-drift note. The three sitemap sources
+carried the unread-pages note, with 7, 14 and 4 pages. Replaying its 35 captures the same
+day gave 35 of 35 identical. It was run on the same day as the record run, by the
+operator's choice, where the plan had asked for a different day. Not deployed.
+
+Two decisions of the operator, 2026-12-08, recorded where the text called them open. The
+sitemap's unread pages stay a NOTE and do not become a FAILED, after two real runs gave
+the same counts on the same three sources (7, 14 and 4 pages); the alternative and its
+price stay in D26. The thresholds stay as calibrated (key-change floor 2; field-drift
+history 5 and minimum 1), to be revisited if they prove noisy in production (D27, D28).
+`AGENTS.md` at the repository root exists by the operator's choice of a tool-neutral
+file.

@@ -84,7 +84,8 @@ vedetta dedupe           # postings stored twice, reported before anything chang
 
 The first run after a watchlist change **seeds silently**: it records what already
 exists and sends nothing, so adding an employer never produces an email with several
-hundred items in it.
+hundred items in it. To add a source, or to repair one that broke, follow
+`docs/sources-runbook.md`.
 
 ## The interface
 
