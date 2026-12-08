@@ -272,3 +272,80 @@ def test_the_digest_calls_it_short_rather_than_failed():
     # And not in the subject line: a big board loses a posting mid-walk often
     # enough that putting it there would teach the reader to skim the subject.
     assert "failing" not in render.subject(report)
+
+
+# --- a listing where no record has its key: a failure, never an empty board --------
+
+class _KeylessAnswer:
+    """The one response a stand-in client gives: a 200 whose records have no key."""
+
+    status_code = 200
+
+    def __init__(self, payload):
+        self._payload = payload
+
+    def json(self):
+        return self._payload
+
+
+class _KeylessClient:
+    """Answers every GET with the same keyless listing. Greenhouse calls `get(url)`,
+    SmartRecruiters `get(url, params=...)` for the listing; neither gets further."""
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get(self, url, params=None):
+        return _KeylessAnswer(self.payload)
+
+
+@pytest.mark.parametrize("platform, payload, field", [
+    pytest.param("greenhouse",
+                 {"jobs": [{"title": "Cellar Hand"}, {"title": "Taster", "id": None}]},
+                 "without an 'id'", id="greenhouse"),
+    pytest.param("smartrecruiters",
+                 {"content": [{"name": "Cellar Hand"}, {"name": "Taster", "id": ""}],
+                  "totalFound": 2},
+                 "without an 'id' or a 'uuid'", id="smartrecruiters"),
+])
+def test_an_all_keyless_listing_is_a_failed_poll_in_the_digest_never_empty(
+        tmp_path, offline_config, monkeypatch, platform, payload, field):
+    """Through `execute_in` and the digest, with the REAL adapter and only its client
+    replaced: the poll is `error`, and the FAILED line says which field was missing.
+    Read as `empty`, the digest would call it "a board with no postings" - the
+    silent failure this rule exists to prevent."""
+    from vedetta import config as config_mod
+    from vedetta.adapters import ADAPTERS
+    from vedetta.digest import render
+
+    real = ADAPTERS[platform]
+    standin = type(f"_Keyless{real.__name__}", (real,),
+                   {"client": lambda self: _KeylessClient(payload)})
+    monkeypatch.setitem(run_mod.ADAPTERS, platform, standin)
+
+    connection = db_mod.connect(tmp_path / "k.db")
+    connection.execute("INSERT INTO employer (id, key, display_name, channel, enabled) "
+                       "VALUES (1, 'bottega', 'Bottega', 'private', 1)")
+    connection.execute("INSERT INTO source (id, employer_id, platform, identifier, "
+                       "enabled, verified_on) VALUES (1, 1, ?, 'bottega', 1, "
+                       "'2026-01-01')", (platform,))
+    connection.commit()
+    cfg = config_mod.load(tmp_path, offline_config)
+    run_id = run_mod.start_run(connection, trigger="test", seeding=False)
+    report = run_mod.execute_in(connection, cfg, run_id)
+    connection.close()
+
+    [poll] = report["polls"]
+    assert poll["outcome"] == "error", (
+        f"an all-keyless listing was recorded as {poll['outcome']!r}, not as an error")
+    body = render.render_text(report)
+    assert "EMPTY" not in body
+    lines = body.splitlines()
+    failed = lines.index(f"  FAILED  Bottega ({platform})")
+    assert field in lines[failed + 1], lines[failed:failed + 3]

@@ -48,9 +48,14 @@ class SmartRecruitersAdapter(Adapter):
             # and including them would make a slow run look fast.
             to_read = sum(1 for e in listings
                           if str(e.get("id") or e.get("uuid") or "") not in known)
+            keyless = 0
             for entry in listings:
                 key = str(entry.get("id") or entry.get("uuid") or "")
                 if not key:
+                    # Never emitted under a made-up key, and no longer left out in
+                    # silence either: counted, and said below, as the Ashby adapter
+                    # does. Judged over the whole listing, every page of it.
+                    keyless += 1
                     continue
                 if key in known:
                     out.append(RawPosting(platform_key=key, title="",
@@ -71,6 +76,24 @@ class SmartRecruitersAdapter(Adapter):
                 out.append(posting)
                 if progress is not None and spent:
                     progress(spent, to_read, "adverts read")
+            if keyless:
+                if keyless == len(listings):
+                    # Not one posting on a non-empty listing has an id or a uuid: not
+                    # a quirk of one posting but a response no longer shaped as this
+                    # adapter was written for. Reported as the failure it is, never as
+                    # an empty board.
+                    raise AdapterError(
+                        f"all {keyless} postings came without an 'id' or a 'uuid', "
+                        "the only stable keys this adapter accepts - the response "
+                        "has changed shape")
+                # `incomplete`, because the listing returned is demonstrably shorter
+                # than the board: a posting recorded on an earlier run whose key is
+                # missing today would otherwise be closed by close_missing while
+                # still open.
+                self.note(_count(keyless, "posting came", "postings came")
+                          + " without an 'id' or a 'uuid' and not recorded: without "
+                          "one there is no stable key to record a posting under",
+                          incomplete=True)
         return out
 
     # -------------------------------------------------------------------- listing
@@ -270,3 +293,7 @@ def _plain(html: str) -> str:
         text = text.replace(entity, char)
     text = re.sub(r"<[^>]{0,300}>", " ", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"

@@ -32,6 +32,13 @@ response bytes. It stores NO request headers: the User-Agent follows from the
 source's `identify_as`, which the capture keeps in its `source`. A transport failure
 is stored as its class name and message.
 
+Cookie state is NOT replayed. The placeholder is not a well-formed cookie, so on
+replay the client may hold a cookie named after it and send it back on later
+requests. That is harmless today for two reasons: no adapter reads a cookie, and
+request headers are not part of the replay key, so nothing that is matched or
+compared can see it. An adapter that one day depends on a session cookie cannot be
+proven by replay until this changes.
+
 Captures hold real employer data. They are written with `CAPTURE_SUFFIX`, which the
 repository's `.gitignore` ignores wherever the file lands.
 
@@ -42,6 +49,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
+import tempfile
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -294,14 +303,24 @@ def prepare_directory(directory: str | Path) -> str | None:
     created and deleted in it, and it holds no capture already.
     """
     directory = Path(directory)
+    probe = None
     try:
         directory.mkdir(parents=True, exist_ok=True)
-        probe = directory / PROBE_NAME
-        with open(probe, "x", encoding="utf-8") as fh:
+        # A unique name, not a fixed one: a probe left behind by an earlier run that
+        # died between creating and deleting it must not read as "not writable".
+        handle, probe = tempfile.mkstemp(prefix=PROBE_NAME, dir=directory)
+        with os.fdopen(handle, "w", encoding="utf-8") as fh:
             fh.write("probe")
-        probe.unlink()
     except OSError as exc:
         return f"{directory} is not a writable directory: {exc}"
+    finally:
+        if probe is not None:
+            try:
+                os.unlink(probe)
+            except OSError:
+                # Not a reason to refuse: the directory was proven writable, and a
+                # stray probe is neither a capture nor ever read as one.
+                pass
     existing = sorted(p.name for p in directory.glob(f"*{CAPTURE_SUFFIX}"))
     if existing:
         return (f"{directory} already holds {len(existing)} capture(s), e.g. "

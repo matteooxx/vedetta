@@ -274,6 +274,19 @@ def test_record_into_a_directory_already_holding_a_capture_is_refused(tmp_path,
     assert fresh.is_dir() and list(fresh.iterdir()) == []
 
 
+def test_a_stale_probe_file_does_not_make_a_directory_unwritable(tmp_path):
+    """A probe left behind by a run that died between creating and deleting it is
+    not a reason to refuse: with a fixed probe name it was, as "not writable"."""
+    directory = tmp_path / "captures"
+    directory.mkdir()
+    stale = directory / capture.PROBE_NAME
+    stale.write_text("left over", encoding="utf-8")
+
+    assert capture.prepare_directory(directory) is None
+    assert sorted(p.name for p in directory.iterdir()) == [capture.PROBE_NAME], (
+        "the new probe was not deleted, or the stale one was touched")
+
+
 def test_a_value_json_cannot_hold_leaves_no_capture_file_behind(tmp_path):
     directory = tmp_path / "w"
     recorder = capture.Recorder(directory, inner=httpx.MockTransport(_tenant))

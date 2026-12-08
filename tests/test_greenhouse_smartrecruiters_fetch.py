@@ -568,3 +568,151 @@ def test_an_advert_whose_200_is_not_a_json_object_keeps_its_200(reads, no_waitin
     assert status is not None
     assert posting.text == listing_only, (
         "the posting keeps the text its listing row produced, and nothing more")
+
+
+# --- The keyless rule, mirrored from the Ashby adapter (plan step 3) ---------------
+#
+# A record the platform serves without its key is never emitted under a made-up one:
+# it is skipped, counted in ONE note, and the listing is marked incomplete so nothing
+# is closed on it. A response where EVERY record lacks its key is a changed shape and
+# raises, never reads as an empty board. Invented employer, `.invalid` hosts.
+
+GH_NOTE_ONE = ("1 posting came without an 'id' and not recorded: without one there "
+               "is no stable key to record a posting under")
+SR_NOTE_ONE = ("1 posting came without an 'id' or a 'uuid' and not recorded: without "
+               "one there is no stable key to record a posting under")
+
+GH_BOARD = [
+    dict(id=501, title="Cellar Hand", location=dict(name="Nowhere North"),
+         absolute_url="https://bottega.invalid/jobs/501", updated_at="2026-06-01",
+         content="&lt;p&gt;Keeps the casks turning&lt;/p&gt;"),
+    dict(id=502, title="Taster", location=None,
+         absolute_url="https://bottega.invalid/jobs/502",
+         first_published="2026-06-02"),
+]
+
+
+def _gh_keyless(how):
+    job = dict(title="No Key Here", location=dict(name="Nowhere South"),
+               absolute_url="https://bottega.invalid/jobs/none")
+    if how == "null":
+        job["id"] = None
+    return job
+
+
+@pytest.mark.parametrize("how", ["omitted", "null"])
+def test_greenhouse_a_job_without_an_id_is_skipped_counted_and_says_so(monkeypatch,
+                                                                       how):
+    reference, _ = _greenhouse(monkeypatch, _Response(dict(jobs=GH_BOARD)))
+    expected = reference.fetch(dict(identifier="bottega"))
+
+    board = [GH_BOARD[0], _gh_keyless(how), GH_BOARD[1]]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+
+    assert [i.platform_key for i in items] == ["501", "502"], (
+        f"a job without an id was emitted: {[i.platform_key for i in items]}")
+    assert items == expected, "the keyed jobs must come out exactly as without it"
+    assert adapter.notes == [GH_NOTE_ONE]
+    assert adapter.incomplete is True
+
+
+def test_greenhouse_several_jobs_without_an_id_are_counted_in_one_note(monkeypatch):
+    board = [_gh_keyless("omitted"), GH_BOARD[0], _gh_keyless("null")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["501"]
+    assert adapter.notes == [GH_NOTE_ONE.replace("1 posting came", "2 postings came")]
+
+
+def test_greenhouse_a_board_where_no_job_has_an_id_is_a_failure_not_an_empty_board(
+        monkeypatch):
+    board = [_gh_keyless("omitted"), _gh_keyless("null")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    with pytest.raises(AdapterError, match="all 2 postings came without an 'id'"):
+        adapter.fetch(dict(identifier="bottega"))
+
+
+def test_greenhouse_an_empty_board_is_still_empty(monkeypatch):
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=[])))
+    assert adapter.fetch(dict(identifier="bottega")) == []
+    assert adapter.notes == [] and adapter.incomplete is False
+
+
+SR_LISTING = [
+    dict(id="k1", name="Cellar Hand", location=dict(city="Nowhere", country="zz"),
+         releasedDate="2026-06-01"),
+    dict(uuid="u-2", name="Taster", location=dict(city="Nowhere")),
+]
+SR_DETAILS = {"k1": "<p>Keeps the casks turning</p>", "u-2": "Tastes things"}
+
+
+@pytest.mark.parametrize("keyless", [
+    pytest.param(dict(name="No Key Here"), id="omitted"),
+    pytest.param(dict(id=None, uuid=None, name="No Key Here"), id="null"),
+    pytest.param(dict(id="", name="No Key Here"), id="empty"),
+])
+def test_smartrecruiters_an_entry_without_a_key_is_counted_not_silent(monkeypatch,
+                                                                      keyless):
+    expected = _sr(monkeypatch, _SRClient(SR_LISTING, SR_DETAILS)).fetch(
+        dict(identifier="bottega"))
+
+    client = _SRClient([SR_LISTING[0], keyless, SR_LISTING[1]], SR_DETAILS)
+    adapter = _sr(monkeypatch, client)
+    items = adapter.fetch(dict(identifier="bottega"))
+
+    assert [i.platform_key for i in items] == ["k1", "u-2"]
+    assert items == expected, "the keyed entries must come out exactly as without it"
+    assert adapter.notes == [SR_NOTE_ONE], (
+        f"a keyless entry was left out without a word: notes={adapter.notes}")
+    assert adapter.incomplete is True
+
+
+def test_smartrecruiters_keyless_entries_are_judged_over_every_page(monkeypatch):
+    """A whole first page without keys, keyed postings on the second: not the
+    all-keyless failure, because that is judged over the listing, not per page."""
+    first_page = [dict(name=f"Nameless {i}") for i in range(smartrecruiters.PAGE)]
+    client = _SRClient(first_page + [SR_LISTING[0]], SR_DETAILS)
+    adapter = _sr(monkeypatch, client)
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["k1"]
+    assert adapter.notes == [SR_NOTE_ONE.replace(
+        "1 posting came", f"{smartrecruiters.PAGE} postings came")]
+    assert adapter.incomplete is True
+
+
+def test_smartrecruiters_a_listing_where_no_entry_has_a_key_is_a_failure_not_empty(
+        monkeypatch):
+    client = _SRClient([dict(name="A"), dict(id="", uuid=None, name="B")], {})
+    adapter = _sr(monkeypatch, client)
+    with pytest.raises(AdapterError,
+                       match="all 2 postings came without an 'id' or a 'uuid'"):
+        adapter.fetch(dict(identifier="bottega"))
+    assert client.detail_calls == [], "no advert is asked for on a keyless listing"
+
+
+def test_smartrecruiters_read_entry_on_a_keyed_entry_is_unchanged(monkeypatch):
+    """`_read_entry` is shared with the re-read command and must not move: the
+    keyless rule lives in the `fetch` loop only. Pinned to what it returned before
+    the rule was added."""
+    monkeypatch.setattr(smartrecruiters, "POLITE_DELAY", 0)
+    entry = dict(id="k7", name=" Cellar Hand ",
+                 location=dict(city="Nowhere", country="zz"),
+                 releasedDate="2026-06-01", experienceLevel=dict(label="Entry level"))
+    client = _SRClient([entry], dict(k7="<p>Keeps the casks turning.</p>"))
+    adapter = SmartRecruitersAdapter()
+
+    posting, status = adapter._read_entry(client, "bottega", entry, "k7")
+
+    assert adapter.notes == [], f"_read_entry wrote a note: {adapter.notes}"
+    assert adapter.incomplete is False
+    assert status == 200
+    assert posting.platform_key == "k7"
+    assert posting.title == "Cellar Hand"
+    assert posting.location == "Nowhere, zz"
+    assert posting.url == SmartRecruitersAdapter._public_url(entry, "bottega")
+    assert posting.published_at == "2026-06-01"
+    assert posting.text == ("Cellar Hand \nNowhere, zz \nEntry level \n"
+                            "Keeps the casks turning.")
+    assert posting.raw is entry
+    assert posting.resighting is False

@@ -247,9 +247,6 @@ KEYLESS = {
 
 
 @pytest.mark.parametrize("key", sorted(KEYLESS))
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
-                   reason="step 3 of the plan (the keyless rule for Greenhouse and "
-                          "SmartRecruiters) makes this raise, and removes this mark")
 def test_a_response_where_every_record_lacks_its_key_raises(key, no_sleep):
     adapter = ADAPTERS[key]()
     sent = _serve(adapter, lambda r: httpx.Response(200, json=KEYLESS[key]))

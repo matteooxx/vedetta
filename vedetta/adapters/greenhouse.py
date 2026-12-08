@@ -59,7 +59,17 @@ class GreenhouseAdapter(Adapter):
             raise AdapterError("response had no 'jobs' key")
 
         out: list[RawPosting] = []
+        keyless = 0
         for job in jobs:
+            if job.get("id") is None:
+                # NEVER emitted under a key made up from anything else - and not under
+                # "None" either, which is what `str()` made of a missing id: one key
+                # shared by every keyless posting, so they merged into one. A key that
+                # is not the platform's own id changes whenever its source does, and
+                # every change makes the same posting new again. Counted instead,
+                # below, as the Ashby adapter does.
+                keyless += 1
+                continue
             location = (job.get("location") or {}).get("name")
             content = job.get("content") or ""
             out.append(
@@ -74,9 +84,27 @@ class GreenhouseAdapter(Adapter):
                     raw=job,
                 )
             )
+        if keyless:
+            if keyless == len(jobs):
+                # Not one posting on a non-empty board has an id: that is not a quirk
+                # of one posting but a response no longer shaped as this adapter was
+                # written for. Reported as the failure it is, never as an empty board.
+                raise AdapterError(
+                    f"all {keyless} postings came without an 'id', the only stable "
+                    "key this adapter accepts - the response has changed shape")
+            # `incomplete`, because the listing returned is demonstrably shorter than
+            # the board: a posting recorded on an earlier run whose id is missing
+            # today would otherwise be closed by close_missing while still open.
+            self.note(_count(keyless, "posting came", "postings came")
+                      + " without an 'id' and not recorded: without one there is no "
+                      "stable key to record a posting under", incomplete=True)
         if progress is not None:
             progress(len(out), len(out))
         return out
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
 
 
 _ENTITIES = {
