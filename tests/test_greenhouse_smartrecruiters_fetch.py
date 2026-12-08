@@ -180,7 +180,7 @@ def test_smartrecruiters_past_the_detail_budget_a_posting_is_left_out_and_declar
     assert "detail budget of 1" in note
     assert "https://jobs.smartrecruiters.com/acme/b2" in note
     assert "https://jobs.smartrecruiters.com/acme/c3" in note
-    assert adapter.incomplete is False
+    assert adapter.incomplete is True, "a deferral sets incomplete"
 
     # A later poll: a1 is known, so the budget goes to b2.
     client = _SRClient(LISTING, DETAILS)

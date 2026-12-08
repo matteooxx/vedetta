@@ -49,7 +49,8 @@ posting needs a second request for its text.
   exception is recorded too (`run.py:257-266`).
 - To say something that went oddly without going wrong, `self.note(...)`
   (`base.py:283-292`). `incomplete=True` additionally says the listing may be short: the
-  poll is recorded `partial` (`run.py:282`) and `close_missing` closes nothing for that
+  poll is recorded `partial` (`run.py:280`) - even with no items, as it is read before
+  `empty` - and `close_missing` closes nothing for that
   employer (`run.py:511-518`).
 
 ## 2. The registry line: the only place
@@ -114,7 +115,7 @@ If you do not set it:
   calls it an adapter fault (`run.py:341-346`, `run.py:728-730`).
 
 Both notes land on `source_poll.note` and in the report (`run.py:678-682`), and the digest
-prints them (`digest/render.py:236-240`).
+prints them (`digest/render.py:237-241`).
 
 ## 5. `text`: leaving it empty is a choice
 
@@ -138,7 +139,10 @@ loop in `backfill` that counts each posting as `with_text`, `without_text` or
 `unreadable`).
 
 Past the detail budget a new posting is **deferred** with `self.deferred(url, detail_budget)`
-(`base.py:256`, `471-472`), never emitted from the listing alone.
+(`base.py:256`, `471-472`), never emitted from the listing alone. `deferred` sets
+`incomplete`, so the poll is `partial` (SHORT) and nothing of that employer closes until
+the backlog is read (backlog D27). A seeding poll has no budget (`run.py:196`) and never
+defers.
 
 ## 6. The contract, in five rules
 
@@ -210,7 +214,7 @@ boundary; it never edits the items and never touches the adapter
 | --- | --- | --- | --- |
 | R1, key collapse | Over the items that are not re-sightings: an empty key, or one key carried by items whose title, location or url differ | The poll is an **`error`**: nothing from it is recorded, nothing of that employer is closed, the adapter's notes are kept (`run.py:228-256`) | `boundary.py:154-178` |
 | R2, nothing placeable | A non-empty poll none of whose items `reconcile` could place | **`error`**, the same | `boundary.py:180-190` |
-| R3, key continuity | The source has keys on record, the poll returns at least `KEY_CHANGE_FLOOR` (2) distinct keys, and not one is on record | **`partial`**, once: the items are recorded, one note is added, nothing of that employer is closed that day, and the digest says `SHORT` with the reason. Not an error, so it does not recur: the next poll finds these keys known | `boundary.py:201-238`, floor at `:123`, `run.py:282` |
+| R3, key continuity | The source has keys on record, the poll returns at least `KEY_CHANGE_FLOOR` (2) distinct keys, and not one is on record | **`partial`**, once: the items are recorded, one note is added, nothing of that employer is closed that day, and the digest says `SHORT` with the reason. Not an error, so it does not recur: the next poll finds these keys known | `boundary.py:201-238`, floor at `:123`, `run.py:280` |
 | R4, field drift | At least `DRIFT_MIN_FRESH` (1) fresh postings, none carrying a location, url, publication date or advert body, though each of the last `DRIFT_HISTORY` (5) postings first recorded from this source had it | A **note** only: never `partial`, never an error. Reads the database, so a replay reports it as not evaluated | `boundary.py:334-361`, constants at `:84-85`, history at `:377-405` |
 
 Two things to know when you write an adapter. R1 and R2 do not look at re-sightings, so
@@ -289,7 +293,7 @@ of that employer is closed, and the digest says so in its health section
           accepts - the response has changed shape
 ```
 
-After `SILENT_AFTER` (10) runs without an `ok` it is reported as silent rather than
+After `SILENT_AFTER` (10) runs without an `ok` or a `partial` it is reported as silent rather than
 as today's failure (`run.py:99`). A different adapter that returned items under a
 collapsed key would be stopped by R1 instead, with its own reason (section 7). The repair:
 

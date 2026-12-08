@@ -1160,3 +1160,43 @@ and the code references that had drifted), the command list in `README.md`
 `docs/adding-a-sector.md` were corrected, and its test counts re-measured. The source and employer counts
 in `README.md` and `docs/state.md` disagree with each other and cannot be checked from
 the repository; they are left for the operator.
+
+## 2026-12-08 — a poll that left adverts unread is SHORT and closes nothing: built, not deployed
+
+An adapter that reads an advert per new posting (Workday, SmartRecruiters, sitemap) stops
+at the detail budget of 150 and leaves the rest for later polls. That poll used to be
+`ok`, so `close_missing` could retire every recorded posting it had not seen, including
+those whose advert was among the ones left: after a change of keys on a board larger than
+the budget, most of the board on the second day, or on the first when one old key
+survived (backlog D27). Decided by the operator on 2026-12-08: `Adapter.deferred()` now
+sets `incomplete`, so such a poll is `partial`. The postings read are recorded, nothing
+of that employer closes on that run, the digest shows SHORT with the deferral note -
+which now also says that nothing of this employer was closed on this poll - and it clears
+by itself on the first poll that defers nothing.
+
+Measured read-only on a copy of production before building, on 2,949 polls: no poll on
+record carries a deferral note, and the largest one-day intake of new postings on a
+detail-reading source outside seeding was 131, 29 and 17 by platform, so on the record
+the rule would never have fired. Detail-reading boards hold up to 1,409 postings today
+and have held 2,730, so a drain after a change of keys lasts up to nine short days, and
+up to eighteen at that size. A first reading (seeding) has no budget and never defers:
+it is never short on this account.
+
+Two consequences, decided the same day. **SILENT now counts runs with no `ok` and no
+`partial`** (backlog D16): a short answer is an answer, so nine short days and then an
+error print FAILED, not SILENT; an `empty` poll still counts toward silence. The digest
+and the dashboard now say "no ok or short poll for N runs in a row". And **a sitemap
+source with more than 150 matched pages that never become postings is SHORT on every
+poll**, with a deferral count that does not fall, and closes nothing: accepted as the
+visible signal that `job_url_pattern` matches pages that are not postings (backlog D26;
+the measured counts are 7, 14 and 4). No new outcome, column or schema. A capture of a
+poll that deferred anything now replays as `differs` in `incomplete` and in its note.
+
+Found in review and fixed in the same change: a poll that returned no items was recorded
+`empty` before `incomplete` was read, and `empty` does not stop closures when a sibling
+route of the employer answers `ok`. A Workday board declaring 2 postings and serving
+none - its note saying nothing is closed from this poll - would have let the sibling
+close its postings; so would an Ashby board whose entries are all keyless or unlisted.
+`incomplete` is now read first: such a poll is SHORT with 0 postings and closes nothing,
+and a plain empty answer is EMPTY and closes as before. The interface's run page says
+"Answered short" for a `partial` poll, where it said "Short listing". Not deployed.

@@ -124,7 +124,7 @@ def test_sitemap_past_the_detail_budget_a_posting_is_left_out_and_declared(monke
     assert "detail budget of 1" in note
     assert "https://jobs.example.com/jobs/2" in note
     assert "https://jobs.example.com/jobs/3" in note
-    assert adapter.incomplete is False
+    assert adapter.incomplete is True, "a deferral sets incomplete"
 
 
 # --- matched pages that were read and gave no posting (plan step 5) ---------------
@@ -301,15 +301,17 @@ def test_a_page_listed_twice_counts_once_in_the_failure_too(monkeypatch):
         str(raised.value))
 
 
-def test_every_page_deferred_and_nothing_known_is_empty_not_a_failure(monkeypatch):
+def test_every_page_deferred_and_nothing_known_is_short_not_a_failure(monkeypatch):
     """`and spent`: pages left for a later poll by the budget were not read, so
-    nothing says they fail - the poll is `empty`, with the deferral said."""
+    nothing says they fail - no error, the deferral said, and `incomplete` set by
+    it. (The runner reads `incomplete` before `empty`, so it would record `partial`;
+    a budget of 0 is not one a run uses.)"""
     adapter, items, board = _fetch(monkeypatch, {"1": "ok", "2": 410}, budget=0)
     assert items == []
     assert board.read == []
     assert len(adapter.notes) == 1, adapter.notes
     assert adapter.notes[0].startswith("2 adverts were not read and not recorded")
-    assert adapter.incomplete is False
+    assert adapter.incomplete is True
 
 
 def test_shape_b_fourteen_gone_and_one_bare_beside_new_and_known(monkeypatch):
@@ -403,4 +405,60 @@ def test_through_the_digest_pages_read_and_nothing_returned_is_failed(
     at = lines.index("  FAILED  Bottega (sitemap)")
     assert "were read and not one gave a posting" in lines[at + 1], lines[at:at + 3]
     assert "EMPTY" not in body
+    conn.close()
+
+
+# --- dead pages and the detail budget (D26, D27) -----------------------------------
+
+
+def _gone(n):
+    return {f"g{i}": 410 for i in range(n)}
+
+
+def test_more_unrecordable_pages_than_the_budget_is_short_on_every_poll(
+        tmp_path, offline_config, monkeypatch):
+    """A dead page is never recorded, so it is read again every poll and spends the
+    budget every poll. With more of them than the budget, the pages past it are
+    deferred on every poll: the poll is `partial` every day, with the same count,
+    and nothing of the employer closes - accepted by the operator on 2026-12-08 as
+    the visible signal that job_url_pattern matches pages that are not postings."""
+    from vedetta.digest import render
+
+    seed = {"1": "ok", "2": "ok", **_gone(160)}
+    later = {"1": "ok", **_gone(160)}                  # Cellar Hand 2 really closed
+    conn, run = _runner_world(tmp_path, offline_config, monkeypatch,
+                              [seed, later, later])
+    first = run()
+    assert first["polls"][0]["outcome"] == "ok", "seeding reads every page: no budget"
+    for _ in range(2):
+        report = run()
+        [poll] = report["polls"]
+        assert poll["outcome"] == "partial", poll
+        assert "10 adverts were not read and not recorded on this poll" in poll["note"]
+        assert "Nothing of this employer was closed on this poll" in poll["note"]
+        assert "160 job pages matched job_url_pattern" not in poll["note"], (
+            "150 read and 10 deferred, not 160 read")
+        assert report["closed"] == 0
+        assert "  SHORT   Bottega (sitemap)" in render.render_text(report).splitlines()
+    assert conn.execute("SELECT count(*) FROM posting WHERE closed_run IS NOT NULL"
+                        ).fetchone()[0] == 0
+    conn.close()
+
+
+def test_dead_pages_within_the_budget_are_a_note_and_closures_go_on(
+        tmp_path, offline_config, monkeypatch):
+    """The measured shape: a handful of dead pages (14 on the largest source). They
+    are read, counted in the unread note, never deferred: the poll is `ok` and a
+    posting no longer listed closes on that run."""
+    conn, run = _runner_world(tmp_path, offline_config, monkeypatch, [
+        {"1": "ok", "2": "ok"},
+        {"1": "ok", **_gone(14)},
+    ])
+    run()
+    report = run()
+    [poll] = report["polls"]
+    assert poll["outcome"] == "ok", poll
+    assert poll["note"].startswith("14 job pages matched job_url_pattern"), poll["note"]
+    assert "not read and not recorded on this poll" not in poll["note"]
+    assert report["closed"] == 1
     conn.close()

@@ -331,8 +331,9 @@ def test_one_deferral_reads_as_one():
     assert len(a.notes) == 1
     assert a.notes[0] == (
         "1 advert was not read and not recorded on this poll: the detail budget of "
-        "150 was spent. A later poll reads it: https://x/job/1")
-    assert a.incomplete is False
+        "150 was spent. Nothing of this employer was closed on this poll; a later "
+        "poll reads it: https://x/job/1")
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_two_deferrals_are_one_line_naming_both():
@@ -342,12 +343,13 @@ def test_two_deferrals_are_one_line_naming_both():
     assert len(a.notes) == 1, "one note updated in place, not one per call"
     assert a.notes[0] == (
         "2 adverts were not read and not recorded on this poll: the detail budget of "
-        "150 was spent. A later poll reads them: https://x/job/1, https://x/job/2")
+        "150 was spent. Nothing of this employer was closed on this poll; a later "
+        "poll reads them: https://x/job/1, https://x/job/2")
     assert "more" not in a.notes[0]
     # Each of these four tests has to stand on its own: without this line the
-    # mutation "deferred() sets incomplete" leaves this one green, and a test that
-    # cannot fail for the thing it is about is not testing it.
-    assert a.incomplete is False
+    # mutation "deferred() does not set incomplete" leaves this one green, and a
+    # test that cannot fail for the thing it is about is not testing it.
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_twelve_deferrals_are_one_line_with_a_count_and_two_examples():
@@ -363,7 +365,7 @@ def test_twelve_deferrals_are_one_line_with_a_count_and_two_examples():
     assert "and 10 more" in linea
     assert "https://x/job/2" not in linea and "https://x/job/11" not in linea
     assert linea.count(STABLE) == 1, "the sentence is said once"
-    assert a.incomplete is False
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_deferrals_coexist_with_refusals_and_ordinary_notes():
@@ -381,7 +383,7 @@ def test_deferrals_coexist_with_refusals_and_ordinary_notes():
     deferred = [n for n in a.notes if STABLE in n]
     assert len(refused) == 1 and refused[0].startswith("2 requests were refused")
     assert len(deferred) == 1 and deferred[0].startswith("2 adverts were")
-    assert a.incomplete is False
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_an_adapter_with_nothing_to_say_records_nothing():

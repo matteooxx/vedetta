@@ -260,20 +260,20 @@ class Adapter:
         defers one posting per entry, and the note has to stay one line; and it lands
         in `self.notes` because that is the whole surface the caller reads.
 
-        It never sets `incomplete`. A deferral is a choice about what to read, not a
-        doubt about the listing, and a `partial` that recurs whenever a board brings
-        more new postings than the budget would stop that employer ever closing one.
+        It sets `incomplete`: a posting left out is absent from this poll and may be
+        open, so the poll is `partial` and nothing of this employer is closed on it
+        (D27). A first reading has no budget (`run.poll`), so it never defers.
         """
         self.deferrals.append(where)
+        self.incomplete = True
         n = len(self.deferrals)
         examples = ", ".join(self.deferrals[:2])
         rest = f" and {n - 2} more" if n > 2 else ""
-        if n == 1:
-            subject, tail = "1 advert was", "it"
-        else:
-            subject, tail = f"{n} adverts were", "them"
+        subject, tail = (("1 advert was", "it") if n == 1
+                         else (f"{n} adverts were", "them"))
         line = (f"{subject} not read and not recorded on this poll: the detail budget "
-                f"of {budget} was spent. A later poll reads {tail}: {examples}{rest}")
+                f"of {budget} was spent. Nothing of this employer was closed on this "
+                f"poll; a later poll reads {tail}: {examples}{rest}")
         if self._deferral_note is None:
             self._deferral_note = len(self.notes)
             self.notes.append(line)
@@ -469,11 +469,11 @@ class Adapter:
         news when it is in fact history.
 
         Past the budget a **new** posting is left out and declared with
-        ``self.deferred(url, detail_budget)``, never emitted from the listing alone.
-        Recorded from its listing, it would be judged on a title and a location: a
-        body rule or a skill line never fires on a text that was never read, and the
-        posting is not new again when its advert finally is. Left out, it is new on
-        the poll that reads it, and recorded whole through the first-sight path.
+        ``self.deferred(url, detail_budget)``, never emitted from the listing alone, and
+        the poll is ``partial``: nothing of the employer closes on it. Recorded from its
+        listing, it would be judged on title and location alone - a body rule never
+        fires on a text never read - and would not be new again when its advert is. Left
+        out, it is new when read, and recorded whole through the first-sight path.
 
         Two more rules of the contract, about what is NOT returned. A response in a
         shape this adapter does not read **raises** ``AdapterError``: it never returns

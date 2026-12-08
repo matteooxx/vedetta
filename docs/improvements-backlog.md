@@ -1713,6 +1713,17 @@ Measured, they are indistinguishable on production: on all 35 eligible sources t
 series have the same length, and since run 64 there is not one `empty` or `partial` poll.
 The literal rule was implemented and the difference pinned by a test.
 
+**Changed on 2026-12-08 by the operator's decision under D27: a `partial` poll is an
+answer.** The count now stops at an `ok` or a `partial`; an `empty` still does not stop
+it. The reason is D27's: a board read over several days, 150 adverts a day, is
+`partial` on each of them, and the largest detail-reading board holds 1,409 postings
+(2,730 at its largest), so nine or more short days in a row are reachable - and by the
+old rule an error after them was printed SILENT for a source that had answered every
+day. The test that pinned the literal rule is now
+`test_an_ok_or_a_partial_breaks_the_count_an_empty_does_not`, and the digest and the
+dashboard say "no ok or short poll for N runs in a row". The measurement above is
+not moved by it: there was no `partial` poll on production in the stretch measured.
+
 **The subject line too.** It counted every error as "N sources failing", so for 24 runs
 it called a 24-run silence a failure, in the half of the mail that gets read. It now
 makes the same split as the body. Leaving it would have created the defect this file
@@ -1773,6 +1784,11 @@ Three limits, written down rather than fixed:
   not move and the posting would be tagged while still being served. The code calls
   that an adapter fault and the poll notes it, and the error is in the safe direction:
   a tag too many, never a posting hidden.
+
+Since D27 (2026-12-08): while a board's backlog drains for more than ten runs, the
+postings whose adverts have not been re-read yet are counted in the "not seen lately"
+figure. That is true - no run has seen them - and harmless: nothing is closed, and
+they leave the figure as they are read.
 
 ### D20 — The runner's guard does not check re-sightings: a reused key and a shared fallback key still merge silently **open, found 2026-12-08**
 
@@ -1848,7 +1864,7 @@ Greenhouse, SmartRecruiters, Ashby and Workday skip a record without its key, co
 one note and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
 `ashby.py:79-88`, `120-135`, `workday.py:87-98`, `126-141`), and raise only when every
 record is keyless. A poll marked
-incomplete is recorded `partial` (`run.py:282`), and `close_missing` closes nothing for an
+incomplete is recorded `partial` (`run.py:280`), and `close_missing` closes nothing for an
 employer with a `partial` poll (`run.py:516-517`). So a board that serves one keyless
 posting on **every** poll reads SHORT every day, and nothing of that employer is closed
 for as long as it lasts.
@@ -1871,6 +1887,11 @@ record (`sitemap.py:268-305`, `314-352`):
 - **Dead pages count against the detail budget of 150.** `spent` is incremented before
   the read (`sitemap.py:130`). More dead pages than 150 ahead of new ones would put every
   new page off, on every poll. This was already so; the notes now make it visible.
+  **Since 2026-12-08 (D27) a poll that defers anything is `partial`**, so such a source
+  would be SHORT on every poll, with a deferral note whose count does not fall, and
+  would close nothing. Accepted by the operator that day as the visible symptom, with no
+  exemption and no schema change; the repair is narrowing `job_url_pattern`. Measured:
+  7, 14 and 4 such pages on the three sources, far below 150; a test pins the case.
 - **A transient 5xx is a dropped page.** A detail page gets one attempt
   (`sitemap.py:322`, no `retrying`), so a single server error is counted with the dead
   ones for that poll and read again on the next.
@@ -1889,7 +1910,7 @@ louder, but a source whose pattern also matches pages that are not jobs would fa
 The fact that would reopen it is how many matched pages are persistently unreadable per
 source; the figures above are the measurement so far.
 
-### D27 — R3, key continuity: three limits **open, found 2026-12-08**
+### D27 — R3, key continuity: three limits **open, found 2026-12-08; the third done 2026-12-08, built, not deployed**
 
 R3 (`boundary.py:201-238`, floor `:123`) records a poll `partial`, once, when a source has
 keys on record, the poll returns at least two distinct keys and none is on record.
@@ -1904,10 +1925,39 @@ keys on record, the poll returns at least two distinct keys and none is on recor
   adapters that read details read 150 of the now-unknown postings on the first day and
   defer the rest. The poll is `partial` and closes nothing; on the second day the keys
   read are known, the poll is `ok`, and `close_missing` retires every posting not seen,
-  which is about the board less 300. They reopen as their adverts are read
-  (`boundary.py:202-226` says this in code); one whose title or location also changed
+  which is about the board less 300. They reopened as their adverts were read
+  (the `boundary.py` docstring said so until D27 was done); one whose title or location also changed
   stays closed and returns as new. Without the rule, the first day itself closes the
   board less 150.
+  **Done 2026-12-08, by the operator's decision of that day (built, not deployed):**
+  `Adapter.deferred()` sets `incomplete`, so a poll that left any advert unread is
+  `partial`: the postings read are recorded, nothing of that employer is closed, the
+  digest shows SHORT with the deferral note, which now says nothing was closed, and it
+  clears by itself on the first poll that defers nothing. This covers the day after a
+  key change and the day of one with a surviving key (second bullet), whose closures R3
+  could not hold back. Measured read-only on a copy of production before building, on
+  2,949 polls: no poll on record carries a deferral note, and the largest one-day intake
+  of new postings on a detail-reading source outside seeding was 131, 29 and 17 by
+  platform, so the rule would never have fired. **What remains:** the employer is SHORT
+  for every day of a drain (about board / 150: nine days on the largest board today,
+  1,409 postings, eighteen at its largest, 2,730), and a posting that really closed
+  during a drain is closed only when the drain ends; a posting whose title or location
+  changed with its key is still created as new and its old record closed at the end;
+  a sitemap source with more than 150 matched pages that never become postings is SHORT
+  every day (D26). A first reading (seeding) has no budget and never defers, so it never
+  pays this price. SILENT no longer counts a short day (D16).
+- **Found in review of the above, and fixed the same day (built, not deployed):** a poll
+  that returned no items was recorded `empty` before `incomplete` was read
+  (`run.poll`), and `empty` does not stop `close_missing` when a sibling source of the
+  employer answers `ok`. Reachable on two real paths: a Workday board declaring a total
+  of 2 (or 1) and serving none, a shortfall within `_tolerable`, whose note says
+  nothing is closed from this poll; and an Ashby board whose every entry is keyless or
+  unlisted, with at least one of each. Both would let the sibling close the board's
+  postings. `incomplete` is now read first, so such a poll is `partial` (SHORT, with
+  0 postings and the adapter's note), and an item-less answer the adapter does not
+  call incomplete stays `empty`, closing beside an `ok` sibling as before. A first
+  poll of this kind records nothing, so the source stays seeding, as an `empty` one
+  did; and an item-less `partial` counts as an answer for SILENT (D16), which it is.
 
 ### D28 — R4, field drift: numbers taken by a rule, a weak body calibration, one blind spot, a cost that grows **open, found 2026-12-08**
 

@@ -85,7 +85,8 @@ def unwatched(conn) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# A source is reported as silent once its last SILENT_AFTER polls hold no `ok`.
+# A source is silent once its last SILENT_AFTER polls hold no `ok` and no `partial`
+# (D27: a short answer is an answer; a board read over many days is not silent).
 # Measured read-only on production on 2026-12-07: three sources on one platform had
 # gone 24 consecutive runs without an `ok`; the nearest below them had gone 6, and had
 # answered six runs earlier. Every threshold was then measured, 1 through 25: 5 and 6
@@ -94,17 +95,17 @@ def unwatched(conn) -> list[dict]:
 # ten days.
 #
 # The first write of this comment said "8 to 24", because 7 had never been measured -
-# the thresholds tried were 5, 8, 10, 15, 20. It was off by one in the direction that
-# makes the margin look narrower than it is.
+# the thresholds tried were 5, 8, 10, 15, 20: off by one, the narrow way.
 SILENT_AFTER = 10
 
 
 def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
-    """Eligible sources whose last `threshold` polls hold no `ok`.
+    """Eligible sources whose last `threshold` polls hold no `ok` and no `partial`.
 
-    For each: how many consecutive runs, newest first, it has gone without an `ok`,
-    the last run that did return one (None if none ever did), and the most recent
-    reason recorded in that stretch.
+    For each: how many consecutive runs, newest first, it has gone without either,
+    the last run that did return one (`last_ok_run`, None if none ever did), and
+    the most recent reason recorded in that stretch. An `empty` poll does not
+    break the count, as before: it is counted with the errors.
 
     This measures SILENCE, not its cause. Refused, switched off, moved and broken all
     look the same from here, so nothing that prints this may name a cause: it says for
@@ -114,15 +115,14 @@ def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
     every run - that is how its return is noticed - and `close_missing` is not
     consulted: a source that has not answered is no evidence that its postings closed.
 
-    The gap this leaves open, on purpose and not closed here: `facets`, `insights` and
-    the dashboard count a posting as open on `closed_run IS NULL` alone, so the
-    postings of a silent source go on being shown as open for as long as it stays
-    silent. The same hole as D15 in docs/improvements-backlog.md (there for a disabled
+    The gap this leaves open, on purpose: `facets`, `insights` and the dashboard count
+    a posting as open on `closed_run IS NULL` alone, so a silent source's postings
+    stay shown as open while it is silent - D15's hole (there for a disabled
     source); closing it is a separate decision.
     """
     silent = []
     for source in verified_sources(conn):
-        # The cursor, not fetchall: the scan stops at the first `ok`, so a source
+        # The cursor, not fetchall: the scan stops at the first answer, so a source
         # that answered last run costs one row instead of its whole history. Measured
         # at 35 sources: 0.7-1.6 s at 3650 runs read whole, under 3 ms this way. The
         # cursor is closed explicitly so no statement is left open behind the loop.
@@ -132,7 +132,7 @@ def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
         runs, last_ok, reason = 0, None, None
         try:
             for poll in polls:
-                if poll["outcome"] == "ok":
+                if poll["outcome"] in ("ok", "partial"):
                     last_ok = poll["run_id"]
                     break
                 runs += 1
@@ -273,14 +273,14 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
     # not retire a posting that may be absent only because the listing was short.
     note = "; ".join([*adapter.notes, *verdict.notes]) or None
     # `partial` turns on whether the listing can be trusted to be the whole board,
-    # not on whether the adapter had something to say. A complete listing with a note
-    # on it is still `ok`: marking it partial would stop this source ever closing a
-    # posting, because close_missing treats partial as unhealthy - permanently, for a
-    # note that recurs every run.
-    if not items:
-        outcome = "empty"
-    elif adapter.incomplete or verdict.partial:
+    # not on whether the adapter had something to say: a complete listing with a note
+    # is still `ok`, as partial would stop it closing for a note that recurs. It is
+    # read before `empty`: no items from a listing the adapter itself calls incomplete
+    # (a Workday board declaring 2 and serving none) is short, not empty (D27 review).
+    if adapter.incomplete or verdict.partial:
         outcome = "partial"
+    elif not items:
+        outcome = "empty"
     else:
         outcome = "ok"
     _record_poll(conn, run_id, source["id"], outcome, 200, len(items), duration,
@@ -684,8 +684,8 @@ def execute_in(conn, config, run_id: int, reporter=None,
         conn.commit()
 
     # After the polls, not in the report literal above: read there, it would miss this
-    # run's own poll, so a source on its tenth run without an `ok` would still print
-    # as FAILED, and one that answered today would still be listed as silent.
+    # run's own poll, so a source on its tenth run without an `ok` or a `partial`
+    # would still print as FAILED, and one that answered today would stay silent.
     report["silent"] = silent_sources(conn)
     report["closed"] = close_missing(conn, run_id)
     # The location tree, rebuilt from the places this run has just written. It lives

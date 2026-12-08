@@ -283,4 +283,19 @@ def test_workday_keyless_beside_keyed_entries_all_deferred_is_a_note_not_a_failu
         "1 advert was not read and not recorded on this poll: the detail budget of 0 "
         "was spent."), adapter.notes[0]
     assert adapter.notes[1] == WD_NOTE_ONE
-    assert adapter.incomplete is True, "set by the keyless entry, not by the deferral"
+    # Set twice over: by the keyless entry, and by the deferral. The variant below
+    # has no keyless entry, so there it can come from the deferral alone.
+    assert adapter.incomplete is True
+
+
+def test_workday_a_deferral_alone_makes_the_listing_incomplete(monkeypatch):
+    """The same board without its keyless entry: nothing else can set `incomplete`,
+    so the deferral does - the poll is `partial` and closes nothing (D27)."""
+    adapter, _ = _wd(monkeypatch, [WD_BOARD[0]])
+    items = adapter.fetch(dict(WD_SOURCE), known_keys=set(), detail_budget=0)
+    assert items == []
+    assert len(adapter.notes) == 1, adapter.notes
+    assert adapter.notes[0].startswith(
+        "1 advert was not read and not recorded on this poll: the detail budget of 0 "
+        "was spent."), adapter.notes[0]
+    assert adapter.incomplete is True, "set by the deferral alone"

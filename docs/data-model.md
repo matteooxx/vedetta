@@ -297,7 +297,10 @@ as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
 - **`source_poll.outcome` has four values, not three: `ok`, `empty`, `partial`, `error`.**
   `partial` means the platform answered and the postings are usable, but the listing was
   demonstrably incomplete (a board that changed while it was paginated, records without
-  a key, or - by the runner's guard - a poll whose keys all changed); it is recorded with a note and blocks closure for that employer
+  a key, adverts left unread past the detail budget - backlog D27 -, a Workday board
+  past this adapter's own page cap, or - by the runner's guard - a poll whose keys
+  all changed), and it is decided before `empty`, so a poll with no items that the
+  adapter calls incomplete is `partial`, not `empty`; it is recorded with a note and blocks closure for that employer
   (`vedetta/run.py:275-288`). `source.health` takes the same four words after a poll, and
   `unknown` before one; `suspect` is never written.
 - **`source_poll.note`**: something survivable worth saying, kept apart from `error`,
@@ -338,8 +341,8 @@ In strength order. Weaker rules never override stronger ones.
 
    As built (`vedetta/run.py`, `close_missing`): an employer's postings are closed only
    when none of its sources polled `error` or `partial` in that run and at least one
-   polled `ok`. A `partial` listing came back short, so a posting absent from it may
-   still be open.
+   polled `ok`. A `partial` listing came back short, or left adverts unread past the
+   detail budget, so a posting absent from it may still be open.
 
 ## Configuration
 

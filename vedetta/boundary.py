@@ -210,17 +210,17 @@ def _key_continuity(items, known) -> Verdict:
 
     The source's first poll has nothing on record and never fires it.
 
-    Stated residual, for a board larger than the detail budget. On the day of a key
-    change, the adapters that read details (workday, smartrecruiters, sitemap) read
-    only `budget` of the now-unknown postings and defer the rest; this poll is
-    `partial` and closes nothing. On the next poll the keys read yesterday are
-    known, come back as re-sightings, and are overlap: that poll is `ok`, and
-    `close_missing` retires every posting of this employer not seen in it - which
-    includes each still-unread posting, whose old key is no longer listed and whose
-    new key has not been read yet. A deferral never sets `incomplete`, so nothing
-    holds those closures back. Such a posting is reopened when its advert is
-    finally read and reconcile rule 2 matches it on title and location; one whose
-    title or location changed too stays closed and is created again as new.
+    A board larger than the detail budget. On the day of a key change, the adapters
+    that read details (workday, smartrecruiters, sitemap) read only `budget` of the
+    now-unknown postings and defer the rest; this poll is `partial` and closes
+    nothing. On the next poll the keys read yesterday are known, come back as
+    re-sightings, and are overlap, so this rule passes - and until 2026-12-08 that
+    poll was `ok` and `close_missing` retired every posting whose new key was still
+    unread. Now a deferral sets `incomplete` (`Adapter.deferred`, D27): every poll
+    of the drain is `partial` and closes nothing, and the first poll that defers
+    nothing is `ok` and closes what is really gone. The same holds when one old key
+    survives and this rule never fires. A posting whose title or location changed
+    with its key is still not matched by reconcile rule 2: it is created as new.
     """
     if not known:
         return PASSES

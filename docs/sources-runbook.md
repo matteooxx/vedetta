@@ -167,7 +167,8 @@ changes four things:
 1. **No detail budget** (`run.py:196`). Normally a poll reads at most 150 new advert
    pages for the adapters that read one per posting; a seeding poll reads all of them,
    so a large SmartRecruiters, Workday or sitemap board is a long run of requests to
-   someone else's server. Know the size first.
+   someone else's server. Know the size first. It also means a first reading never
+   defers an advert, so it is never SHORT for that reason (backlog D27).
 2. **The postings are recorded and labelled but reported as seeded**, not as news
    (`run.py:654`); the digest says `SEEDED <n> existing postings from <m> newly watched
    source(s)` (`digest/render.py:80-87`).
@@ -223,10 +224,10 @@ If all of that holds, set `verified_on` in the production watchlist with a
 and the source counted among the `ok` polls under SOURCE HEALTH (an `ok` source is not
 named there) (`digest/render.py:165-183`). From the second
 run its new postings are reported as news. Notes appear as `NOTE` lines under the
-health section (`digest/render.py:236-240`); a recurring one is a decision for the
+health section (`digest/render.py:237-241`); a recurring one is a decision for the
 operator, not noise to ignore (the sitemap one, backlog D26, is the example). A source
-that fails for `SILENT_AFTER` = 10 runs in a row moves from FAILED to SILENT
-(`run.py:99`).
+with no `ok` and no SHORT poll for `SILENT_AFTER` = 10 runs in a row moves from FAILED
+to SILENT (`run.py:99`); a SHORT day is an answer and restarts the count.
 
 ## 3. Reading a line, and repairing
 
@@ -250,11 +251,13 @@ postings not seen this run: it skips an employer with any `error` or `partial` p
 | FAILED sitemap "the sitemap returned N URLs but none matched job_url_pattern" | The pattern matches nothing | Nothing recorded; nothing closed | The pattern against real URLs in the capture | Configuration only |
 | SHORT with "N posting(s) came without an 'id' ... and not recorded" (and the Workday and SmartRecruiters variants) | A few records have no key and were left out and counted; the rest are fine | The others recorded; **nothing closed for this employer** | Which records and whether it recurs; a record served on every poll keeps the employer SHORT (backlog D25) | If it recurs: the adapter's keying (section 3.1) or accept it knowingly |
 | SHORT with "none of the N keys this poll returned is among the M this source has on record" (R3) | Every key is new: see below | Postings recorded; **nothing closed for this employer that day**; clears by itself next poll (the keys are now known) | Below | Usually nothing |
+| SHORT with "listing was N short of its declared M postings - ... nothing is closed from this poll", or "stopped at this adapter's own page cap of ..." (Workday) | The board served fewer postings than it declares, within a small tolerance (a board changing while it is read), or more than the adapter's page cap. Also when that leaves **0 postings**: such a poll is SHORT, not EMPTY, because the adapter calls the listing incomplete | The postings served recorded; **nothing closed for this employer**, even beside a sibling route that answered `ok` | Whether it recurs | A one-off: nothing. Every day: the page cap (raise `MAX_PAGES`) or a board that no longer serves what it declares (section 3.1) |
+| SHORT with "N adverts were not read and not recorded on this poll: the detail budget of 150 was spent. Nothing of this employer was closed on this poll; a later poll reads them: ..." | More new postings than the detail budget of 150 (Workday, SmartRecruiters, sitemap): the rest were left for later polls, never recorded from the listing alone (`base.py:256-281`, backlog D27). Never on a first poll, which has no budget | The postings read are recorded; **nothing closed for this employer** while any advert is left; it clears by itself the day the backlog is read (about one day per 150) | The count in the note: falling each day is a backlog draining - a board after a change of keys, or a burst of new postings. **The same count every day on a sitemap source** means `job_url_pattern` matches more than 150 pages that never become postings (they are read, spend the budget and are asked again every poll, backlog D26): the source stays SHORT and closes nothing until repaired | A draining backlog: nothing. A constant count on a sitemap source: narrow `job_url_pattern` (configuration only, section 2.3) |
 | NOTE "N job pages matched job_url_pattern but were not recorded - ... - and are asked again next poll" (sitemap) | Matched pages that gave no posting; the poll is still `ok` | Recorded; closes as usual | The counts per cause in the note: 410 and 404 are closed adverts, a markup count is a possible redesign | Nothing, unless the markup count grows: then section 3.1. The open question and the cost are backlog D26 |
 | NOTE "... came without a location / a url / a publication date / an advert body, though each of the last 5 postings first recorded from this source had it" (R4) | The platform may have stopped sending or moved the field | Recorded; closes as usual | The capture of that poll: is the field missing, or renamed | Section 3.1 for a field; nothing for a one-off |
 | NOTE "field drift (R4) not evaluated: reading this source's history failed (...)" | The history query could not read the database | Recorded as it came | The database | Not an adapter matter |
-| EMPTY "a board with no postings, or a wrong identifier" | The platform answered, with no postings | An empty poll is not an error: **an employer with another source that answered `ok` has its postings closed** (`run.py:511-518`) | Is the board really empty? Compare with the site | If it is wrong: the identifier |
-| SILENT "no ok poll for N runs in a row" | The last 10 polls hold no `ok` (`run.py:99`); the line prints the last reason | As the last reason | The last reason it prints | The row of that reason |
+| EMPTY "a board with no postings, or a wrong identifier" | The platform answered, with no postings, and the adapter did not call the listing incomplete (one that did is SHORT with 0 postings and the adapter's note, and closes nothing) | An empty poll is not an error: **an employer with another source that answered `ok` has its postings closed** (`run.py:511-518`) | Is the board really empty? Compare with the site | If it is wrong: the identifier |
+| SILENT "no ok or short poll for N runs in a row" | The last 10 polls hold no `ok` and no `partial` (SHORT) - errors, or empty boards (`run.py:99`, backlog D16 as changed by D27); the line prints the last reason | As the last reason | The last reason it prints | The row of that reason |
 | (nothing: fewer or poorer postings than the site shows) | A change the guard cannot see: a value's format, a key whose meaning changed, an advert body that is never missing from the text (SmartRecruiters, backlog D28) | Recorded | A manual comparison with the site, and the capture | Section 4, then 3.1 |
 
 **R3, "none of the N keys ... on record".** The guard fires when a source has keys on
@@ -264,9 +267,9 @@ record, the poll returns at least two distinct keys and none is on record
 board and every key is new; (2) **the platform changed its ids**; (3) **a small board
 turned over completely in one day**. In none of them is the adapter wrong, as long as the
 new keys are the platform's own. The poll is recorded and `partial` once. On a board
-larger than the detail budget of 150, the postings not yet read are closed on the second
-day and reopen as their adverts are read (backlog D27): look at the digest of the day
-after.
+larger than the detail budget of 150 the postings not yet read are deferred, so the
+following polls are SHORT with the deferral note and close nothing until every advert
+has been read; then the poll is `ok` and only what really went is closed (backlog D27).
 
 ### 3.1 The repair procedure
 
@@ -316,7 +319,8 @@ then matched by its normalised title and location (`reconcile`'s second rule,
 `run.py:356-367`) if both are unchanged; otherwise it is created again and reported as
 news, and the old record, no longer seen, is closed. On an adapter that reads a detail page
 per new posting, every changed key is also a detail read against the budget of 150, so on a
-larger board the rest is deferred and closed the next day (backlog D27). Only a test that
+larger board the rest is deferred and the source is SHORT, closing nothing, until all
+are read (backlog D27). Only a test that
 pins a key's exact value notices it, as `test_workday_keys_recorded_before_are_byte_identical`
 does; nothing else sees both forms at once. So every repair must show that the key function maps every input it
 used to map to the same output; only inputs that previously produced no usable key may
@@ -349,7 +353,7 @@ How to show it:
 platform and nothing can map them. The guard marks the day (R3, section 3); the adapter
 is not wrong if the new ids are the platform's own, and there is nothing to repair.
 Postings whose title and location are unchanged are matched to their earlier record by
-`reconcile`'s second rule; the rest are created again (`boundary.py:211-226` states the
+`reconcile`'s second rule; the rest are created again (`boundary.py:213-223` states the
 consequences for a board larger than the detail budget).
 
 ## 5. Adding a platform

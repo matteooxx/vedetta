@@ -87,10 +87,10 @@ CREATE TABLE IF NOT EXISTS source_poll (
   run_id      INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
   source_id   INTEGER NOT NULL REFERENCES source(id) ON DELETE CASCADE,
   -- ok | empty | partial | error. `partial` means the platform answered and the
-  -- postings are usable, but the listing was demonstrably incomplete - a large board
-  -- that changed while being paginated. Kept distinct from `error` because a failure
-  -- notice that is usually nothing teaches the reader to skip failure notices, and
-  -- kept distinct from `ok` because nothing may be closed on an incomplete listing.
+  -- postings are usable, but the listing was demonstrably incomplete (a large board
+  -- that changed while being paginated) or adverts were left unread past the detail
+  -- budget. Apart from `error`: a failure notice that is usually nothing teaches the
+  -- reader to skip them; from `ok`: nothing may close on an incomplete listing.
   outcome     TEXT NOT NULL,
   http_status INTEGER,
   item_count  INTEGER,
