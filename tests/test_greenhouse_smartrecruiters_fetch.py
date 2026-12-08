@@ -633,6 +633,30 @@ def test_greenhouse_a_board_where_no_job_has_an_id_is_a_failure_not_an_empty_boa
         adapter.fetch(dict(identifier="bottega"))
 
 
+def test_greenhouse_a_falsy_id_is_still_a_key_and_only_none_is_keyless(monkeypatch):
+    """Only a missing or null id is keyless. An id of 0 is a key like any other,
+    and `str()` of it is what has always been recorded."""
+    board = [dict(id=0, title="Zero"), dict(id="abc", title="Letters"),
+             dict(id=7, title="Seven")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["0", "abc", "7"]
+    assert adapter.notes == []
+    assert adapter.incomplete is False
+
+
+def test_greenhouse_an_empty_string_id_is_emitted_unchanged(monkeypatch):
+    # The adapter does not decide what an empty key means: it passes `str(id)` on as
+    # it always has. The runner's guard (R1, `vedetta/boundary.py`) refuses a poll
+    # carrying an empty key, so that is where this is dealt with.
+    board = [dict(id="", title="Blank"), dict(id=8, title="Eight")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["", "8"]
+    assert adapter.notes == []
+    assert adapter.incomplete is False
+
+
 def test_greenhouse_an_empty_board_is_still_empty(monkeypatch):
     adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=[])))
     assert adapter.fetch(dict(identifier="bottega")) == []

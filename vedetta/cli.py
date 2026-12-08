@@ -7,6 +7,8 @@
                           (never inside the project root; on a copy only)
     vedetta replay DIR    the current adapters on those captures: no network, no
                           database; per source identical, differs or not replayable
+    vedetta replay DIR --guard  the same, plus whether the runner's guard would
+                          refuse each replayed poll
     vedetta check         read-only integrity report
     vedetta dedupe        postings stored twice because a source answered twice
     vedetta relabel       re-apply rules and profile to stored postings
@@ -22,6 +24,7 @@ import sys
 from pathlib import Path
 
 from . import backfill as backfill_mod
+from . import boundary as boundary_mod
 from . import config as config_mod
 from . import db as db_mod
 from . import dedupe as dedupe_mod
@@ -484,7 +487,10 @@ def cmd_replay(args) -> int:
     if not directory.is_dir():
         print(f"no such directory: {directory}", file=sys.stderr)
         return 2
-    outcomes = capture_mod.replay(directory)
+    # The guard is the runner's own function, handed to replay: capture.py lives in
+    # adapters/ and may not import vedetta's side of the boundary.
+    guard = boundary_mod.check if args.guard else None
+    outcomes = capture_mod.replay(directory, guard=guard)
     if not outcomes:
         print(f"no capture (*{capture_mod.CAPTURE_SUFFIX}) in {directory}",
               file=sys.stderr)
@@ -493,9 +499,16 @@ def cmd_replay(args) -> int:
         print(f"{outcome.name}: {outcome.status}")
         for line in outcome.details:
             print(f"    {line}")
+        if outcome.guard is not None:
+            print(f"    guard: {outcome.guard}")
     identical = sum(1 for o in outcomes if o.status == "identical")
     print()
     print(f"{identical} of {len(outcomes)} source(s) identical")
+    if args.guard:
+        trips = sum(1 for o in outcomes if o.guard_trips)
+        print(f"{trips} of {len(outcomes)} source(s) would be refused by the guard")
+        if trips:
+            return 1
     return 0 if identical == len(outcomes) else 1
 
 
@@ -575,6 +588,10 @@ def main(argv=None) -> int:
         "replay", help="run the current adapters on captures from run --record, "
                        "with no network and no database")
     replay_parser.add_argument("directory", metavar="DIR")
+    replay_parser.add_argument(
+        "--guard", action="store_true",
+        help="also say, per source, whether the runner's guard would refuse the "
+             "replayed poll (exit 1 if any would)")
     replay_parser.set_defaults(func=cmd_replay)
 
     sub.add_parser("check").set_defaults(func=cmd_check)

@@ -59,6 +59,8 @@ from pathlib import Path
 
 import httpx
 
+from .base import AdapterError
+
 # The one name pattern every capture file has, and the one `.gitignore` ignores.
 CAPTURE_SUFFIX = ".vedetta-capture.json"
 FORMAT = 1
@@ -269,7 +271,11 @@ class Recorder:
 
     def write(self, run_id: int, source: dict, known_keys, detail_budget,
               captured_on: str, transport: RecordingTransport, items, adapter,
-              error: BaseException | None) -> Path:
+              error: BaseException | None,
+              refused: BaseException | None = None) -> Path:
+        """`result` is always the adapter's own output. `refused` is the runner's
+        guard refusing that output; it is kept apart, in `guard`, so that replay -
+        which compares `result` only - can still find the adapter unchanged."""
         document = {
             "format": FORMAT,
             "captured_on": captured_on,
@@ -278,6 +284,7 @@ class Recorder:
             "detail_budget": detail_budget,
             "exchanges": transport.exchanges,
             "result": result_record(items, adapter, error),
+            "guard": error_record(refused),
         }
         # Serialised BEFORE the file is opened, so a value JSON cannot hold raises
         # here and leaves no half-written capture behind.
@@ -335,6 +342,12 @@ class ReplayOutcome:
     name: str
     status: str            # "identical", "differs", "not replayable"
     details: list[str] = field(default_factory=list)
+    # Only with a guard (`replay --guard`): its verdict on the replayed items, and
+    # whether the poll would have been refused by it.
+    guard: str | None = None
+    guard_trips: bool = False
+    # (items, error) as the replay produced them, for the guard. Not compared.
+    replayed: tuple = field(default=(None, None), repr=False, compare=False)
 
 
 def _by_key(items: list[dict], skip) -> dict[str, list[dict]]:
@@ -394,9 +407,46 @@ def _short(value, limit: int = 300) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-def replay_capture(document: dict, name: str, today: str | None = None) -> ReplayOutcome:
+def _guard_verdict(guard, items, error, known) -> tuple[str, bool]:
+    """What `guard` - the runner's own check, passed in - says of the replayed items.
+
+    Passed in rather than imported: it is vedetta's side of the boundary
+    (`vedetta/boundary.py`), and this module may import only the standard library,
+    httpx and its siblings (contract rule 5).
+    """
+    if error is not None:
+        return ("not evaluated: the adapter itself raised, so the poll is an error "
+                "before the guard is reached"), False
+    try:
+        guard(items, set(known or ()))
+    except AdapterError as exc:
+        return f"would fail: {exc}", True
+    except Exception as exc:  # a fault in the guard ends this verdict, not the replay
+        # Counted as a trip: nothing was proven about this source.
+        return f"could not be evaluated: {type(exc).__name__}", True
+    return "passes", False
+
+
+def replay_capture(document: dict, name: str, today: str | None = None,
+                   guard=None) -> ReplayOutcome:
     """Run the current adapter on one capture and compare. No network, no database:
-    the adapter's only transport is the recording."""
+    the adapter's only transport is the recording.
+
+    `guard`, when given, is called as the runner calls it, `guard(items, known_keys)`,
+    on the REPLAYED items and the capture's known keys."""
+    outcome = _replay_capture(document, name, today)
+    if guard is None:
+        return outcome
+    if outcome.status == "not replayable":
+        outcome.guard = "not evaluated: not replayable"
+        return outcome
+    items, error = outcome.replayed
+    outcome.guard, outcome.guard_trips = _guard_verdict(
+        guard, items, error, document.get("known_keys"))
+    return outcome
+
+
+def _replay_capture(document: dict, name: str, today: str | None) -> ReplayOutcome:
     from . import ADAPTERS  # the registry itself, read at call time
 
     source = document["source"]
@@ -437,15 +487,20 @@ def replay_capture(document: dict, name: str, today: str | None = None) -> Repla
         details.append(f"{', '.join(skip)}: not comparable: relative date (captured "
                        f"{document.get('captured_on')}, replayed {today})")
     if lines:
-        return ReplayOutcome(name, "differs", lines + details)
-    if skip:
+        outcome = ReplayOutcome(name, "differs", lines + details)
+    elif skip:
         # Not "identical": two fields were not compared, and identical means exact.
-        return ReplayOutcome(name, "identical except fields not comparable", details)
-    return ReplayOutcome(name, "identical", [])
+        outcome = ReplayOutcome(name, "identical except fields not comparable", details)
+    else:
+        outcome = ReplayOutcome(name, "identical", [])
+    outcome.replayed = (items, error)
+    return outcome
 
 
-def replay(directory: str | Path, today: str | None = None) -> list[ReplayOutcome]:
-    """Replay every capture in `directory`, with `time.sleep` stubbed throughout."""
+def replay(directory: str | Path, today: str | None = None,
+           guard=None) -> list[ReplayOutcome]:
+    """Replay every capture in `directory`, with `time.sleep` stubbed throughout.
+    `guard`: see `replay_capture`."""
     paths = sorted(Path(directory).glob(f"*{CAPTURE_SUFFIX}"))
     outcomes: list[ReplayOutcome] = []
     real_sleep = time.sleep
@@ -458,10 +513,13 @@ def replay(directory: str | Path, today: str | None = None) -> list[ReplayOutcom
                 name = (f"{source.get('employer_name', '?')} ({source.get('platform')}, "
                         f"source {source.get('id')}) [{path.name}]")
             except (OSError, ValueError, KeyError, TypeError) as exc:
-                outcomes.append(ReplayOutcome(path.name, "not replayable",
-                                              [f"unreadable capture: {exc}"]))
+                unreadable = ReplayOutcome(path.name, "not replayable",
+                                           [f"unreadable capture: {exc}"])
+                if guard is not None:
+                    unreadable.guard = "not evaluated: not replayable"
+                outcomes.append(unreadable)
                 continue
-            outcomes.append(replay_capture(document, name, today))
+            outcomes.append(replay_capture(document, name, today, guard))
     finally:
         time.sleep = real_sleep
     return outcomes

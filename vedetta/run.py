@@ -14,6 +14,7 @@ import json
 import time
 from datetime import date, datetime, timezone
 
+from . import boundary
 from . import places as places_mod
 from . import placetree as placetree_mod
 from .skills import SkillMatcher
@@ -189,6 +190,9 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
     # is nothing here that can fail and nothing gained by doing it later.
     adapter = adapter_cls()
     keys = None
+    # What the adapter returned, set only once fetch has returned: in the `except`
+    # below it tells a refusal by the guard from a failure of the adapter itself.
+    fetched = None
     budget = None if seeding else 150
     if recorder is not None:
         transport = recorder.attach(adapter)
@@ -212,6 +216,11 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
             detail_budget=budget,
             progress=on_progress,
         )
+        fetched = items
+        # What may reach reconcile (`boundary.py`): a key that no longer identifies
+        # one opening, or a poll none of whose items can be placed, raises here and
+        # is recorded below as an `error` poll, with nothing recorded or closed.
+        boundary.check(items, keys)
     except AdapterError as exc:
         # The notes go in HERE too, and that is the point of this branch's existence
         # being spelled out at all. They used to be recorded only on the way out of a
@@ -227,8 +236,15 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
                      "; ".join(adapter.notes) or None)
         _set_health(conn, source["id"], "error")
         if recorder is not None:
-            recorder.write(run_id, source, keys, budget, captured_on, transport,
-                           None, adapter, exc)
+            if fetched is not None:
+                # The guard refused, not the adapter: the capture keeps the adapter's
+                # own output, so a later repair can be proven on it by replay, and
+                # the refusal beside it.
+                recorder.write(run_id, source, keys, budget, captured_on, transport,
+                               fetched, adapter, None, refused=exc)
+            else:
+                recorder.write(run_id, source, keys, budget, captured_on, transport,
+                               None, adapter, exc)
         # The note is RETURNED as well as recorded, because the digest is built from
         # what this function returns, not from the table. Returning None here is how
         # the reader came to see "FAILED Zendesk (workday)" with no reason under it for
