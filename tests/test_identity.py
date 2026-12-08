@@ -268,8 +268,14 @@ SITEMAP = ("<urlset><url><loc>https://jobs.example.invalid/job/1</loc></url>"
 
 def _board(request: httpx.Request) -> httpx.Response:
     """One small board per platform: two postings each where the platform has a
-    second request per posting, and every advert answering 404."""
+    second request per posting, and every advert answering 404 - except the
+    sitemap's two job pages, which carry a JobPosting: a sitemap whose every read
+    page fails raises (plan step 5), and this test counts requests, not failures."""
     path = request.url.path
+    if request.url.host == "jobs.example.invalid" and path.startswith("/job/"):
+        return httpx.Response(200, text=(
+            '<script type="application/ld+json">{"@type": "JobPosting", '
+            '"title": "Cellar Hand"}</script>'))
     if request.method == "POST":
         return httpx.Response(200, json={"total": 2, "jobPostings": [
             {"title": "A", "externalPath": "/job/A"},
