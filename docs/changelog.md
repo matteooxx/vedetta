@@ -1122,4 +1122,6 @@ the same counts on the same three sources (7, 14 and 4 pages); the alternative a
 price stay in D26. The thresholds stay as calibrated (key-change floor 2; field-drift
 history 5 and minimum 1), to be revisited if they prove noisy in production (D27, D28).
 `AGENTS.md` at the repository root exists by the operator's choice of a tool-neutral
-file.
+file. Two standing rules were added to it by the operator's decision of the same day:
+history is never rewritten, and a human commits, pushes, merges, builds images and
+deploys.

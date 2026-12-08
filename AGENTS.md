@@ -25,8 +25,10 @@ and sends one email. The repository is public; the data it works on is not.
 - A key already recorded must stay byte-identical (runbook section 4).
 - A change is proven by tests, each shown to fail under a mutation, and by replay.
 - Whoever wrote a change does not approve it.
-- History of a pushed branch is never rewritten; correct forward.
-- A human commits and deploys: do neither unless the operator says so each time.
+- History is never rewritten: undo with a revert, resolve a conflict with a merge,
+  never a rebase.
+- A human commits, pushes, merges, builds images and deploys: do none of these unless the
+  operator says so each time.
 
 ## Running the suite
 
