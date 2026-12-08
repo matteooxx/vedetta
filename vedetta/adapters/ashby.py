@@ -63,8 +63,8 @@ class AshbyAdapter(Adapter):
                     http_status=404,
                 )
             if response.status_code != 200:
-                raise AdapterError(f"HTTP {response.status_code}",
-                                   http_status=response.status_code)
+                # `HTTP <status>`, naming a bot challenge when the answer was one.
+                raise self.status_error(response)
             try:
                 payload = response.json()
             except ValueError as exc:

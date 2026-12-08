@@ -1125,3 +1125,25 @@ history 5 and minimum 1), to be revisited if they prove noisy in production (D27
 file. Two standing rules were added to it by the operator's decision of the same day:
 history is never rewritten, and a human commits, pushes, merges, builds images and
 deploys.
+
+## 2026-12-08 — a refusal that is a bot challenge is called one: built, not deployed
+
+Measured on the real captures of 2026-12-08, sending nothing: seven polls on one
+platform were refused at their first request over two runs, and every one of those
+answers was a 429 with no `Retry-After`, about 28.7 kB of `text/html`, `server:
+cloudflare` and the response header `cf-mitigated: challenge`. That header is the CDN
+saying it served a bot challenge - a refusal of the address or client, not a rate limit.
+The record said only "refused with 429 and no Retry-After", which names the status and
+hides what happened.
+
+Now, when a refused response carries `cf-mitigated` (the name in any letter case; its
+value quoted and, since it comes from the network, stripped of anything unprintable and of
+surrounding spaces and capped at 40 characters; a value left empty counts as no header),
+the note says the request was answered with a bot challenge and was therefore not asked
+again, once however many requests it sums; and the poll's error reads `HTTP 429: a bot
+challenge (response header cf-mitigated: "challenge") - a refusal of this address or
+client, not a request to wait` instead of `HTTP 429`, in the four adapters that raise
+`HTTP <status>` (a 403 challenge is named the same way). Without the header both texts are
+what they were, byte for byte. No new outcome, column or retry rule: such a poll is
+FAILED, and SILENT after ten runs, exactly as before. A capture of a challenged poll now
+replays as `differs`, in its notes and error text only. Not deployed.

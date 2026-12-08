@@ -225,8 +225,8 @@ class _SRDetailResponse:
     """A detail answer that also has `headers`, which `_Response` above does not.
 
     No stand-in in the suite needed them until now: `retrying` reads
-    `response.headers` only inside `_retry_after` (`base.py:66`), which is reached
-    past the `status not in RETRY_ON` check (`base.py:286`), and every other stand-in
+    `response.headers` only inside `_retry_after` (`base.py:91`), which is reached
+    past the `status not in RETRY_ON` check (`base.py:389`), and every other stand-in
     answers 200 or 404. A 429 reaches it, so this one carries them.
     """
 
@@ -272,7 +272,7 @@ def no_waiting(monkeypatch):
     """Record the backoff instead of serving it.
 
     `retrying` sleeps BACKOFF, doubled each time, between attempts
-    (`base.py:312`); without this the second test waits 4.5 real seconds. Copied from
+    (`base.py:416`); without this the second test waits 4.5 real seconds. Copied from
     tests/test_retry_and_user_agent.py, which patches the same one place.
     """
     from vedetta.adapters import base as base_mod
@@ -349,8 +349,8 @@ def test_smartrecruiters_an_advert_that_never_connects_leaves_the_poll_ok(
     """Three dropped connections cost one posting its labels, not the employer its day.
 
     This is the case that needs `AdapterError` caught in `_detail`. `retrying` RAISES
-    it only when the transport fails on the last attempt (`base.py:281-282`); a run of
-    5xx answers is returned instead (`base.py:286-289`), so a 5xx stand-in would leave
+    it only when the transport fails on the last attempt (`base.py:384-385`); a run of
+    5xx answers is returned instead (`base.py:389-392`), so a 5xx stand-in would leave
     the catch unproven. Without the catch the exception reaches `run.poll`, the source
     is recorded `error`, the digest reports the employer as failing, and
     `close_missing` will not retire any of its postings - all for one advert.
@@ -378,7 +378,7 @@ def test_smartrecruiters_an_advert_that_never_connects_leaves_the_poll_ok(
 # downstream yet, which is exactly why it needs its own test.
 #
 # `None` means one thing: the transport failed on the last attempt and `retrying`
-# raised `AdapterError` (`base.py:281-282`). Everything else carries the status the
+# raised `AdapterError` (`base.py:384-385`). Everything else carries the status the
 # platform answered with. The trap this pins is the one that was live until Window 2:
 # `_detail` handled a malformed body in the SAME `except` clause as a transport
 # failure, so a 200 whose JSON is broken came back indistinguishable from silence -
@@ -391,7 +391,7 @@ class _Advert:
     """One canned answer to an advert request.
 
     It carries `headers` because `retrying` reads them through `_retry_after`
-    (`base.py:66`) for any status in `RETRY_ON`, and 503 below is one.
+    (`base.py:91`) for any status in `RETRY_ON`, and 503 below is one.
     """
 
     def __init__(self, status, unparsable=False, payload=None):
@@ -485,7 +485,7 @@ def test_an_advert_that_answers_a_non_200_keeps_that_status(reads, status, reque
     """A non-200 keeps its own status, which is the other half of the contract.
 
     The 503 case is the one worth spelling out: a run of 5xx that lasts past the last
-    attempt is RETURNED by `retrying` (`base.py:286-289`), not raised, so it has a
+    attempt is RETURNED by `retrying` (`base.py:389-392`), not raised, so it has a
     real status of its own. Collapsing it to `None` would file a board that answered
     "temporarily unavailable" three times as a board we never reached.
     """

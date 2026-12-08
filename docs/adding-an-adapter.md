@@ -26,7 +26,7 @@ posting needs a second request for its text.
   uses (`greenhouse.py:21-22`). The runner looks the adapter up by that string
   (`run.py:173`, `config.py:160`).
 - The class is built with **no arguments** (`run.py:191`).
-- `fetch` has this signature (`base.py:410-412`), and the runner passes all four
+- `fetch` has this signature (`base.py:437-439`), and the runner passes all four
   (`run.py:213-218`):
 
   ```python
@@ -48,7 +48,7 @@ posting needs a second request for its text.
   `greenhouse.py:43-47`). It is recorded as an `error` poll (`run.py:228-256`); any other
   exception is recorded too (`run.py:257-266`).
 - To say something that went oddly without going wrong, `self.note(...)`
-  (`base.py:271-280`). `incomplete=True` additionally says the listing may be short: the
+  (`base.py:283-292`). `incomplete=True` additionally says the listing may be short: the
   poll is recorded `partial` (`run.py:282`) and `close_missing` closes nothing for that
   employer (`run.py:511-518`).
 
@@ -99,7 +99,7 @@ editing that file.
 
 Only for a key that is in `known_keys`, when you are *not* re-reading its page: emit
 `RawPosting(platform_key=key, title="", url=url, resighting=True)`
-(`base.py:423-428`; `smartrecruiters.py:61-63`, `sitemap.py:120-121`,
+(`base.py:450-455`; `smartrecruiters.py:61-63`, `sitemap.py:120-121`,
 `workday.py:101-103`). The runner then keeps the posting open, creates nothing, and carries
 the previous content hash forward (`run.py:327-336`, `run.py:404-418`).
 
@@ -118,7 +118,7 @@ prints them (`digest/render.py:236-240`).
 
 ## 5. `text`: leaving it empty is a choice
 
-`text` is what the body rules and the skill matcher read (`base.py:435-437`). Leave it
+`text` is what the body rules and the skill matcher read (`base.py:462-464`). Leave it
 empty and **they read the title instead**: `run.py:640-642` substitutes the title and
 labels the stored row `title-fallback`; the engine's `body` is then that title
 (`labels/engine.py:123-126`). Rules scoped `field: title` are unaffected.
@@ -138,7 +138,7 @@ loop in `backfill` that counts each posting as `with_text`, `without_text` or
 `unreadable`).
 
 Past the detail budget a new posting is **deferred** with `self.deferred(url, detail_budget)`
-(`base.py:244`, `444-445`), never emitted from the listing alone.
+(`base.py:256`, `471-472`), never emitted from the listing alone.
 
 ## 6. The contract, in five rules
 
@@ -148,7 +148,7 @@ and fifth by tests that run over `ADAPTERS`; the fourth by the adapters' own cod
 all five of them (Greenhouse, SmartRecruiters, Ashby and Workday count keyless records,
 the sitemap adapter counts unread pages), and by a contract test for three of them
 (Greenhouse, SmartRecruiters and Workday). Rules 3 and 4 are also worded in the
-docstring of `Adapter.fetch` (`base.py:410`).
+docstring of `Adapter.fetch` (`base.py:437`).
 
 1. **Each opening has one non-empty `platform_key`, and two items with the same key are
    the same opening.** Enforced by R1 (`boundary.py:154-178`). Exact duplicates are

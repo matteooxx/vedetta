@@ -35,7 +35,7 @@ POLITE_DELAY = 0.25
 # listing entry carried no `externalPath` and so has no advert to ask for.
 #
 # It exists because `None` is spoken for and must stay so: `None` means a request was
-# sent and the transport failed on every attempt (`base.py:281-282`), which a caller
+# sent and the transport failed on every attempt (`base.py:384-385`), which a caller
 # re-reading adverts files as "we never heard back". Saying that about an entry nobody
 # asked about would report a row as unreachable that was never reached for.
 #
@@ -166,8 +166,8 @@ class WorkdayAdapter(Adapter):
                     "endpoint not found (404) - the tenant or site name is wrong, "
                     "not the employer quiet", http_status=404)
             if response.status_code != 200:
-                raise AdapterError(f"HTTP {response.status_code}",
-                                   http_status=response.status_code)
+                # `HTTP <status>`, naming a bot challenge when the answer was one.
+                raise self.status_error(response)
             try:
                 payload = response.json()
             except ValueError as exc:
@@ -249,7 +249,7 @@ class WorkdayAdapter(Adapter):
         * an `int`, which includes a 200 whose body would not parse - that is a 200
           that held no advert, not a silence;
         * `None`, and only this, when the transport failed on the last attempt and
-          `retrying` raised `AdapterError` (`base.py:281-282`), so that no response
+          `retrying` raised `AdapterError` (`base.py:384-385`), so that no response
           was ever in hand;
         * `NOT_ASKED`, when the entry has no `externalPath` and there was no advert to
           ask for - no request is made at all. This is the case `None` must not be

@@ -47,7 +47,7 @@ class GreenhouseAdapter(Adapter):
                     http_status=404,
                 )
             if response.status_code != 200:
-                raise AdapterError(f"HTTP {response.status_code}", http_status=response.status_code)
+                raise self.status_error(response)
 
             try:
                 payload = response.json()

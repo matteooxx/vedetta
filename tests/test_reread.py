@@ -21,7 +21,7 @@ How this file is built, and why:
   or not something was written somewhere the test never looked;
   `tests/test_relabel.py:771-774` is the pattern.
 * rows that go through `retrying`'s backoff use `no_waiting`, or the test sleeps
-  4.5 real seconds per row (`adapters/base.py:312`).
+  4.5 real seconds per row (`adapters/base.py:416`).
 """
 from __future__ import annotations
 
@@ -172,7 +172,7 @@ class _Detail:
     """One canned answer to an advert request.
 
     `headers` is real because `retrying` reads `Retry-After` off it through
-    `_retry_after` (`base.py:66`) for every status in RETRY_ON, and 429 and 503 are
+    `_retry_after` (`base.py:91`) for every status in RETRY_ON, and 429 and 503 are
     both in it. Empty here: a 429 with no `Retry-After` is the refusal this command
     was built for.
     """
@@ -228,7 +228,7 @@ PLACE_NO_ADVERT = _Detail(200, {"jobPostingInfo": {
 
 @pytest.fixture
 def no_waiting(monkeypatch):
-    """Record the backoff instead of serving it (`base.py:312`)."""
+    """Record the backoff instead of serving it (`base.py:416`)."""
     from vedetta.adapters import base as base_mod
 
     slept: list[float] = []
@@ -388,7 +388,7 @@ def test_the_seven_rows(tmp_path, monkeypatch, no_waiting, answers, bucket,
 
     Row three, `503, 503, then 429`, is what the first design of this classifier got
     wrong: it classified by `self.refusals`, which `retrying` never appends to when
-    the 429 arrives on the LAST attempt (`base.py:286-289`), so a board that refused
+    the 429 arrives on the LAST attempt (`base.py:389-392`), so a board that refused
     us filed as a board with no advert.
     """
     conn, cfg = _setup(tmp_path, monkeypatch, workday=[_thin_workday()])

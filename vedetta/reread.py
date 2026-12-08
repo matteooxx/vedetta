@@ -64,7 +64,7 @@ THREE LIMITS OF THAT RULE, stated rather than hidden:
 * a 429 carrying a usable `Retry-After` followed by a 5xx or a transport failure
   files as "not heard" rather than "refused", which is right under this project's
   semantics, where a 429 with `Retry-After` is a throttle and not a refusal
-  (`base.py:40-48`);
+  (`base.py:72-80`);
 * cutting the other way, a 429 with a usable `Retry-After` on all three attempts
   ends as a final 429 and files as "still refused", although it was throttled three
   times and never refused.
@@ -72,7 +72,7 @@ THREE LIMITS OF THAT RULE, stated rather than hidden:
 The status rule cannot tell those apart. That is the price of deciding on the status
 alone, and it is the accepted price: two designs that tried to do better were both
 wrong - one classified by `self.refusals`, which is empty whenever the last attempt
-is the 429 (`base.py:286-289`), and one treated a missing status as a refusal, which
+is the 429 (`base.py:389-392`), and one treated a missing status as a refusal, which
 reports a board we never reached as a board that said no.
 
 `NOT_ASKED` (`workday.py:59`) gets a bucket of its own rather than a share of "still

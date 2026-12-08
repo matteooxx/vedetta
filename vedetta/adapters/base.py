@@ -178,6 +178,8 @@ class Adapter:
         self.incomplete = False
         self.refusals: list[str] = []
         self._refusal_note: int | None = None
+        # The `cf-mitigated` values of the refusals that carried one, in order.
+        self.challenges: list[str] = []
         self.deferrals: list[str] = []
         self._deferral_note: int | None = None
         # Which profile of IDENTITIES this adapter's requests go out under. None until
@@ -209,7 +211,7 @@ class Adapter:
                 f"name is refused rather than read as the default")
         self.identity = name
 
-    def refused(self, what: str) -> None:
+    def refused(self, what: str, challenge: str | None = None) -> None:
         """A request refused outright, summed up into ONE note rather than many.
 
         Two reasons it works this way and not by adding a note each time.
@@ -224,8 +226,14 @@ class Adapter:
         implement `notes` and `incomplete` and nothing else, by design, and a new
         method here would break twenty-four of them while testing nothing extra. The
         same reasoning the `retrying` docstring gives for taking a callable.
+
+        `challenge` is the response's `cf-mitigated` value when it had one
+        (`_challenge`). The note then says, once however many refusals it sums, that
+        the answer was a bot challenge; without one the sentence is what it was.
         """
         self.refusals.append(what)
+        if challenge is not None:
+            self.challenges.append(challenge)
         n = len(self.refusals)
         examples = ", ".join(self.refusals[:2])
         rest = f" and {n - 2} more" if n > 2 else ""
@@ -233,8 +241,12 @@ class Adapter:
             subject, tail = "1 request was", "it was"
         else:
             subject, tail = f"{n} requests were", "they were"
-        line = (f"{subject} refused with 429 and no Retry-After, so {tail} not "
-                f"asked again: {examples}{rest}")
+        said = f"{subject} refused with 429 and no Retry-After"
+        if self.challenges:
+            which = ("answered with" if len(self.challenges) == n
+                     else f"{len(self.challenges)} of them with")
+            said += f", {which} {_challenged(self.challenges[0])}"
+        line = f"{said}, so {tail} not asked again: {examples}{rest}"
         if self._refusal_note is None:
             self._refusal_note = len(self.notes)
             self.notes.append(line)
@@ -395,7 +407,8 @@ class Adapter:
                     # absent. Stopping early must not also stop saying so.
                     self.refused(
                         what + (f" (after {', '.join(shrugged_off)})"
-                                if shrugged_off else ""))
+                                if shrugged_off else ""),
+                        challenge=_challenge(response))
                     return response
                 shrugged_off.append(f"HTTP {response.status_code}")
                 wait = asked_to_wait or delay
@@ -406,6 +419,20 @@ class Adapter:
         # Unreachable: the loop either returns or raises on its last pass. Spelled out
         # so a future change to the range cannot fall off the end returning None.
         raise AdapterError("retry loop ended without a response")
+
+    def status_error(self, response) -> AdapterError:
+        """The error for a response whose status the adapter does not accept.
+
+        `HTTP <status>`, exactly as the adapters always raised it - and, when the
+        response was a bot challenge (`cf-mitigated`), what it was, so the poll's own
+        error says it and not only its note. Any status: a 403 challenge is the same
+        refusal as a 429 one.
+        """
+        text = f"HTTP {response.status_code}"
+        challenge = _challenge(response)
+        if challenge is not None:
+            text += f": {_challenged(challenge)}"
+        return AdapterError(text, http_status=response.status_code)
 
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = None,
@@ -487,3 +514,37 @@ def normalise(value: str | None) -> str:
     text = _BRACKET_SUFFIX.sub("", text)
     text = _PUNCT.sub(" ", text)
     return _WS.sub(" ", text).strip().lower()
+
+
+# The response header a CDN sets when what it served was a bot challenge, not the page.
+# Measured on 2026-12-08 on real captures: every refused first request of seven polls
+# on one platform, over two runs, was a 429 with no Retry-After, about 28.7 kB of
+# text/html, `server: cloudflare` and `cf-mitigated: challenge`. That is the CDN
+# saying it refused this address or client - not a rate limit, and nothing waiting
+# would change - so the record says so instead of only naming the status.
+CHALLENGE_HEADER = "cf-mitigated"
+# How much of its value a note quotes. It comes from the network: capped, and stripped
+# of anything that is not printable, so it cannot break a line of the digest.
+CHALLENGE_QUOTE = 40
+
+
+def _challenge(response) -> str | None:
+    """The `cf-mitigated` value, cleaned and capped, or None when it is absent or empty.
+
+    The name is compared case-insensitively by hand rather than through httpx's own
+    mapping, so a stand-in response with plain-dict headers is read the same way."""
+    for name, value in (getattr(response, "headers", None) or {}).items():
+        if str(name).lower() == CHALLENGE_HEADER:
+            text = "".join(ch for ch in str(value) if ch.isprintable()).strip()
+            if not text:
+                # Present but empty says nothing about what the answer was.
+                return None
+            if len(text) > CHALLENGE_QUOTE:
+                text = text[:CHALLENGE_QUOTE] + "..."
+            return text
+    return None
+
+
+def _challenged(value: str) -> str:
+    return (f"a bot challenge (response header {CHALLENGE_HEADER}: \"{value}\") - a "
+            f"refusal of this address or client, not a request to wait")
