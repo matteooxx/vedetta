@@ -19,8 +19,9 @@ posting within the detail budget - past it the posting is deferred and the poll 
 partial. The location filter of the listing is not used: it was measured unreliable,
 and a filter that drops postings is a board that looks smaller than it is.
 
-What this adapter knows of the platform is one set of read-only measurements: whatever
-they did not show is read conservatively, and each such place says so.
+What this adapter knows of the platform is one set of read-only measurements and one
+trial against the real board (2026-12-09): whatever they did not show is read
+conservatively, and each such place says so.
 """
 from __future__ import annotations
 
@@ -48,8 +49,8 @@ MAX_BACK_OFFS = 4
 # full steps, and a poorer view that comes back is caught by the link check.
 RECENT = 4
 # How many times the top of the listing is asked again at the end of a walk that
-# never read it on the fullest view seen (`_list`). With the fuller view answering a
-# share p of requests, the chance its top is never read is (1-p)^(1+TOP_AGAIN) - the
+# never read it on an answer with the largest count (`_list`). With such answers a
+# share p of requests, the chance none is met at the top is (1-p)^(1+TOP_AGAIN) - the
 # walk's first page and the re-asks - and each miss with a posting on record unseen
 # (any closure) makes the poll SHORT: at p 0.3 about 24 polls in 100 with 3, 3 to 4
 # with 8, at the cost of under one request on average.
@@ -135,21 +136,26 @@ class EightfoldAdapter(Adapter):
               progress, known: set[str] = frozenset()) -> tuple[list[dict], int]:
         """Every keyed position once, in the board's order, and the keyless count.
 
-        **What the walk has to survive.** The board was measured serving two views of
-        its listing, alternating between requests seconds apart: the same list, one
-        with a few more postings at the top (`count` read N, then N+k, then N...). A
-        walk by fixed offsets loses up to k positions each time the answers go from
-        the richer view back to the poorer one. A posting removed from the part already
-        read pulls the list up the same way. So the walk is anchored on ids, not on
-        offsets:
+        **What the walk has to survive.** The board's answers lag minutes behind its
+        changes: after a posting is added or taken down, some answers still come from
+        a copy of the list as it was, interleaved with answers from the current one,
+        each with its own `count` (N, then N+k, then N...). The copies differ wherever
+        the change was - measured at the top (four added) and mid-list (three taken
+        down). A walk by fixed offsets loses up to k positions below the change each
+        time the answers go from the longer copy to the shorter. A posting removed
+        from the part already read pulls the list up the same way. So the walk is
+        anchored on ids, not on offsets:
 
         * each request starts two positions before the furthest point read, so pages
           overlap. That point is counted in the poorest view of the last `RECENT`
-          answers: a richer view holds the same entry k places lower, so a start that
-          links in the poorer view links in the richer one too, where it gains k less;
+          answers: a copy with k more postings above the page holds the same entry k
+          places lower, so a start that links in the shorter copy links in the longer
+          one too; where the k sit below the page the correction only makes pages
+          overlap more;
         * a page after the first is **linked** when its first keyed entry has already
-          been read. The list is newest first and the views agree below their tops, so
-          a linked page leaves nothing unread between what was read and what it adds.
+          been read. The list is newest first and the copies agree on the order of the
+          postings they share, so a linked page leaves nothing unread, among the
+          postings every copy holds, between what was read and what it adds.
           Keyless entries before that first keyed one are skipped over: they cannot
           link, and they are counted, never recorded. A page at start 0 is linked by
           definition - nothing comes before it;
@@ -164,6 +170,8 @@ class EightfoldAdapter(Adapter):
 
         Measured against stand-ins at the observed size: about 260 requests for a
         board whose views agree, about 350 when two views 4 apart answer at random.
+        Measured on the real board (2026-12-09): 267 listing requests for 2,120
+        postings, first reading and daily poll alike.
 
         It assumes the views agree on the ORDER of the postings they share, newest
         first. A posting re-dated to the top during the walk breaks that and can be
@@ -275,10 +283,13 @@ class EightfoldAdapter(Adapter):
                 stalls += 1
                 richer = declared - reach_floor
                 start += max(1, richer - STEP + 1) if stalls % 2 else STEP
-        # The postings only the fullest view holds sit at its top. A walk that never
-        # read start 0 on that view has not seen them, and one of them recorded
-        # earlier would be closed by an `ok` poll. So the top is asked again, a few
-        # times, until an answer carries the largest count.
+        # An answer with a larger count than any read at start 0 may hold, at its top,
+        # new postings the walk never saw; one of them recorded earlier would be closed
+        # by an `ok` poll. So the top is asked again, a few times, until an answer
+        # carries the largest count. The larger count may instead be a stale copy still
+        # holding postings taken down further down: the re-asks then find nothing new,
+        # those postings are the ones on record unseen, and the poll is SHORT for
+        # nothing (backlog D31).
         for _ in range(TOP_AGAIN):
             if max(tops) >= max(counts):
                 break
@@ -286,8 +297,9 @@ class EightfoldAdapter(Adapter):
             asked += 1
             counts.append(declared)
             tops.append(declared)
-            # The fuller view's own top, never read before: its keyless entries are
-            # new, and `_absorb` counts them.
+            # The top of an answer with the largest count, never read before: its
+            # keyless entries above the first entry already read are new, and `_absorb`
+            # counts them.
             keyless += self._absorb(page, seen, clashed, blanks, above, None, declared)
         if max(tops) < max(counts) or max(counts) - min(counts) > PAGE:
             # Still not read - or the fuller view is richer than one page, so its top
@@ -365,11 +377,12 @@ class EightfoldAdapter(Adapter):
         - on a page with no entry already read, taken inside a run of positions
           without an id: past `inside_run`, the first position past what the walk
           had read.
-        Exact on one view, and on views that differ only at the top. Where it cannot
-        tell - views further apart than a page, postings added or taken down mid-walk
-        - it counts the position again rather than not at all: the number may then
-        be above the positions read, never below, and a position read is always
-        counted, so the poll stays partial."""
+        Exact on one view, and on copies that differ only above the pages read. Where
+        it cannot tell - copies differing inside the pages read or by more than a
+        page, postings added or taken down mid-walk - it counts the position again
+        rather than not at all: the number may then be above the positions read,
+        never below, and a position read is always counted, so the poll stays
+        partial."""
         keyed = [i for i, entry in enumerate(page) if _key(entry) is not None]
         linked = any(_key(entry) in seen for entry in page)
         keyless = 0

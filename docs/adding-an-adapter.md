@@ -179,7 +179,7 @@ docstring of `Adapter.fetch` (`base.py:437`).
 4. **An entry the adapter leaves out is counted in a note, never skipped in silence; and
    when every entry is left out, it raises.** A record with no key is counted and the
    listing marked `incomplete` in Greenhouse (`greenhouse.py:62-100`), SmartRecruiters
-   (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`), Eightfold (`eightfold.py:121-130`, `353-398`) and Workday
+   (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`), Eightfold (`eightfold.py:122-131`, `365-411`) and Workday
    (`workday.py:87-98`, `126-141`), where an entry has no key when it has no
    `externalPath`, no `bulletFields` and no title that is more than whitespace (`_key`,
    `workday.py:361-381`, which keeps every key recorded before unchanged); a listing of
@@ -391,9 +391,11 @@ through the runner, register a stub with `monkeypatch.setitem(run_mod.ADAPTERS, 
 
 ## If the platform is `eightfold`
 
-The adapter is written (`vedetta/adapters/eightfold.py`), registered, and **not deployed
-and not yet run against the real board**. What it knows of the platform is one set of
-read-only measurements; where they were silent it reads conservatively.
+The adapter is written (`vedetta/adapters/eightfold.py`), registered, and **not
+deployed**. It was run against the real board once, on a copy of the data with
+`--stdout` and `--record` (2026-12-09, changelog): two polls, both `ok`, the capture
+replayed offline identical. What it knows of the platform is that trial and one earlier
+set of read-only measurements; where they were silent it reads conservatively.
 
 The production watchlist holds one `platform: eightfold` source, enabled, with
 `verified_on` null (the operator's check of production; not visible in this repository).
@@ -401,61 +403,79 @@ Before it can be polled, the operator adds to that entry:
 
 1. **`domain`**, the employer's own domain as the board knows it - a bare host with at
    least one dot, no scheme, path or port. Without it the poll is an error naming the
-   key (`eightfold.py:488-493`) and no request is sent; the board itself answers 422.
+   key (`eightfold.py:501-506`) and no request is sent; the board itself answers 422.
+   Done on the trial copy, where the board answered with it; still to do in production.
 2. **`identifier`** must be the tenant alone, the `<tenant>` of `<tenant>.eightfold.ai`
-   (`eightfold.py:481-485`). The address is built from it and from nothing else:
+   (`eightfold.py:494-498`). The address is built from it and from nothing else:
    `endpoint` is not read, so it may stay as the board's `/careers` page for the human.
 3. Nothing a sitemap reads: once the adapter is registered the watchlist editor refuses
    `job_url_pattern`, `language` and the other sitemap keys on this source, by name
    (`configstore.py:435-463`), and sync drops them (`config.py:160-163`). Read the entry
    before the next save.
 4. **`verified_on`**, after a trial on a copy of the data with `--stdout` (runbook
-   section 2.3) shows real postings.
-5. **The first reading** lasts over an hour. The run lock holds through it: every
+   section 2.3) shows real postings. The trial is done (2026-12-09): 2,120 postings
+   read, every one with title, place, date and address. Setting `domain` and then
+   `verified_on` on the production entry is what is left.
+5. **The first reading** lasted 80 minutes on the trial (267 listing requests and
+   2,120 details). The run lock holds through it: every
    request the run sends refreshes it, and it is taken over only after 30 minutes with
    no refresh (`runlock.py:45`, `:48`), so a run started meanwhile is
    refused with "a run started by ... is still in progress" instead of running
-   alongside. What is still true: whatever starts in that hour is refused, the daily run
+   alongside. What is still true: whatever starts in those 80 minutes is refused, the daily run
    included - it exits 3, the scheduled wrapper mails a failure, and no digest goes out
    that day. Start it by hand well clear of the daily run.
 
-**How the listing is walked** (`_list`, `eightfold.py:134-320`). The board
-was measured serving two views of its listing, alternating between requests seconds
-apart: the same list, one with a few more postings at the top, its `count` flipping
-between N and N+k. A walk by fixed offsets loses up to k postings each time the answers
-go from the richer view to the poorer. So the walk is anchored on ids:
+**How the listing is walked** (`_list`, `eightfold.py:135-332`). The board's
+answers lag behind its changes by minutes: after a posting is added or taken down, some
+answers still come from a copy of the list as it was, interleaved with answers from the
+current one, each with its own `count`. Measured twice. On 2026-12-08 a copy lacked four
+postings just added at the top (`count` N, then N+4, then N). On 2026-12-09, during the
+first reading, 15 of 266 answers - the first 12, one more, and two near the 180th - came
+from a copy still holding three postings taken down early in the walk,
+in the middle of the list (between about positions 130 and 1,450), not at its top: the
+pages of those answers matched the others' at the top and were shifted by three deep
+in the list. So the two copies (the "views" below) differ wherever the change was, not
+only at the top. A walk by fixed offsets loses postings each time the answers move from
+the longer copy to the shorter, below the point where they differ. So the walk is
+anchored on ids:
 
 - each request starts two positions before the furthest point read (`STEP`,
-  `eightfold.py:41`), counted in the poorest view of the last `RECENT` answers
-  (`:49`), so consecutive pages overlap whichever view answers;
+  `eightfold.py:42`), counted in the poorest view of the last `RECENT` answers
+  (`:50`), so consecutive pages overlap whichever view answers. The correction
+  assumes the extra postings sit above the page; where they sit below it - a removal
+  further down - it overlaps more than it needs to: more requests, nothing lost;
 - a page is **linked** when its first keyed entry has already been read, or when it
-  starts at 0 (`_linked`, `:551-560`); keyless entries before that entry are
-  stepped over. A linked page leaves no gap, because the views share their order below
-  the top;
-- an unlinked page is asked again `BACK_OFF` earlier (`:44`), at most
-  `MAX_BACK_OFFS` times (`:45`, twenty positions back); one that still cannot
+  starts at 0 (`_linked`, `:564-573`); keyless entries before that entry are
+  stepped over. A linked page leaves no gap among the postings every view holds,
+  because the views share their order;
+- an unlinked page is asked again `BACK_OFF` earlier (`:45`), at most
+  `MAX_BACK_OFFS` times (`:46`, twenty positions back); one that still cannot
   be linked is said in one note, the poll is SHORT, and the walk goes on;
 - a page that begins inside a run of positions without an id cannot link, and
   stepping back would only find pages that gain nothing: once a position without an id
   has been counted - which makes the poll SHORT whatever else is read - such a page is
-  taken as it is (`:211-222`), so the run cannot hold the walk. Each position
+  taken as it is (`:219-230`), so the run cannot hold the walk. Each position
   without an id is counted once however many overlapping pages read it, told by its
-  place among the keyed entries (`_absorb`, `:353-398`); where it cannot be
+  place among the keyed entries (`_absorb`, `:365-411`); where it cannot be
   told - views more than a page apart, a page inside a run after the views changed -
   it is counted again rather than not at all, and the number is bounded by what the
-  fullest view holds beside the keyed postings read (`:541-548`): exact on one
+  fullest view holds beside the keyed postings read (`:554-561`): exact on one
   view read whole, never below the positions read, never 0;
 - the walk ends at a linked short page or past the largest `count` seen; a FULL page
   reaching past every count declared means the board holds more than it says, and is
-  said, the poll SHORT (`:244-252`); the
-  distinct ids are compared with the **smallest** `count` seen (`:307-319`): a whole
+  said, the poll SHORT (`:252-260`); the
+  distinct ids are compared with the **smallest** `count` seen (`:319-331`): a whole
   walk collects at least the poorer view, while the larger would call every walk begun
   on the poorer view short by k;
-- the postings only the fuller view holds sit at its top, so a walk that never read
-  start 0 on the view with the largest `count` asks it again, up to `TOP_AGAIN` times
-  (`:56`, rule `:282-302`); if it still has not - or the fuller view
-  is richer than a page - and a posting on record was not seen, the poll is SHORT;
-- at most `MAX_REQUESTS` listing requests (`:59`), back-offs included, past
+- a walk that never read start 0 on an answer with the largest `count` asks it
+  again, up to `TOP_AGAIN` times (`:57`, rule `:293-314`): that covers postings a
+  longer view holds at its top - added ones a stale view lacks, or taken-down ones a
+  stale view still holds there. If it still has not - or the views differ by more than
+  a page - and a posting on record was not seen, the poll is SHORT. Where the longer
+  view is a stale one still holding postings taken down mid-list, its top holds nothing
+  the walk lacks, and those postings are the ones on record not seen: the poll is SHORT
+  for nothing, and that day's closures wait a day (backlog D31);
+- at most `MAX_REQUESTS` listing requests (`:60`), back-offs included, past
   which the poll is SHORT with a note.
 
 The property, tested against stand-ins with two views on every rhythm of answers and
@@ -464,26 +484,51 @@ present on every view answered is collected, or the poll is SHORT. Never an `ok`
 missing one; nor one missing a posting on record that any view answered, unless k or
 more postings are taken down during the walk after the top was read on the poorer view -
 the fuller view's count then falls to the one already read, and its top is not asked
-again. It assumes
-the views agree on the order of the postings they share and differ only at the top; a
-posting re-dated to the top during the walk can be missed, as on any offset walk, and a
-view missing a posting further down hides it without a word.
+again. It assumes the views agree on the order of the postings they share: a posting
+re-dated to the top during the walk can be missed, as on any offset walk. It does not
+assume they differ only at the top - the board does not - and what each kind of lag
+costs is below.
+
+**What a lag can cost an `ok` poll.** A posting still open that was listed before the
+change - every one on record - is on every view the board serves, the current one and
+any stale one, so the property above covers it: no row below misses one. A posting
+added since is on the current view only, and a lag can leave it for the next poll.
+What a lag can do is keep a posting that is gone for one more day, or
+leave a new one for the next poll. "Run" is the real `_list` against stand-ins on
+boards of 95, 400 and 2,120 positions, one to four postings changed at a random place,
+seven rhythms of stale answers, 40 trials each (`sim_lag.py`, kept outside the
+repository); "reasoned" is from the code alone.
+
+| The change, and what the stale answers show | An open posting missed | A taken-down posting kept a day | A new posting left for the next poll | SHORT, and why |
+| --- | --- | --- | --- | --- |
+| Taken down mid-list; stale answers still hold it (measured 2026-12-09) | Never (run) | When a stale page covering its place was read: seen today, closed tomorrow (run). With the measured rhythm and place, none: the walk collected exactly the current list | - | When the top was read only on current answers and a stale `count` came later: the top rule asks eight times, meets no stale answer, and the taken-down postings are on record unseen - SHORT for nothing, closures a day late (run: 22 of the 23 walks that met a stale answer deep in the walk; none with the measured rhythm). Costs more overlap above the change (run: up to about 354 requests at 2,120 under strict alternation, against 265) |
+| Taken down at the top; stale answers hold it there | Never (run) | When a stale answer at start 0 was read (run) | - | As above (run: all 14 walks that met a stale answer deep in the walk) |
+| Added at the top; stale answers lack it (measured 2026-12-08) | Never (run) | - | When no answer at start 0 came from the current view, the eight re-asks included; not on record, so nothing is closed for it (run) | Never for this alone: the added posting is not on record (run) |
+| Added mid-list; stale answers lack it (not measured: the board lists newest first) | Never (run) | - | When only stale pages covered its place; the top rule does not help, both tops being alike (run) | Never for this alone (run) |
+| Both at once, equal `count`: added at the top and taken down further down | Never (run) | Sometimes (run) | Sometimes (run) | The walk cannot tell the views apart by `count`: pages shift, step back and link, at a cost in requests - up to the cap of 700 under strict alternation (6 of 71 walks, SHORT); "listing was N short" when neither changed posting was read (SHORT); on a board of 95 a shortfall past the tolerance fails the poll (11 walks, nothing recorded) (run) |
+| A posting re-dated to the top mid-walk | Can be, as on any offset walk (reasoned) | - | - | - |
 
 **What it costs**, at the measured size (about 2,080 positions), with a pause of 1.5 s
-before every request (`POLITE_DELAY`, `eightfold.py:62`): about 260 listing
+before every request (`POLITE_DELAY`, `eightfold.py:63`): about 260 listing
 requests when the views agree (some six and a half minutes of pauses), about 350 when
 two views four apart answer at random (about nine), with on average about one more
 to read the top again at the end; then one detail per new posting
 within the detail budget of 150 (under four minutes more). Views eight or more apart
 can reach the cap of 700, in strict alternation or at random (32 walks in 100 at k 8-12
 in the reviewer's simulation), and the poll is then SHORT. A first reading has no budget: about 2,080
-details, some 52 minutes of pauses, over an hour in all.
+details, some 52 minutes of pauses. Measured on the trial of 2026-12-09: the first
+reading took 80 minutes - 267 listing requests (one of them the expected refusal asked
+again) and 2,120 details, about 2,390 requests - and the daily poll after it 8.9
+minutes, 267 listing requests and 6 details. In the listing, 262 steps of 8 and 3 of 5,
+no page left unlinked, the last page 9.
 
 The first request of a connection is answered 429 with no `Retry-After` and asked once
-more after 6 s (`FIRST_429_WAIT`, `eightfold.py:66`; `base.py:394-412`). That
+more after 6 s (`FIRST_429_WAIT`, `eightfold.py:67`; `base.py:394-412`). That
 refusal is expected and, the first time in a poll that the second answer is 200,
 **not reported** (operator's decision of 2026-12-08; `Adapter._worth_saying`); a capture
 of the poll still holds both exchanges. A second one in the same poll is said: a session
 lost mid-poll would otherwise cost a wait per request with no trace. Any other retry is still noted, and a second bare 429 is a refusal. The whole
 poll is one client, so the session cookie the board sets on that first 200 is sent with
-every later request: the poll costs one refusal, not one per request.
+every later request: the poll costs one refusal, not one per request. On the trial
+that one refusal was the only one in 80 minutes: one client and one cookie held for the
+whole first reading.

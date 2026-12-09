@@ -12,7 +12,8 @@ and the work ahead is breadth (more adapters) and tuning (the rule file), not de
 
 - Six adapters are registered (`ADAPTERS` in `vedetta/adapters/__init__.py`): Ashby,
   Eightfold, Greenhouse, sitemap, SmartRecruiters, Workday. Eightfold was added on
-  2026-12-08 and has not run against the real board. ADR-0019 (per-source identification)
+  2026-12-08; a trial against the real board on a copy of the data, 2026-12-09, polled
+  it whole twice, both `ok` (changelog); it is not deployed. ADR-0019 (per-source identification)
   and ADR-0020 (no second translation layer) are accepted; both are built and **not
   deployed**.
 - The runner guards the adapters' output (`vedetta/boundary.py`): a collapsed or

@@ -1275,3 +1275,56 @@ back; relabel and backfill-text refresh it per posting and exit 4 if it is lost;
 `vedetta run` names the stopped run and the command that queues its postings,
 `vedetta digest --run N`. Backlog D31, first bullet, closed.
 Suite 1188 to 1223 passed, 4 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-09 — the Eightfold adapter's first trial against the real board: nothing deployed
+
+The adapter was run for the first time against the board it was written for, on a trial
+root in Docker - a copy of the data, the image built from b3c3bfe, `--stdout` and
+`--record`. Nothing in production was touched and nothing is deployed.
+
+The first reading, a seeding poll with no detail budget: 80 minutes, `ok`, no note, no
+error. 2,120 postings read, every one with title, place, date and address; 2,025
+postings created, the other 95 joined to a posting of the same title and place by
+reconcile's ordinary rule; 0 closed. 267 listing requests: one refused with the bare
+429 and asked again - the only refusal of the whole poll, so one client and its cookie
+held for 80 minutes, and, as decided, not reported. 2,120 detail requests: 2,118
+answered 200, 2 answered 404 (postings probably gone between listing and detail, kept with their
+listing text). Every key 16 digits. The walk: 262 steps of 8 and 3 of 5, no page left
+unlinked, the last page 9 long. The capture, 38 MB in one file, replayed offline in a
+container with no network: identical, the guard refusing none and marking none.
+
+The second poll, started right after: 8.9 minutes, `ok`, no note. 2,121 postings: 2,115
+re-sighted from the listing alone and 6 new ones read with 6 detail requests; 5
+created (one joined), 5 closed; 267 listing requests, one refusal as before; capture
+3.2 MB. Each of the 5 closures was checked: its two neighbours in the first poll's
+listing are adjacent in a page of the second's, so the listing as served no longer held
+it; asked directly, 4 answer 404 and 1 still answers 200 - a posting taken off the
+listing whose page is still served. On this platform a detail answering 200 is not
+evidence that a posting is still listed.
+
+A correction to what the documents said of the board's two views. In the first reading
+15 of 266 answers carried a `count` 3 higher than the rest: the first 12, one more, and
+two near the 180th. Their pages matched the others' at the top and were shifted by 3
+deep in the list, so the 3 extra postings sat in the middle of it, not at its top, and
+the lower count was the later state: 3 postings taken down early in the
+walk, some answers served for minutes afterwards from a copy that still held them. The
+measurement of 2026-12-08, a view 4 longer at the top, was the same thing for postings
+added. The board's answers lag minutes behind any change, an addition at the top or a
+removal anywhere; "the views differ only at their tops" is not what the board does.
+The walk held: it collected exactly the later state, linked every page, and neither
+missed nor invented a posting. Driven through the real walk with the measured shape -
+2,120 postings, 3 more in a stale copy at any place from 130 to 1,410, the measured
+rhythm of stale answers - it gives the same: `ok`, 266 listing answers, exactly the
+current list. What each kind of lag can cost an `ok` poll is now a table in
+`adding-an-adapter.md`: in none does it miss a posting still open that was listed before the change; it can keep a posting
+taken down for a day, or leave a new one for the next poll. One consequence is left
+open, backlog D31: the re-read of the top can be spent on a stale answer and make a poll
+SHORT for nothing, its closures a day late; unmeasured, neither poll hit it. Rate of
+change: 6 added and 5 taken down in about 90 minutes between the polls, 3 taken down
+early in the first walk.
+
+Documents: the guide's Eightfold section (the trial, the operator's remaining
+steps - `domain`, then `verified_on`, in production - the measured cost, the walk's
+reliance and the table), backlog D31, the runbook's two Eightfold rows, `state.md`. The
+adapter's comments brought in line with the trial; no behaviour changed.
+Suite 1223 passed, 4 skipped, 4 xfailed, unchanged.

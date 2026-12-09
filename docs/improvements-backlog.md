@@ -2016,7 +2016,8 @@ because the guard's coverage is otherwise "every poll".
 
 ### D31 — Eightfold: what the first adapter leaves open **open, found 2026-12-08, built, not deployed**
 
-Written from one set of read-only measurements of one board and never run against it.
+Written from one set of read-only measurements of one board; run against it once since,
+on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
 
 - **The run lock did not last a first reading: closed 2026-12-09, built, not
   deployed.** The lock is now stale 30 minutes after its last refresh, not its start
@@ -2044,12 +2045,13 @@ Written from one set of read-only measurements of one board and never run agains
   which rebuilds it (`run.py:966`). A lock of the version before is judged by its
   start, as it was. Tests: `tests/test_runlock.py`. What it was: `runlock.STALE_AFTER` was 30
   minutes counted from the lock's `started_at`, never refreshed. A
-  first reading of the measured board is over an hour (about 2,070 details 1.5 s apart),
+  first reading of the measured board took 80 minutes on the trial of 2026-12-09 (about
+  2,390 requests 1.5 s apart),
   so a second run started after 30 minutes takes the lock over and the two interleave.
   Both poll every source - the Eightfold board read whole twice at once, since it has no
   sighting until the first reading returns - and the first run, ending, deletes the lock
   the second holds, so a third could start unlocked. A first reading started by hand 30
-  to 70 minutes before the daily run, or a Run now more than 30 minutes into one the
+  to 80 minutes before the daily run, or a Run now more than 30 minutes into one the
   daily run began, does exactly this. The heartbeat is not at risk: progress is
   reported per listing page and per advert, and written at least every 20 calls
   (`progress.py:28-35`), well inside its 10 minutes.
@@ -2064,8 +2066,9 @@ Written from one set of read-only measurements of one board and never run agains
   seen from here. On a board refusing every detail that is two requests and a 6 s wait
   per new posting, up to the budget, before the poll ends.
 - **The pace is the one measured, not the one needed.** 1.5 s passed five times in a
-  row; nothing faster was tried, and nothing tells whether some 260 to 350 listing
-  requests at that pace pass.
+  row; nothing faster was tried. The trial of 2026-12-09 answered whether it holds: a
+  first reading of 267 listing requests and 2,120 details at that pace, 80 minutes,
+  met one refusal, the expected first; the daily poll after it, 267 and 6, the same.
 - **Two views, measured 2026-12-08: decided and built the same day.** Seven listing
   requests of one client, 3 s apart, read `count` N, N, N, N+4, N, N+4, N+4: the board
   serves two views of the same list, one with four more postings at the top. A rule
@@ -2075,10 +2078,14 @@ Written from one set of read-only measurements of one board and never run agains
   when a page cannot be linked to what was read. What stays open: views eight or more
   apart can exhaust MAX_REQUESTS - at 2,080 postings, in the reviewer's simulation, 32
   random walks in 100 at k 8-12
-  and 93 at k 13-20, all SHORT; the walk relies on two things it cannot check: the views
-  share their order (a posting re-dated to the top mid-walk can be missed), and they
-  differ only at the top (a view missing a posting further down hides it without a
-  word). A third, that a posting on the richer view only is collected only when that
+  and 93 at k 13-20, all SHORT; the walk relies on one thing it cannot check: the views
+  share their order (a posting re-dated to the top mid-walk can be missed). That they
+  differ only at the top was assumed too, and the trial of 2026-12-09 showed it false:
+  the "views" are the board's answers lagging minutes behind a change, wherever the
+  change is - three postings taken down in the middle of the list were still served by
+  15 of 266 answers. An `ok` poll still misses no open posting that was listed before the
+  change, under any lag, which only keeps a taken-down posting a day or leaves a new one for the next poll
+  (`adding-an-adapter.md`, "What a lag can cost an `ok` poll"). A third, that a posting on the richer view only is collected only when that
   view answers start 0, is mostly closed: the top is asked again, up to eight times, at the end
   of a walk that never read it on the fullest view, and a poll that still has not, with
   a posting on record unseen, is SHORT - which happens on any day a posting on record
@@ -2089,7 +2096,29 @@ Written from one set of read-only measurements of one board and never run agains
   taken down during the walk make it look like the top already read, and its own
   postings then go unasked.
   A run of positions without an id no longer holds the walk (it made it run to the cap);
-  a full page past every declared `count` is said. And k was measured once, at 4.
+  a full page past every declared `count` is said. And k was measured twice: 4 added at
+  the top (2026-12-08), 3 taken down mid-list early in a walk
+  (2026-12-09). In the second poll of the trial every answer but one carried a `count`
+  one higher than that one.
+- **The top re-read can be spent on a stale answer: open, not built.** The rule fires
+  when some answer carried a larger `count` than every answer read at start 0. With the
+  board lagging after a removal, that larger `count` can come from a stale answer still
+  holding the postings just taken down, not from a fuller current one. When the eight
+  re-asks never meet a stale answer, the postings on record not seen are exactly the
+  taken-down ones, and the poll is SHORT: that day's closures, the right ones included,
+  wait a day. In stand-in walks with stale answers only deep in the walk, 22 of
+  the 23 that met one ended so; with the rhythm measured, none. How often the board does it is unmeasured:
+  two polls, neither hit it.
+- **The rate of change, for the record (2026-12-09):** 6 postings added and 5 taken
+  down in about 90 minutes between the two polls of the trial; 3 taken down early in the
+  first walk.
+- **A detail that answers 200 is not a listed posting.** Of the 5 postings the second
+  poll of the trial closed, each was gone from the listing as served - its two
+  neighbours in the first poll's listing adjacent in a page of the second's - and asked
+  directly, 4 answered 404 and 1 still answered 200: a posting taken off the listing
+  whose page is still served. The listing, not the detail, says whether a posting is
+  open on this platform. On the first reading 2 of 2,120 details answered 404 - postings
+  probably gone between listing and detail - and were kept with their listing text.
 - **The daily NOTE line: closed 2026-12-08.** The operator decided the expected first
   refusal is not reported when the re-ask is answered 200 (`Adapter._worth_saying`); the
   capture keeps both exchanges, and every other retry is still noted.
@@ -2101,7 +2130,8 @@ Written from one set of read-only measurements of one board and never run agains
   "Multiple Locations"); the detail's own `location` and `publicUrl` (unused, so a
   posting reads the same with or without its detail); `department` (kept in `raw`
   only); whether `count` is the same on every page (checked on every page); whether an
-  `id` can be anything but an integer (a non-empty string is taken as it is).
+  `id` can be anything but an integer (a non-empty string is taken as it is; every one
+  of the 2,120 the first reading saw was a 16-digit integer).
 
 ## Deliberately not doing
 
