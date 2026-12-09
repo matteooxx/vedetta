@@ -2018,8 +2018,32 @@ because the guard's coverage is otherwise "every poll".
 
 Written from one set of read-only measurements of one board and never run against it.
 
-- **The run lock does not last a first reading.** `runlock.STALE_AFTER` is 30 minutes
-  counted from the lock's `started_at`, never refreshed (`runlock.py:20`, `:38-48`). A
+- **The run lock did not last a first reading: closed 2026-12-09, built, not
+  deployed.** The lock is now stale 30 minutes after its last refresh, not its start
+  (`runlock.py:107-119`); every request a run sends refreshes it, at most once a
+  minute (`run.py:191`, `base.py:315-316`, `runlock.py:221-227`),
+  so no silent stretch can reach 30 minutes but one request hanging that long. The
+  holder is known by a random token, not a pid; a new lock is linked into place whole,
+  a refresh or a take-over replaces it whole, and a take-over is claimed by a marker
+  named after the bytes judged stale and created exclusively, so of two contenders
+  exactly one wins (`:166-190`). A holder that finds the lock no longer its own
+  stops at its next request (`LockLost`, `:80`): the run is marked failed with
+  the reason, its finished polls stay, no digest is composed for it, the command exits
+  4 (`run.py:946-967`). Release removes the lock only if it is still ours
+  (`runlock.py:251-271`), read before it is moved aside, so a lock already taken
+  over is never away for a moment in which a third run could start (`:256`). A
+  holder silent past the stale window that finds the lock gone stops rather than put
+  it back: a run that took it over may have finished meanwhile (`:236`). A take-over
+  marker, and a temporary or moved-aside file, older than the stale window is swept
+  before every acquire judges (`:193-209`, `:313`), by the file's own time: a
+  contender that died after claiming its marker otherwise refused every later start
+  for good. A FRESH marker of a dead claimant still costs up to 30 minutes of refused
+  starts, then is cleared. `relabel` and `backfill-text` refresh the lock per posting
+  (`run.py:847`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
+  if it is lost; `vedetta run` names the stopped run and `vedetta digest --run N`,
+  which rebuilds it (`run.py:966`). A lock of the version before is judged by its
+  start, as it was. Tests: `tests/test_runlock.py`. What it was: `runlock.STALE_AFTER` was 30
+  minutes counted from the lock's `started_at`, never refreshed. A
   first reading of the measured board is over an hour (about 2,070 details 1.5 s apart),
   so a second run started after 30 minutes takes the lock over and the two interleave.
   Both poll every source - the Eightfold board read whole twice at once, since it has no

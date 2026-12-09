@@ -735,7 +735,7 @@ def test_a_posting_with_several_sightings_is_counted_and_asked_once(
     A plain `JOIN sighting s ON s.posting_id = p.id` returns the posting once per
     sighting. Nothing would raise: every count in the report would simply be bigger
     than the truth, and one tenant would be asked for the same advert twice - the
-    silent inflation `backfill.py:64-73` collapses the join to avoid.
+    silent inflation `backfill.py:65-74` collapses the join to avoid.
     """
     twin = _thin_workday(dict(WD_ENTRY, externalPath="/job/Dublin/Same-Role_R777",
                               bulletFields=["R777"]))
@@ -1000,3 +1000,42 @@ def test_k_a_reread_asks_under_the_sources_profile_and_says_so(wired, capsys,
         line = next((l for l in out.splitlines() if "identify_as profile" in l), "")
         assert f"'{profile}'" in line and expected in line, out
         assert "workday" in line, "and it says which source"
+
+
+def test_a_long_reread_refreshes_the_run_lock_from_its_requests(
+        tmp_path, monkeypatch, no_waiting):
+    """`reread-text --apply` holds the run lock for as long as it asks: each advert
+    request is a sign of life (`reread.py`, `adapter.on_request`), so a reread that
+    spends four minutes a request is never judged stale by a run that arrives."""
+    from datetime import datetime, timedelta, timezone
+
+    from vedetta import runlock
+
+    entries = [dict(WD_ENTRY, title=f"Platform Engineer {n}",
+                    externalPath=f"/job/Dublin/Platform-Engineer_R10{n}",
+                    bulletFields=[f"R10{n}"]) for n in range(1, 10)]
+    conn, cfg = _setup(tmp_path, monkeypatch,
+                       workday=[_thin_workday(e) for e in entries])
+    now = [datetime(2026, 12, 9, 5, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr(runlock, "_now", lambda: now[0])
+    lock = tmp_path / "run.lock"
+    seen = []
+
+    def tenant(request):
+        now[0] += timedelta(minutes=4)
+        seen.append(json.loads(lock.read_text(encoding="utf-8"))["refreshed_at"])
+        return httpx.Response(200, json=ADVERT_200.json())
+    cls = type("_workday_slow", (WorkdayAdapter,),
+               {"transport": httpx.MockTransport(tenant)})
+    monkeypatch.setitem(reread_mod.ADAPTERS, "workday", cls)
+
+    with runlock.acquire(lock, owner="cli:reread-text"):
+        report = reread_mod.reread(conn, cfg, apply=True)
+        # thirty-six minutes in: a contender is told the reread is in progress
+        with pytest.raises(runlock.RunInProgress):
+            with runlock.acquire(lock, owner="cli:schedule"):
+                pass
+    _precondition(len(seen) == 9, f"one request per thin row: {len(seen)}")
+    assert report.thin == 9
+    # each request refreshed the lock before it was sent
+    assert seen[-1] == "2026-12-09T05:32:00+00:00", seen

@@ -18,7 +18,7 @@ repository is public (ADR-0013).
 
 a. **Nothing is tried against production.** Every trial is a run on a coherent copy of
    the database and the configuration, with `--stdout`, which prints the digest and
-   returns before anything is queued or sent (`cli.py:105-111`). A coherent copy of
+   returns before anything is queued or sent (`cli.py:116-122`). A coherent copy of
    the database is not a file copy: it runs in WAL mode (`db.py:18`), so the `-wal` file
    carries committed data. Copy with SQLite's own backup, which reads a consistent
    snapshot and is safe while the database is in use. Before any `run` on a copy, read the
@@ -210,7 +210,7 @@ Before trusting the source, check:
   careers page shows, counted by hand once.
 - **`vedetta replay DIR --guard` reports the source as `identical` and the guard as
   `passes`**, with no refusal and no mark; `not evaluated` for field drift is expected,
-  because a replay has no database (`cli.py:504-507`).
+  because a replay has no database (`cli.py:530-533`).
 - **The second poll on the copy creates nothing.** Run it again, into a new directory
   (a directory that already holds a capture is refused, `capture.py:333-335`):
   `vedetta --root TRIAL --config-dir TRIAL/config run --record DIR2 --stdout`. The digest
@@ -250,6 +250,7 @@ postings not seen this run: it skips an employer with any `error` or `partial` p
 | FAILED "none of the N posting(s) returned can be placed" (R2) | Every item lacks a title or is a re-sighting of a key not on record | Nothing recorded; nothing closed | Titles missing in the capture | Section 3.1 |
 | FAILED sitemap "N job pages matching job_url_pattern were read and not one gave a posting, ..." | Pages were read and none translated, and no posting already on record was listed: the site stopped serving what this source reads | Nothing recorded; nothing closed | The capture: status codes and markup of the pages | The pattern or the markup changed: `job_url_pattern`, or section 3.1 |
 | FAILED sitemap "the sitemap returned N URLs but none matched job_url_pattern" | The pattern matches nothing | Nothing recorded; nothing closed | The pattern against real URLs in the capture | Configuration only |
+| No digest; the mail "Vedetta run failed" ends "stopped: the run lock taken by ... was lost - ..." and "run N's new postings are in no email ..." (exit 4) | The run sent no request for 30 minutes, another run judged it dead and took the lock over, and this one stopped at its next request. `relabel`, `backfill-text --apply` and `reread-text --apply` stop the same way, exit 4, and keep nothing | The polls it finished are recorded; nothing closed; the run is marked failed; no digest | Which run holds the lock now (`run.lock` beside the database), and why this one stalled | Its new postings are in no email, and the next run re-sights them, so they are not new to it either: queue them with `vedetta digest --run N`, N from the mail's last line (`vedetta digest --list` shows finished runs only, not this one) - it is queued for the host transport and goes out with the next scheduled run, to the usual recipient, marked as rebuilt and with closures shown as 0 |
 | SHORT with "N posting(s) came without an 'id' ... and not recorded" (and the Workday and SmartRecruiters variants) | A few records have no key and were left out and counted; the rest are fine | The others recorded; **nothing closed for this employer** | Which records and whether it recurs; a record served on every poll keeps the employer SHORT (backlog D25) | If it recurs: the adapter's keying (section 3.1) or accept it knowingly |
 | SHORT with "none of the N keys this poll returned is among the M this source has on record" (R3) | Every key is new: see below | Postings recorded; **nothing closed for this employer that day**; clears by itself next poll (the keys are now known) | Below | Usually nothing |
 | SHORT with "listing was N short of its declared M postings - ... nothing is closed from this poll", or "stopped at this adapter's own page cap of ..." (Workday), or "stopped at this adapter's own cap of N listing requests ..." (Eightfold) | The board served fewer postings than it declares, within a small tolerance (a board changing while it is read), or more than the adapter's page cap. Also when that leaves **0 postings**: such a poll is SHORT, not EMPTY, because the adapter calls the listing incomplete | The postings served recorded; **nothing closed for this employer**, even beside a sibling route that answered `ok` | Whether it recurs | A one-off: nothing. Every day: the page cap (raise `MAX_PAGES`) or a board that no longer serves what it declares (section 3.1) |
@@ -312,6 +313,11 @@ For a shape change (the rows that say "section 3.1"):
    by a mutation (rule c).
 7. **Review and release.** A reviewer who did not write it repeats mutations. A human
    commits and deploys; the first scheduled poll afterwards is checked in the digest.
+
+**Deploying the run-lock change (changelog 2026-12-09).** Deploy the run-lock change to
+both containers while no run is in progress, and start none until both are up: the
+version before judges a lock by its start and deletes any lock when it ends, so a mixed
+pair can run two runs at once or stop a long run.
 
 For a source that only needs configuration (404, a pattern), the cycle is: edit the
 watchlist, section 2.3, section 2.4.

@@ -13,7 +13,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -310,10 +310,10 @@ class Adapter:
                 f"requests sent under the identify_as profile '{self.identity}', not "
                 f"the default - User-Agent: {user_agent}")
             self.note(self.identity_note)
-        # `transport` is passed only when it is set, so that with it unset the
-        # constructor receives exactly the arguments it always has: a
-        # `transport=None` is not the same thing to httpx once a version reads it.
+        # Passed only when set: unset, the constructor gets what it always had.
         extra = {} if self.transport is None else {"transport": self.transport}
+        if self.on_request is not None:     # the runner's sign of life, per request
+            extra["event_hooks"] = {"request": [lambda _request: self.on_request()]}
         return httpx.Client(
             headers={"User-Agent": user_agent, "Accept": "application/json"},
             follow_redirects=True,
@@ -521,6 +521,13 @@ class Adapter:
                 self._bare_429_hidden = True
                 return False
         return True
+
+    # Called before every request this adapter's client sends. None - every adapter
+    # outside a run - changes nothing. Set by the runner, per poll, to the run lock's
+    # `tick`: a sign of life from inside the longest silent stretch a run has, an
+    # adapter working through a listing or its adverts. It may raise to stop the poll
+    # (`runlock.LockLost`): the request is then not sent.
+    on_request: Callable[[], None] | None = None
 
 
 _WS = re.compile(r"\s+")

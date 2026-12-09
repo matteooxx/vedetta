@@ -33,7 +33,7 @@ from . import run as run_mod
 from .adapters import capture as capture_mod
 from .digest import dispatch as dispatch_mod
 from .digest import outbox, rebuild
-from .runlock import RunInProgress, acquire
+from .runlock import LockLost, RunInProgress, acquire
 
 
 def _load(args):
@@ -100,6 +100,17 @@ def cmd_run(args) -> int:
         print(f"skipped: {exc}", file=sys.stderr)
         conn.close()
         return 3
+    except LockLost as exc:
+        # Not 3: this run did start, and stopped. The scheduled wrapper mails a
+        # failure for any status but 0, and this is one the reader must hear of.
+        print(f"stopped: {exc}", file=sys.stderr)
+        run_id = getattr(exc, "run_id", None)
+        if run_id is not None:
+            print(f"run {run_id}'s new postings are in no email, and the next run will "
+                  f"not call them new: queue them with  vedetta digest --run {run_id}",
+                  file=sys.stderr)
+        conn.close()
+        return 4
     # One shared decision for every caller. The interface used to make this call
     # itself and made it wrong - it queued nothing - so there is now only one copy.
     if args.stdout:
@@ -274,6 +285,12 @@ def cmd_relabel(args) -> int:
         print(f"skipped: {exc}", file=sys.stderr)
         conn.close()
         return 3
+    except LockLost as exc:
+        # Stalled past the stale window and taken over: nothing of it is committed.
+        print(f"stopped: {exc}", file=sys.stderr)
+        conn.rollback()
+        conn.close()
+        return 4
     conn.close()
     print(f"re-evaluated {stats['postings']} postings against the current configuration")
     print(f"  workable : {stats['workable']}")
@@ -311,6 +328,11 @@ def cmd_backfill_text(args) -> int:
             print(f"skipped: {exc}", file=sys.stderr)
             conn.close()
             return 3
+        except LockLost as exc:
+            print(f"stopped: {exc}", file=sys.stderr)
+            conn.rollback()
+            conn.close()
+            return 4
     else:
         report = backfill_mod.backfill(conn, apply=False)
     conn.close()
@@ -358,6 +380,10 @@ def cmd_reread_text(args) -> int:
         print(f"skipped: {exc}", file=sys.stderr)
         conn.close()
         return 3
+    except LockLost as exc:
+        print(f"stopped: {exc}", file=sys.stderr)
+        conn.close()
+        return 4
     conn.close()
 
     print(f"examined {report.examined} posting(s) on "

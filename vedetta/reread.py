@@ -137,6 +137,7 @@ from dataclasses import dataclass, field
 from .adapters import ADAPTERS  # the registry object itself, not a copy
 from .adapters.smartrecruiters import _labels, _location
 from .adapters.workday import NOT_ASKED
+from . import runlock
 from .db import source_dict
 from .labels.engine import RuleEngine, now_iso
 
@@ -367,7 +368,7 @@ def reread(conn, config, apply: bool = False,
     marks = ",".join("?" * len(PLATFORMS))
     # The platform is the one of the posting's FIRST sighting - the item that created
     # the posting is the one whose `raw` was stored (`backfill.py:11-14`) - and the
-    # collapsing `WITH first AS (...)` is copied from `backfill.py:64-73` rather than
+    # collapsing `WITH first AS (...)` is copied from `backfill.py:65-74` rather than
     # rewritten as a join. A plain join on `sighting` DUPLICATES: 276 postings carry
     # several sightings in their first run, one source under 2 to 20 platform keys,
     # so an uncollapsed join would silently inflate every count in this report and
@@ -460,6 +461,7 @@ def reread(conn, config, apply: bool = False,
             continue
 
         adapter = adapter_cls()
+        adapter.on_request = runlock.tick   # each request refreshes the run lock
         # The fifth place a client is built, and the only one outside a `fetch`, so
         # the identity is chosen here: the same profile the source's polls use. An
         # unknown name raises, which stops the command before anything is written.

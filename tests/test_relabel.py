@@ -802,7 +802,7 @@ def test_backfill_text_without_apply_writes_nothing(stored, capsys):
     assert "read 2 posting(s) with no stored text" in out
     assert "Nothing written" in out
     # the whole sentence, for the same reason as the --apply test: the "without text"
-    # detail line also says "relabel". Printed on its own line at `cli.py:283`, and it
+    # detail line also says "relabel". Printed on its own line at `cli.py:300`, and it
     # is not a substring of the --apply branch's "Run relabel now, so ...".
     assert "relabel, so the postings are judged on them." in out
 
@@ -819,7 +819,7 @@ def test_backfill_text_apply_tells_the_reader_to_relabel(stored, capsys):
     """The advice belongs where the texts were stored, not only in the dry run.
 
     The anchor is the whole sentence, not the word: the report above says "relabel"
-    on its own "without text" detail line (`cli.py:269-270`), so `"relabel" in out`
+    on its own "without text" detail line (`cli.py:280-281`), so `"relabel" in out`
     would have been green before this branch printed any advice at all."""
     assert cli_mod.main(stored["argv"] + ["backfill-text", "--apply"]) == 0
     out = capsys.readouterr().out

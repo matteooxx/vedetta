@@ -273,12 +273,12 @@ the rule engine read when the posting was first seen, kept whole so that `relabe
 the same words again. `origin` is `first-sight`, `title-fallback` (the adapter gave no
 text, so the title was read as the body), `backfill-greenhouse`, or `late-read` - the
 advert was read by `reread-text` after the posting had been stored with its listing row
-as its whole text (`db.py:144`; `vedetta/run.py:639-645`; `vedetta/backfill.py:28`;
-`vedetta/reread.py:143`). It is its own table, not a
+as its whole text (`db.py:144`; `vedetta/run.py:639-645`; `vedetta/backfill.py:29`;
+`vedetta/reread.py:144`). It is its own table, not a
 column of `posting`, and **a missing row means "never stored"**, which `relabel` treats
 differently from a stored title: for a posting with no row, what cannot be recomputed is
-not deleted (`db.py:139-143`; `run.py:846-849`). A row stored by first sight is never
-overwritten by `backfill-text` (`backfill.py:91-95`).
+not deleted (`db.py:139-143`; `run.py:846-850`). A row stored by first sight is never
+overwritten by `backfill-text` (`backfill.py:93-97`).
 
 `reread-text` is the one command that overwrites a stored text, and it overwrites only a
 row whose text equals the adapter's own join of its listing parts - a posting whose advert

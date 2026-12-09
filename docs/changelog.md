@@ -1249,3 +1249,29 @@ a second is said); any other retry is noted as before. The whole poll is one cli
 sets is kept: a poll costs one refusal. What it leaves open is backlog D31, the run lock
 first among it: a first reading of the measured board outlasts the lock's 30 minutes.
 Suite 1028 to 1188 passed, 4 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-09 — the run lock lasts a long run: built, not deployed
+
+The run lock was presumed stale 30 minutes after it was taken and was never refreshed,
+while a first reading of a large board lasts over an hour: a second run started in that
+time took the lock over and polled every source alongside the first, and the first,
+ending, deleted the lock the second held. The lock is now judged by its last refresh,
+and every request a run sends refreshes it, at most once a minute against the 30
+minutes. The holder is known by a random token; every write of the lock is whole; of
+two runs taking over one stale lock exactly one wins. A run that finds its lock taken
+over - possible only after 30 minutes without a single request - stops at its next
+request, is marked failed with the reason, sends no digest, and exits 4 (operator's
+decision pending: stopping is the conservative choice; the postings it recorded are in
+the interface but in no email). Its release, like every release, removes only its own
+lock. A lock written by the version before is judged by its start, as before; deploy
+both images while no run is in progress, because a run of the old version still
+deletes whatever lock is there when it ends (now in the runbook, section 3.1). After
+review: a contender that died after claiming a take-over no longer blocks every later
+start - its marker is swept before anyone judges, once older than the stale window, so
+it costs at most 30 minutes of refused starts; a release reads the lock before moving
+it aside, so a lock already taken over is never away for a third run to slip in; a
+holder silent past the window that finds the lock gone stops instead of putting it
+back; relabel and backfill-text refresh it per posting and exit 4 if it is lost;
+`vedetta run` names the stopped run and the command that queues its postings,
+`vedetta digest --run N`. Backlog D31, first bullet, closed.
+Suite 1188 to 1223 passed, 4 skipped, 4 xfailed. Not deployed.

@@ -14,7 +14,7 @@ import json
 import time
 from datetime import date, datetime, timezone
 
-from . import boundary
+from . import boundary, runlock
 from . import places as places_mod
 from . import placetree as placetree_mod
 from .skills import SkillMatcher
@@ -185,10 +185,10 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
         return "error", [], None
 
     started = time.monotonic()
-    # Built BEFORE the try, so that the `except` branches below can still read what it
-    # wrote down. Constructing an adapter does no I/O - it stores a timeout - so there
-    # is nothing here that can fail and nothing gained by doing it later.
+    # Built BEFORE the try, so the `except` branches below can read what it wrote
+    # down; constructing one does no I/O. Each request it sends refreshes the run lock.
     adapter = adapter_cls()
+    adapter.on_request = runlock.tick
     keys = None
     # What the adapter returned, set only once fetch has returned: in the `except`
     # below it tells a refusal by the guard from a failure of the adapter itself.
@@ -559,10 +559,10 @@ def execute(conn, config, trigger: str = "manual", force_seed: bool = False,
                       force_seed=force_seed, recorder=recorder)
 
 
-def execute_in(conn, config, run_id: int, reporter=None,
-               force_seed: bool = False, finish: bool = True,
-               recorder=None) -> dict:
-    """Carry out a run whose row already exists.
+def _execute_in(conn, config, run_id: int, reporter=None,
+                force_seed: bool = False, finish: bool = True,
+                recorder=None) -> dict:
+    """Carry out a run whose row already exists (`execute_in`, below).
 
     Split out because the interface creates the run row first, in the request, so it
     can redirect the reader to a progress page before the work starts. Without that
@@ -844,6 +844,7 @@ def relabel(conn, config) -> dict:
     stats = {"postings": 0, "workable": 0, "excluded": 0, "without_text": 0,
              "dropped_by_compare": 0, "kept_uncompared": 0, "kept_above_ceiling": 0}
     for row in rows:
+        runlock.tick()      # a sign of life, throttled: a long relabel keeps its lock
         stored = conn.execute("SELECT text FROM posting_text WHERE posting_id=?",
                               (row["id"],)).fetchone()
         if stored is not None:
@@ -940,3 +941,27 @@ def _kept_label(rule: dict, value: str | None) -> Label:
                  severity=rule.get("severity", "warning" if numeric else "info"),
                  explain=rule.get("explain", rule["id"]),
                  value=value, weight=rule.get("weight"))
+
+
+def execute_in(conn, config, run_id: int, reporter=None,
+               force_seed: bool = False, finish: bool = True,
+               recorder=None) -> dict:
+    """Carry out a run whose row already exists (`_execute_in`), and stop it cleanly
+    if the run lock is lost.
+
+    The lock is refreshed from every request an adapter sends (`poll`). One that
+    finds it taken over - by a run that judged this one dead after
+    `runlock.STALE_AFTER` without a refresh - raises `runlock.LockLost`, which no
+    `except Exception` on the way can turn into a failed poll: the run stops at the
+    request it was about to send. What it had finished stays recorded, source by
+    source, as after any interrupted run; it is marked failed here, with the reason,
+    and no digest is composed for it - its new postings are on record and in the
+    interface, but no email names them. The run holding the lock now carries on.
+    """
+    try:
+        return _execute_in(conn, config, run_id, reporter=reporter,
+                           force_seed=force_seed, finish=finish, recorder=recorder)
+    except runlock.LockLost as exc:
+        finish_run(conn, run_id, "failed", f"stopped: {exc}")
+        exc.run_id = run_id     # for the command line, which names the recovery
+        raise

@@ -77,7 +77,7 @@ posting with an invented title looks right. Selectors would reintroduce exactly 
 and break on every redesign.
 
 **No existing adapter migrates.** `backfill.py` copies the Greenhouse text formula
-(`backfill.py:57`), the text is not part of `content_hash` (`base.py:123-129`), so a
+(`backfill.py:58`), the text is not part of `content_hash` (`base.py:123-129`), so a
 migration could drift unseen behind a proof made of keys and hashes; and `reread.py`
 depends on the internals of the Workday and SmartRecruiters adapters.
 

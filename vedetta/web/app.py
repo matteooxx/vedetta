@@ -30,7 +30,7 @@ from ..digest import outbox
 from .. import triage as triage_mod
 from .. import db as db_mod
 from .. import run as run_mod
-from ..runlock import RunInProgress, acquire
+from ..runlock import LockLost, RunInProgress, acquire
 
 ROOT = Path(os.environ.get("VEDETTA_ROOT", "."))
 CONFIG_DIR = Path(os.environ.get("VEDETTA_CONFIG_DIR", ROOT / "config"))
@@ -436,6 +436,9 @@ def create_app() -> Flask:
                         outcome = dispatch_mod.dispatch(inner, cfg, report)
                         reporter.note(outcome.detail)
                         run_mod.finish_run(inner, run_id, "finished")
+                    except LockLost as exc:
+                        # Taken over after a stall; `execute_in` marked it failed.
+                        reporter.error(str(exc))
                     except Exception as exc:
                         # Recorded on the run, not only in a log: a run that died has
                         # to say so on the page the reader is already watching.
@@ -497,6 +500,12 @@ def create_app() -> Flask:
         except RunInProgress as exc:
             conn.close()
             flash(str(exc), "warn")
+            return redirect(request.referrer or url_for("dashboard"))
+        except LockLost as exc:
+            # Stalled past the stale window and taken over: nothing of it is kept.
+            conn.rollback()
+            conn.close()
+            flash(f"stopped: {exc}", "error")
             return redirect(request.referrer or url_for("dashboard"))
         conn.close()
         flash(f"Re-evaluated {stats['postings']} postings: {stats['workable']} workable, "

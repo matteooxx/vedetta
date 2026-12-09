@@ -41,26 +41,26 @@ postings already collected keep their old verdicts until you run:
 vedetta relabel
 ```
 
-`relabel` judges every stored posting again (`run.py:746`, `relabel`; loop `:846-893`); the command is
+`relabel` judges every stored posting again (`run.py:746`, `relabel`; loop `:846-894`); the command is
 `cli.py:14`, installed as `vedetta` (`pyproject.toml:20-21`). It takes the run lock, so it
-refuses while a run is in progress (`cli.py:267-276`). Triage decisions are never touched
+refuses while a run is in progress (`cli.py:278-287`). Triage decisions are never touched
 (`run.py:755`; test `tests/test_relabel.py:274`). The interface has a button for it
-(`web/app.py:483-496`).
+(`web/app.py:486-499`).
 
 What changed with P4:
 
 - A posting with a row in `posting_text` is judged again, whole, on the text first sight
-  read (`run.py:849-853`). **`relabel` is idempotent**: with the configuration unchanged,
+  read (`run.py:850-854`). **`relabel` is idempotent**: with the configuration unchanged,
   a second pass changes nothing (`tests/test_relabel.py:467`).
 - A posting with **no** stored text (collected before the table existed, or from a
   platform whose `raw` has no body) used to lose every label its body had given. It no
-  longer does: rule B, *what cannot be recomputed is not deleted* (`run.py:854-893`,
+  longer does: rule B, *what cannot be recomputed is not deleted* (`run.py:855-894`,
   `tests/test_relabel.py:481`). `relabel` prints how many were judged this way
-  (`cli.py:281-286`).
+  (`cli.py:298-303`).
 - **The limit of rule B for a new sector:** it keeps labels the posting *already had*
-  (`run.py:855-888`). A rule you add today does not reach the body of a posting that has
-  no stored text; it is judged on the title (`run.py:889-892`). `vedetta backfill-text`
-  (`cli.py:299`; reports only, `--apply` writes) rebuilds the text for Greenhouse
+  (`run.py:856-889`). A rule you add today does not reach the body of a posting that has
+  no stored text; it is judged on the title (`run.py:890-893`). `vedetta backfill-text`
+  (`cli.py:316`; reports only, `--apply` writes) rebuilds the text for Greenhouse
   postings alone (the opening docstring of `vedetta/backfill.py`, and the loop in
   `backfill` that counts each posting as `with_text`, `without_text` or `unreadable`).
 

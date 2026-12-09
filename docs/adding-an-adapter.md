@@ -25,7 +25,7 @@ posting needs a second request for its text.
 - Subclass `Adapter` (`base.py:140`) and set `platform` to the exact string the watchlist
   uses (`greenhouse.py:21-22`). The runner looks the adapter up by that string
   (`run.py:173`, `config.py:160`).
-- The class is built with **no arguments** (`run.py:191`).
+- The class is built with **no arguments** (`run.py:190`).
 - `fetch` has this signature (`base.py:437-439`), and the runner passes all four
   (`run.py:213-218`):
 
@@ -240,7 +240,7 @@ it already gets.
   never removes a source that is already in the database, so a shorter watchlist on a
   copy of the database does not shorten the run.
 - **Replay:** `vedetta replay DIR`. It runs the **current** adapters on the recorded
-  answers, with no network and no database (`cli.py:480-493`), and says per source
+  answers, with no network and no database (`cli.py:506-519`), and says per source
   `identical`, `differs` (with the lines that differ, and any recorded request the
   adapter no longer asks for) or `not replayable` (`capture.py:343`, `:495-515`). Workday
   turns "Posted 3 days ago" into a date counted from the day it runs, so on a day other
@@ -248,10 +248,10 @@ it already gets.
   says `identical except fields not comparable` (`capture.py:75`, `:498-515`). The exit
   status is 0 only if every source is `identical`.
 - **Guard:** `vedetta replay DIR --guard` also evaluates `boundary.check` on each replayed
-  poll (`cli.py:490-516`): sources it would refuse (R1, R2) and sources it would record
+  poll (`cli.py:516-542`): sources it would refuse (R1, R2) and sources it would record
   `partial` (R3), each on a line of its own; any of them makes the exit status 1. R4
   is reported as not evaluated, because it reads the database
-  (`cli.py:504-507`). A poll the guard refused during `--record` keeps the adapter's own
+  (`cli.py:530-533`). A poll the guard refused during `--record` keeps the adapter's own
   output in its capture, with the refusal beside it, so a later repair can be proven on
   it (`run.py:243-250`, `capture.py:287`).
 - **Where captures live, and that they are never committed.** A capture holds real
@@ -411,9 +411,13 @@ Before it can be polled, the operator adds to that entry:
    before the next save.
 4. **`verified_on`**, after a trial on a copy of the data with `--stdout` (runbook
    section 2.3) shows real postings.
-5. **The first reading** lasts over an hour and the run lock is presumed stale after 30
-   minutes (backlog D31): start it by hand well clear of the daily run, and start nothing
-   else until it ends.
+5. **The first reading** lasts over an hour. The run lock holds through it: every
+   request the run sends refreshes it, and it is taken over only after 30 minutes with
+   no refresh (`runlock.py:45`, `:48`), so a run started meanwhile is
+   refused with "a run started by ... is still in progress" instead of running
+   alongside. What is still true: whatever starts in that hour is refused, the daily run
+   included - it exits 3, the scheduled wrapper mails a failure, and no digest goes out
+   that day. Start it by hand well clear of the daily run.
 
 **How the listing is walked** (`_list`, `eightfold.py:134-320`). The board
 was measured serving two views of its listing, alternating between requests seconds
