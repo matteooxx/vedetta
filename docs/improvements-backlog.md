@@ -959,7 +959,7 @@ understated it.) For production it is also why `source` is the one pre-existing 
 stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
-### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07, on a branch, not deployed); the 152 stay open until a human confirms the new route**
+### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07), deployed 2026-12-09; the new route was confirmed on 2026-12-09, and its first `ok` poll is expected to close the 152 (see "What the operator should expect at the first healthy poll")**
 
 Found on 2026-11-30 while measuring something else. **Measured on production after run
 79 by the orchestrator, read-only; the code facts were read in the repository.**
@@ -1018,8 +1018,8 @@ two employers that were waiting for it: the one whose 152 postings this entry is
 about, and one whose **only** source is this platform and has never been polled.
 **Eightfold is still missing**, one source: that is the last platform in the database
 with no adapter, and after this one 38 of 39 sources are on a platform the code can
-serve. *(2026-12-08: the Eightfold adapter is written, not deployed and not run
-against the real board; what it leaves open is D31.)*
+serve. *(2026-12-08: the Eightfold adapter is written; deployed 2026-12-09, after a trial
+against the real board on a copy the same day; what it leaves open is D31.)*
 
 **Five things measured against the platform's own demo board** — no watched employer
 was queried — that its public documentation gets wrong or omits. They are recorded
@@ -1638,7 +1638,7 @@ for thirteen of them (runs 64-76), run 77 being the local manual run on the repl
 is missing is the consequence for the list of new postings. Found while checking run 78 for
 D6, and not D6's.
 
-### D16 — A silence that lasts was reported as today's failure **done 2026-12-07; this is D10's second decision of 2026-11-30, built**
+### D16 — A silence that lasts was reported as today's failure **done 2026-12-07; this is D10's second decision of 2026-11-30, built; in production since 2026-12-07**
 
 This entry does not propose anything new. D10 records two operator decisions of
 2026-11-30 about the 429 itself, and this is the second of them, carried out:
@@ -1748,7 +1748,7 @@ the rule whose poll today is `empty` or `partial` appears under Silent on the da
 while the digest files it under EMPTY or SHORT. It cannot arise today - there are no such
 polls - and a test holds down that the digest prints it once and keeps its counts whole.
 
-### D19 — An open posting with no recent evidence looked exactly like a fresh one **done 2026-12-07**
+### D19 — An open posting with no recent evidence looked exactly like a fresh one **done 2026-12-07, deployed 2026-12-09**
 
 The dashboard announced 8,668 open postings. A read-only census of production found
 **733 of them that no run had returned for 24 or 38 runs**, from four employers, and
@@ -1911,7 +1911,7 @@ louder, but a source whose pattern also matches pages that are not jobs would fa
 The fact that would reopen it is how many matched pages are persistently unreadable per
 source; the figures above are the measurement so far.
 
-### D27 — R3, key continuity: three limits **open, found 2026-12-08; the third done 2026-12-08, built, not deployed**
+### D27 — R3, key continuity: three limits **open, found 2026-12-08; the third done 2026-12-08, deployed 2026-12-09**
 
 R3 (`boundary.py:201-238`, floor `:123`) records a poll `partial`, once, when a source has
 keys on record, the poll returns at least two distinct keys and none is on record.
@@ -1930,7 +1930,7 @@ keys on record, the poll returns at least two distinct keys and none is on recor
   (the `boundary.py` docstring said so until D27 was done); one whose title or location also changed
   stays closed and returns as new. Without the rule, the first day itself closes the
   board less 150.
-  **Done 2026-12-08, by the operator's decision of that day (built, not deployed):**
+  **Done 2026-12-08, by the operator's decision of that day (deployed 2026-12-09):**
   `Adapter.deferred()` sets `incomplete`, so a poll that left any advert unread is
   `partial`: the postings read are recorded, nothing of that employer is closed, the
   digest shows SHORT with the deferral note, which now says nothing was closed, and it
@@ -1947,7 +1947,7 @@ keys on record, the poll returns at least two distinct keys and none is on recor
   a sitemap source with more than 150 matched pages that never become postings is SHORT
   every day (D26). A first reading (seeding) has no budget and never defers, so it never
   pays this price. SILENT no longer counts a short day (D16).
-- **Found in review of the above, and fixed the same day (built, not deployed):** a poll
+- **Found in review of the above, and fixed the same day (deployed 2026-12-09):** a poll
   that returned no items was recorded `empty` before `incomplete` was read
   (`run.poll`), and `empty` does not stop `close_missing` when a sibling source of the
   employer answers `ok`. Reachable on two real paths: a Workday board declaring a total
@@ -2014,13 +2014,13 @@ because the guard's coverage is otherwise "every poll".
 
 ---
 
-### D31 — Eightfold: what the first adapter leaves open **open, found 2026-12-08, built, not deployed**
+### D31 — Eightfold: what the first adapter leaves open **open, found 2026-12-08; the adapter deployed 2026-12-09**
 
 Written from one set of read-only measurements of one board; run against it once since,
 on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
 
-- **The run lock did not last a first reading: closed 2026-12-09, built, not
-  deployed.** The lock is now stale 30 minutes after its last refresh, not its start
+- **The run lock did not last a first reading: closed 2026-12-09, deployed
+  2026-12-09.** The lock is now stale 30 minutes after its last refresh, not its start
   (`runlock.py:107-119`); every request a run sends refreshes it, at most once a
   minute (`run.py:191`, `base.py:315-316`, `runlock.py:221-227`),
   so no silent stretch can reach 30 minutes but one request hanging that long. The

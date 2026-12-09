@@ -1,7 +1,7 @@
 # ADR-0019 — Per-source identification: honest by default, a browser string only where a source names it, and always on the record
 
 **Date:** 2026-12-07
-**Status:** Accepted. Built; **enabled on no source**, and not deployed.
+**Status:** Accepted. Built; **enabled on no source**; deployed 2026-12-09.
 **Operator instruction:** make it possible for a named source to present itself as a
 web browser, without changing how the other sources are read, and without the change
 ever being silent.

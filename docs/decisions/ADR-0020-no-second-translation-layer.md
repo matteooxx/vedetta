@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08
 **Status:** Accepted. Built, in eight commits on the branch `confine-rumoroso`
-(`0f4cb67` to `f9ab362`); **not deployed**.
+(`0f4cb67` to `f9ab362`); **deployed 2026-12-09** (`c18f2bf`).
 **Operator question:** should there be a virtual layer between what the sites or APIs
 give and vedetta, to make adding a source and maintaining one easier?
 
@@ -163,8 +163,9 @@ and replayed the same day, 35 of 35 identical).
   (`vedetta/web/app.py:288`), outside `run.poll`, so the guard does not cover it.
 - **A new adapter is covered the moment it is registered**, and needs two edits in the
   tests on purpose (`docs/adding-an-adapter.md`, section 10).
-- **Nothing is deployed.** A second real run, on a different day, is the final check: its
-  outcomes per source must match what `replay --guard` predicted.
+- **Deployed on 2026-12-09.** A second real run, on a different day, is the final check: its
+  outcomes per source must match what `replay --guard` predicted. Run 90, the first
+  scheduled run on the deployed code, has not yet been compared.
 
 ## What is not precluded: collecting from another machine
 

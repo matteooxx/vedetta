@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-08 (twenty-fifth revision — brought up to date with the code at `c3482da`; the paragraphs about production keep the date they were true, 2026-10-09)
+**Last updated:** 2026-12-09 (twenty-sixth revision — the deployment of 2026-12-09: production runs `c18f2bf`; the other paragraphs about production keep the date they were true, 2026-10-09)
 
 ## Phase
 
@@ -8,14 +8,21 @@
 is published** at `github.com/matteooxx/vedetta` under MIT. It is now in operation,
 and the work ahead is breadth (more adapters) and tuning (the rule file), not design.
 
+**In production since 2026-12-09:** `c18f2bf`, deployed in three stages - D19, then
+D15 with per-source identification, then the adapter boundary branch - with no schema
+change (changelog, 2026-12-09). Every change in the list below is deployed, and so is the run lock
+that lasts a long run, which came after it; the first scheduled run on it finished
+cleanly.
+
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 
 - Six adapters are registered (`ADAPTERS` in `vedetta/adapters/__init__.py`): Ashby,
   Eightfold, Greenhouse, sitemap, SmartRecruiters, Workday. Eightfold was added on
   2026-12-08; a trial against the real board on a copy of the data, 2026-12-09, polled
-  it whole twice, both `ok` (changelog); it is not deployed. ADR-0019 (per-source identification)
-  and ADR-0020 (no second translation layer) are accepted; both are built and **not
-  deployed**.
+  it whole twice, both `ok` (changelog); it was deployed on 2026-12-09, and its source's
+  watchlist entry was applied the same day. ADR-0019 (per-source identification)
+  and ADR-0020 (no second translation layer) are accepted; both were deployed on
+  2026-12-09.
 - The runner guards the adapters' output (`vedetta/boundary.py`): a collapsed or
   unplaceable listing is an `error`, a lost key continuity records the poll `partial`,
   and field drift adds a note. The poll outcomes are `ok`, `empty`, `partial` and
@@ -84,8 +91,8 @@ posting IDs and publication dates, so no headless browser is needed. Evidence in
 | 0014 | The server is the only host; AI is an optional external worker. Amends ADR-0006 |
 | 0015 | The PC copy is temporary; the server becomes the only home. Supersedes part of ADR-0002 |
 | 0017 | Published under MIT with the documents; pushed from the server by a deploy key; nothing publishes automatically |
-| 0019 | Per-source identification: honest User-Agent by default, a browser string only where a source names it, always on the record. Built, enabled on no source |
-| 0020 | No second translation layer: `RawPosting` is the layer; a loud boundary and record-and-replay are built instead. Built, not deployed |
+| 0019 | Per-source identification: honest User-Agent by default, a browser string only where a source names it, always on the record. Built and deployed 2026-12-09; enabled on no source |
+| 0020 | No second translation layer: `RawPosting` is the layer; a loud boundary and record-and-replay are built instead. Built; deployed 2026-12-09 |
 
 ## What is proposed but not yet decided
 
@@ -114,7 +121,7 @@ the EU directive is not live on any European portal yet.
 
 `improvements-backlog.md` holds the proposed improvements in priority order (the B and C
 series, and the D series found since, to D31). Six adapters are written — Greenhouse,
-sitemap, SmartRecruiters, Workday, Ashby and Eightfold. As of 2026-10-09, four of them were in use,
+sitemap, SmartRecruiters, Workday, Ashby and Eightfold - all six in production as of 2026-12-09. As of 2026-10-09, four of them were in use,
 covering 36 confirmed sources across 39 employers; the current count is not in the
 repository. As of that date, next were **B2b** (country-less schema.org
 addresses slipping past the location exclusions), **B3** (showing which rule produced
