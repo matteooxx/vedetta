@@ -21,7 +21,7 @@ How this file is built, and why:
   or not something was written somewhere the test never looked;
   `tests/test_relabel.py:771-774` is the pattern.
 * rows that go through `retrying`'s backoff use `no_waiting`, or the test sleeps
-  4.5 real seconds per row (`adapters/base.py:312`).
+  4.5 real seconds per row (`adapters/base.py:416`).
 """
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ def _thin_workday(entry=None) -> RawPosting:
     """What the real adapter emits when the advert request got nothing back.
 
     `text` is the listing join and nothing else, and `raw` is the listing entry:
-    `_read_entry` appends no body when `_detail` returns none (`workday.py:251-254`).
+    `_read_entry` appends no body when `_detail` returns none (`workday.py:275-278`).
     """
     entry = WD_ENTRY if entry is None else entry
     path = entry.get("externalPath") or ""
@@ -172,7 +172,7 @@ class _Detail:
     """One canned answer to an advert request.
 
     `headers` is real because `retrying` reads `Retry-After` off it through
-    `_retry_after` (`base.py:66`) for every status in RETRY_ON, and 429 and 503 are
+    `_retry_after` (`base.py:91`) for every status in RETRY_ON, and 429 and 503 are
     both in it. Empty here: a 429 with no `Retry-After` is the refusal this command
     was built for.
     """
@@ -228,7 +228,7 @@ PLACE_NO_ADVERT = _Detail(200, {"jobPostingInfo": {
 
 @pytest.fixture
 def no_waiting(monkeypatch):
-    """Record the backoff instead of serving it (`base.py:312`)."""
+    """Record the backoff instead of serving it (`base.py:416`)."""
     from vedetta.adapters import base as base_mod
 
     slept: list[float] = []
@@ -388,7 +388,7 @@ def test_the_seven_rows(tmp_path, monkeypatch, no_waiting, answers, bucket,
 
     Row three, `503, 503, then 429`, is what the first design of this classifier got
     wrong: it classified by `self.refusals`, which `retrying` never appends to when
-    the 429 arrives on the LAST attempt (`base.py:286-289`), so a board that refused
+    the 429 arrives on the LAST attempt (`base.py:389-392`), so a board that refused
     us filed as a board with no advert.
     """
     conn, cfg = _setup(tmp_path, monkeypatch, workday=[_thin_workday()])
@@ -428,7 +428,7 @@ def test_a_place_without_an_advert_is_not_a_rewrite(tmp_path, monkeypatch,
 
     Workday hides a multi-site posting behind "2 Locations" and `_read_entry`
     substitutes the detail document's real places for that count
-    (`workday.py:257-259`). So a 200 whose `jobDescription` is EMPTY still changes
+    (`workday.py:281-283`). So a 200 whose `jobDescription` is EMPTY still changes
     the text. Reading that as a rewrite would say "the advert was read" where none
     was, write the row, stamp it `late-read`, leave `posting.location` disagreeing
     with the text - and, the part that decides it, remove the row from this
@@ -735,7 +735,7 @@ def test_a_posting_with_several_sightings_is_counted_and_asked_once(
     A plain `JOIN sighting s ON s.posting_id = p.id` returns the posting once per
     sighting. Nothing would raise: every count in the report would simply be bigger
     than the truth, and one tenant would be asked for the same advert twice - the
-    silent inflation `backfill.py:64-73` collapses the join to avoid.
+    silent inflation `backfill.py:65-74` collapses the join to avoid.
     """
     twin = _thin_workday(dict(WD_ENTRY, externalPath="/job/Dublin/Same-Role_R777",
                               bulletFields=["R777"]))
@@ -1000,3 +1000,42 @@ def test_k_a_reread_asks_under_the_sources_profile_and_says_so(wired, capsys,
         line = next((l for l in out.splitlines() if "identify_as profile" in l), "")
         assert f"'{profile}'" in line and expected in line, out
         assert "workday" in line, "and it says which source"
+
+
+def test_a_long_reread_refreshes_the_run_lock_from_its_requests(
+        tmp_path, monkeypatch, no_waiting):
+    """`reread-text --apply` holds the run lock for as long as it asks: each advert
+    request is a sign of life (`reread.py`, `adapter.on_request`), so a reread that
+    spends four minutes a request is never judged stale by a run that arrives."""
+    from datetime import datetime, timedelta, timezone
+
+    from vedetta import runlock
+
+    entries = [dict(WD_ENTRY, title=f"Platform Engineer {n}",
+                    externalPath=f"/job/Dublin/Platform-Engineer_R10{n}",
+                    bulletFields=[f"R10{n}"]) for n in range(1, 10)]
+    conn, cfg = _setup(tmp_path, monkeypatch,
+                       workday=[_thin_workday(e) for e in entries])
+    now = [datetime(2026, 12, 9, 5, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr(runlock, "_now", lambda: now[0])
+    lock = tmp_path / "run.lock"
+    seen = []
+
+    def tenant(request):
+        now[0] += timedelta(minutes=4)
+        seen.append(json.loads(lock.read_text(encoding="utf-8"))["refreshed_at"])
+        return httpx.Response(200, json=ADVERT_200.json())
+    cls = type("_workday_slow", (WorkdayAdapter,),
+               {"transport": httpx.MockTransport(tenant)})
+    monkeypatch.setitem(reread_mod.ADAPTERS, "workday", cls)
+
+    with runlock.acquire(lock, owner="cli:reread-text"):
+        report = reread_mod.reread(conn, cfg, apply=True)
+        # thirty-six minutes in: a contender is told the reread is in progress
+        with pytest.raises(runlock.RunInProgress):
+            with runlock.acquire(lock, owner="cli:schedule"):
+                pass
+    _precondition(len(seen) == 9, f"one request per thin row: {len(seen)}")
+    assert report.thin == 9
+    # each request refreshed the lock before it was sent
+    assert seen[-1] == "2026-12-09T05:32:00+00:00", seen

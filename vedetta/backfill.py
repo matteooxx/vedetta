@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from . import runlock
 from .adapters.greenhouse import _unescape
 from .labels.engine import now_iso
 
@@ -76,6 +77,7 @@ def backfill(conn, apply: bool = False) -> Report:
 
     rebuilt = []
     for row in rows:
+        runlock.tick()      # a sign of life, throttled: a long backfill keeps its lock
         report.read += 1
         if row["platform"] != "greenhouse":
             report.count(row["platform"], "without_text")

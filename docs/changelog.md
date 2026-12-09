@@ -1036,3 +1036,295 @@ alike, so what it refuses is not the client's identity. That makes this datum we
 a different reason than the one first given here: it says nothing about the user
 agent, and it is not counted as evidence — but it was the second refusal collected
 from this address within ten minutes.
+
+## 2026-12-08 — a loud boundary and a record-and-replay tool, instead of a translation layer: built, not deployed
+
+The operator asked whether a layer should sit between what the sites and APIs give and
+vedetta. The answer, recorded in ADR-0020, is no: `RawPosting` already is that layer, a
+second one would express only the cheapest lines of each adapter, and what goes wrong
+when a platform changes shape went wrong silently. What was built instead, in eight
+commits on the branch `confine-rumoroso` (`0f4cb67` to `f9ab362`), **not deployed**:
+
+- a capture seam: `vedetta run --record DIR` writes one capture per source and
+  `vedetta replay DIR` runs the current adapters on them with no network and no database;
+  captures hold real employer data, are kept outside the repository, and are ignored by
+  `.gitignore`; a first round of fixes to replay itself before its first real run;
+- contract tests over the adapter registry: a wrong answer raises, an empty listing stays
+  empty, adapters import no database, an all-keyless response raises;
+- Greenhouse and SmartRecruiters count a record without its key and raise when every
+  record lacks it; the sitemap adapter counts the job pages it read and could not record,
+  and raises when pages were read and nothing came back;
+- a guard in the runner (`vedetta/boundary.py`): a poll whose keys collapse, or that
+  places nothing, is an `error` (R1, R2); a poll whose keys all changed is recorded
+  `partial` once (R3); a field that new postings stopped carrying is a note (R4);
+  `vedetta replay DIR --guard` evaluates it on captures;
+- the contract written into the `Adapter.fetch` docstring and `docs/adding-an-adapter.md`
+  (rewritten, with every line reference re-read), and the residuals of each rule one by
+  one in the backlog (D20 to D30).
+
+**Two real measurements, both sending no request.** The record run of this day covered
+35 sources, and replaying its 35 captures the same day gave 35 of 35 identical. After
+all steps, the same 35 captures replay as 32 identical and 3 different, the three
+sitemap sources that read pages yielding nothing; on all three only the notes differ and
+the items are the same. The guard refused none and marked none. All four Workday sources
+answered 429 on the record run, so the guard is unproven on real data for that
+platform (D22).
+
+Each rule was also measured on a read-only copy of production before it was built or
+switched on: no stored key is empty or `"None"` among 716,072 sightings; none of 2,708
+past polls had every key unknown; R4, simulated over 1,268 past polls, would have fired
+on none, so its thresholds (5 and 1) come from the plan's rule and not from an edge in
+the data.
+
+The suite went from 857 passed, 4 skipped, 4 xfailed to **988 passed, 4 skipped,
+4 xfailed**. Production code changed only in the adapters (with the new `capture.py`), the new
+`boundary.py`, the runner (`poll`, and the recorder passed through `execute_in`) and the
+command line. The next step is a second real run on a different day, whose
+outcomes per source must match what `replay --guard` predicted.
+
+## 2026-12-08 — Workday keeps the keyless rule too: built, not deployed
+
+The review of the adapter documentation found that Workday still broke rule 4 of the
+contract. An entry with no `externalPath`, no `bulletFields` and a title of `None` was
+keyed `"None"`, one key shared by every such entry, so they merged into one posting - the
+defect already removed from Greenhouse - and one with an empty title was skipped with no
+count and no note. Both, and a title that is only whitespace (a key of spaces that the
+runner's guard refuses, failing the whole poll), are now counted as Greenhouse,
+SmartRecruiters and Ashby count them: skipped, one note for the poll, the listing marked
+`incomplete` so nothing is closed on it, and an `AdapterError` when every entry of a
+non-empty listing is keyless, judged over every page. Every key recorded before is
+byte-for-byte unchanged: the path; else `str()` of the bullet fields; else the title,
+unstripped. Rule 4 is now kept by all five adapters, and the all-keyless contract test
+covers three of them. Not deployed.
+
+## 2026-12-08 — the sources runbook, and the final real run on a fresh copy
+
+`docs/sources-runbook.md` is the procedure for adding a source on a supported platform,
+for reading a digest line, for repairing a source that broke, and for keeping a key that is
+already recorded unchanged, written so that a person or a session that did not see this
+work built can follow it. It links to `docs/adding-an-adapter.md` for what an adapter must
+do instead of repeating it, and corrects one sentence there: syncing a watchlist never
+removes a source from the database, so a shorter watchlist on a copy of the database does
+not make a run poll one source.
+
+The final real run, on a fresh copy of the data with the image built from `6f27035`: 35
+sources polled, 31 `ok` and 4 errors. One error was a 404 on a single-request board, and
+three were 429 on one platform; the fourth source of that platform answered, with 170
+postings, every key a path, all already known, and no note. The guard refused none and
+marked none; there was no keyless note and no field-drift note. The three sitemap sources
+carried the unread-pages note, with 7, 14 and 4 pages. Replaying its 35 captures the same
+day gave 35 of 35 identical. It was run on the same day as the record run, by the
+operator's choice, where the plan had asked for a different day. Not deployed.
+
+Two decisions of the operator, 2026-12-08, recorded where the text called them open. The
+sitemap's unread pages stay a NOTE and do not become a FAILED, after two real runs gave
+the same counts on the same three sources (7, 14 and 4 pages); the alternative and its
+price stay in D26. The thresholds stay as calibrated (key-change floor 2; field-drift
+history 5 and minimum 1), to be revisited if they prove noisy in production (D27, D28).
+`AGENTS.md` at the repository root exists by the operator's choice of a tool-neutral
+file. Two standing rules were added to it by the operator's decision of the same day:
+history is never rewritten, and a human commits, pushes, merges, builds images and
+deploys.
+
+## 2026-12-08 — a refusal that is a bot challenge is called one: built, not deployed
+
+Measured on the real captures of 2026-12-08, sending nothing: seven polls on one
+platform were refused at their first request over two runs, and every one of those
+answers was a 429 with no `Retry-After`, about 28.7 kB of `text/html`, `server:
+cloudflare` and the response header `cf-mitigated: challenge`. That header is the CDN
+saying it served a bot challenge - a refusal of the address or client, not a rate limit.
+The record said only "refused with 429 and no Retry-After", which names the status and
+hides what happened.
+
+Now, when a refused response carries `cf-mitigated` (the name in any letter case; its
+value quoted and, since it comes from the network, stripped of anything unprintable and of
+surrounding spaces and capped at 40 characters; a value left empty counts as no header),
+the note says the request was answered with a bot challenge and was therefore not asked
+again, once however many requests it sums; and the poll's error reads `HTTP 429: a bot
+challenge (response header cf-mitigated: "challenge") - a refusal of this address or
+client, not a request to wait` instead of `HTTP 429`, in the four adapters that raise
+`HTTP <status>` (a 403 challenge is named the same way). Without the header both texts are
+what they were, byte for byte. No new outcome, column or retry rule: such a poll is
+FAILED, and SILENT after ten runs, exactly as before. A capture of a challenged poll now
+replays as `differs`, in its notes and error text only. Not deployed.
+
+## 2026-12-08 — the living documents brought up to date with the code at c3482da
+
+Documentation only. `docs/state.md` (five adapters, ADR-0019 and ADR-0020, capture and
+replay, the boundary guard, the keyless rule, the runbook and AGENTS.md; production counts
+kept with the date they were true, 2026-10-09), `docs/data-model.md` (the `partial` outcome,
+`source_poll.note`, the `run` and `posting` columns added since, the closing rule as built,
+and the code references that had drifted), the command list in `README.md`
+(`backfill-text`, `reread-text`) and the headers of `docs/adding-an-adapter.md` and
+`docs/sources-runbook.md`, whose references were re-checked. The code references in
+`docs/adding-a-sector.md` were corrected, and its test counts re-measured. The source and employer counts
+in `README.md` and `docs/state.md` disagree with each other and cannot be checked from
+the repository; they are left for the operator.
+
+## 2026-12-08 — a poll that left adverts unread is SHORT and closes nothing: built, not deployed
+
+An adapter that reads an advert per new posting (Workday, SmartRecruiters, sitemap) stops
+at the detail budget of 150 and leaves the rest for later polls. That poll used to be
+`ok`, so `close_missing` could retire every recorded posting it had not seen, including
+those whose advert was among the ones left: after a change of keys on a board larger than
+the budget, most of the board on the second day, or on the first when one old key
+survived (backlog D27). Decided by the operator on 2026-12-08: `Adapter.deferred()` now
+sets `incomplete`, so such a poll is `partial`. The postings read are recorded, nothing
+of that employer closes on that run, the digest shows SHORT with the deferral note -
+which now also says that nothing of this employer was closed on this poll - and it clears
+by itself on the first poll that defers nothing.
+
+Measured read-only on a copy of production before building, on 2,949 polls: no poll on
+record carries a deferral note, and the largest one-day intake of new postings on a
+detail-reading source outside seeding was 131, 29 and 17 by platform, so on the record
+the rule would never have fired. Detail-reading boards hold up to 1,409 postings today
+and have held 2,730, so a drain after a change of keys lasts up to nine short days, and
+up to eighteen at that size. A first reading (seeding) has no budget and never defers:
+it is never short on this account.
+
+Two consequences, decided the same day. **SILENT now counts runs with no `ok` and no
+`partial`** (backlog D16): a short answer is an answer, so nine short days and then an
+error print FAILED, not SILENT; an `empty` poll still counts toward silence. The digest
+and the dashboard now say "no ok or short poll for N runs in a row". And **a sitemap
+source with more than 150 matched pages that never become postings is SHORT on every
+poll**, with a deferral count that does not fall, and closes nothing: accepted as the
+visible signal that `job_url_pattern` matches pages that are not postings (backlog D26;
+the measured counts are 7, 14 and 4). No new outcome, column or schema. A capture of a
+poll that deferred anything now replays as `differs` in `incomplete` and in its note.
+
+Found in review and fixed in the same change: a poll that returned no items was recorded
+`empty` before `incomplete` was read, and `empty` does not stop closures when a sibling
+route of the employer answers `ok`. A Workday board declaring 2 postings and serving
+none - its note saying nothing is closed from this poll - would have let the sibling
+close its postings; so would an Ashby board whose entries are all keyless or unlisted.
+`incomplete` is now read first: such a poll is SHORT with 0 postings and closes nothing,
+and a plain empty answer is EMPTY and closes as before. The interface's run page says
+"Answered short" for a `partial` poll, where it said "Short listing". Not deployed.
+
+## 2026-12-08 — an Eightfold adapter: built, not deployed, not yet run against the real board
+
+`vedetta/adapters/eightfold.py`, registered with one import and one entry: the last
+platform in the database with no adapter. Built from one set of read-only measurements;
+it has never been run against the board, and the one source on that platform stays
+unpolled until the operator adds its `domain` and, after a trial on a copy, sets
+`verified_on` (`adding-an-adapter.md`, "If the platform is `eightfold`").
+
+Shaped as the Workday adapter, by the operator's decision of 2026-12-08: the whole
+listing on every poll, ten positions a page with 1.5 s between requests (the pace
+measured, nothing faster tried); a posting already recorded re-sighted from the listing
+alone; one detail per new posting within the detail budget, the rest deferred and the
+poll SHORT; a first reading with no budget. The key is `str(id)`, never the
+requisition number. An envelope that says failure inside an HTTP 200 is an error.
+
+The listing is walked anchored on ids, decided by the operator the same day after a
+measurement: the board serves two views of its list, alternating between requests, one
+with a few more postings at the top, so a walk by offsets would lose postings each time
+the answers went from the richer to the poorer view, and a rule built first - SHORT
+whenever `count` moved - would have fired on every poll. Each page now starts two
+before the furthest point read, measured in the poorest recent view; a page whose
+first keyed entry was not already read is asked again from earlier, and one that still
+cannot be joined is said and makes the poll SHORT. Tested as a property against
+stand-ins with two views on every rhythm and with postings added and removed mid-walk:
+every posting on every view answered is collected, or the poll is SHORT. About 260
+listing requests at the measured size when the views agree, about 350 when they
+alternate at random. The total is compared with the smallest `count` seen. Found in
+review and fixed the same day: a run of eight positions without an id held the walk
+until its cap; a `count` smaller than the board ended the walk early as `ok`; and a
+posting only the richer view holds was read only if that view answered start 0 - the
+top is now asked again at the end, and a poll that cannot read it with a posting on
+record unseen is SHORT. A third review the same day: the top is asked again up to eight
+times, not three; a posting without an id only the fuller view's top holds is counted,
+so the poll is SHORT; and each position without an id is counted once however many
+overlapping pages read it, the number bounded by what the board holds beside the keyed
+postings read - exact on one view, never below the positions read.
+
+One change outside the adapter: `retrying` asks **once** more, after a pause, after a
+429 that carries neither `Retry-After` nor `cf-mitigated`, for an adapter that sets
+`ask_again_after_bare_429` - only this one, because the board answers the first request
+of a connection exactly that way and with 200 a few seconds later. Every other adapter is
+unchanged, proven per adapter; a second such 429 is a refusal with the refusal note, and
+a challenged 429 is never asked again. That first refusal is expected and, the first time
+in a poll the re-ask is answered 200, leaves no note (operator's decision of 2026-12-08;
+a second is said); any other retry is noted as before. The whole poll is one client, so the session cookie the board
+sets is kept: a poll costs one refusal. What it leaves open is backlog D31, the run lock
+first among it: a first reading of the measured board outlasts the lock's 30 minutes.
+Suite 1028 to 1188 passed, 4 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-09 — the run lock lasts a long run: built, not deployed
+
+The run lock was presumed stale 30 minutes after it was taken and was never refreshed,
+while a first reading of a large board lasts over an hour: a second run started in that
+time took the lock over and polled every source alongside the first, and the first,
+ending, deleted the lock the second held. The lock is now judged by its last refresh,
+and every request a run sends refreshes it, at most once a minute against the 30
+minutes. The holder is known by a random token; every write of the lock is whole; of
+two runs taking over one stale lock exactly one wins. A run that finds its lock taken
+over - possible only after 30 minutes without a single request - stops at its next
+request, is marked failed with the reason, sends no digest, and exits 4 (operator's
+decision pending: stopping is the conservative choice; the postings it recorded are in
+the interface but in no email). Its release, like every release, removes only its own
+lock. A lock written by the version before is judged by its start, as before; deploy
+both images while no run is in progress, because a run of the old version still
+deletes whatever lock is there when it ends (now in the runbook, section 3.1). After
+review: a contender that died after claiming a take-over no longer blocks every later
+start - its marker is swept before anyone judges, once older than the stale window, so
+it costs at most 30 minutes of refused starts; a release reads the lock before moving
+it aside, so a lock already taken over is never away for a third run to slip in; a
+holder silent past the window that finds the lock gone stops instead of putting it
+back; relabel and backfill-text refresh it per posting and exit 4 if it is lost;
+`vedetta run` names the stopped run and the command that queues its postings,
+`vedetta digest --run N`. Backlog D31, first bullet, closed.
+Suite 1188 to 1223 passed, 4 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-09 — the Eightfold adapter's first trial against the real board: nothing deployed
+
+The adapter was run for the first time against the board it was written for, on a trial
+root in Docker - a copy of the data, the image built from b3c3bfe, `--stdout` and
+`--record`. Nothing in production was touched and nothing is deployed.
+
+The first reading, a seeding poll with no detail budget: 80 minutes, `ok`, no note, no
+error. 2,120 postings read, every one with title, place, date and address; 2,025
+postings created, the other 95 joined to a posting of the same title and place by
+reconcile's ordinary rule; 0 closed. 267 listing requests: one refused with the bare
+429 and asked again - the only refusal of the whole poll, so one client and its cookie
+held for 80 minutes, and, as decided, not reported. 2,120 detail requests: 2,118
+answered 200, 2 answered 404 (postings probably gone between listing and detail, kept with their
+listing text). Every key 16 digits. The walk: 262 steps of 8 and 3 of 5, no page left
+unlinked, the last page 9 long. The capture, 38 MB in one file, replayed offline in a
+container with no network: identical, the guard refusing none and marking none.
+
+The second poll, started right after: 8.9 minutes, `ok`, no note. 2,121 postings: 2,115
+re-sighted from the listing alone and 6 new ones read with 6 detail requests; 5
+created (one joined), 5 closed; 267 listing requests, one refusal as before; capture
+3.2 MB. Each of the 5 closures was checked: its two neighbours in the first poll's
+listing are adjacent in a page of the second's, so the listing as served no longer held
+it; asked directly, 4 answer 404 and 1 still answers 200 - a posting taken off the
+listing whose page is still served. On this platform a detail answering 200 is not
+evidence that a posting is still listed.
+
+A correction to what the documents said of the board's two views. In the first reading
+15 of 266 answers carried a `count` 3 higher than the rest: the first 12, one more, and
+two near the 180th. Their pages matched the others' at the top and were shifted by 3
+deep in the list, so the 3 extra postings sat in the middle of it, not at its top, and
+the lower count was the later state: 3 postings taken down early in the
+walk, some answers served for minutes afterwards from a copy that still held them. The
+measurement of 2026-12-08, a view 4 longer at the top, was the same thing for postings
+added. The board's answers lag minutes behind any change, an addition at the top or a
+removal anywhere; "the views differ only at their tops" is not what the board does.
+The walk held: it collected exactly the later state, linked every page, and neither
+missed nor invented a posting. Driven through the real walk with the measured shape -
+2,120 postings, 3 more in a stale copy at any place from 130 to 1,410, the measured
+rhythm of stale answers - it gives the same: `ok`, 266 listing answers, exactly the
+current list. What each kind of lag can cost an `ok` poll is now a table in
+`adding-an-adapter.md`: in none does it miss a posting still open that was listed before the change; it can keep a posting
+taken down for a day, or leave a new one for the next poll. One consequence is left
+open, backlog D31: the re-read of the top can be spent on a stale answer and make a poll
+SHORT for nothing, its closures a day late; unmeasured, neither poll hit it. Rate of
+change: 6 added and 5 taken down in about 90 minutes between the polls, 3 taken down
+early in the first walk.
+
+Documents: the guide's Eightfold section (the trial, the operator's remaining
+steps - `domain`, then `verified_on`, in production - the measured cost, the walk's
+reliance and the table), backlog D31, the runbook's two Eightfold rows, `state.md`. The
+adapter's comments brought in line with the trial; no behaviour changed.
+Suite 1223 passed, 4 skipped, 4 xfailed, unchanged.

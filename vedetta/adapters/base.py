@@ -13,7 +13,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -74,9 +74,9 @@ IDENTITIES = {
 # to wait a stated amount, which is worth honouring. A 429 with NO `Retry-After` is
 # something else, and on 18 November 2026 four Workday tenants showed what: a Cloudflare
 # block page, 28,626 bytes of HTML returned with status 429, to a single request sent
-# cold. Nothing was being throttled - the client was being refused. Retrying that twice
-# more asks a server that just said no the same question three times, which is how a
-# polite crawler becomes a blocked one. The exact thing this module says it avoids.
+# cold. Nothing was being throttled - the client was being refused; asking it twice more
+# is how a polite crawler becomes a blocked one. The one exception, per adapter, once:
+# `ask_again_after_bare_429`, for a platform measured answering a first request so.
 RETRY_ON = frozenset({429, 500, 502, 503, 504})
 
 # Three attempts in all. Enough to ride out the single blip that is most of what goes
@@ -148,6 +148,10 @@ class Adapter:
     # through `identify`, the first statement of each `fetch`. An adapter that
     # declares parameters of its own adds them to this set rather than replacing it.
     params: frozenset[str] = frozenset({"identify_as"})
+    # The capture seam (`capture.py`). None means `client()` builds its client
+    # exactly as it always has; set, it is handed to `httpx.Client` as `transport=`
+    # so a poll can be recorded, and a recording replayed with no network at all.
+    transport: httpx.BaseTransport | None = None
 
     def __init__(self, timeout: float = 25.0):
         self.timeout = timeout
@@ -174,6 +178,8 @@ class Adapter:
         self.incomplete = False
         self.refusals: list[str] = []
         self._refusal_note: int | None = None
+        # The `cf-mitigated` values of the refusals that carried one, in order.
+        self.challenges: list[str] = []
         self.deferrals: list[str] = []
         self._deferral_note: int | None = None
         # Which profile of IDENTITIES this adapter's requests go out under. None until
@@ -205,7 +211,7 @@ class Adapter:
                 f"name is refused rather than read as the default")
         self.identity = name
 
-    def refused(self, what: str) -> None:
+    def refused(self, what: str, challenge: str | None = None) -> None:
         """A request refused outright, summed up into ONE note rather than many.
 
         Two reasons it works this way and not by adding a note each time.
@@ -220,8 +226,14 @@ class Adapter:
         implement `notes` and `incomplete` and nothing else, by design, and a new
         method here would break twenty-four of them while testing nothing extra. The
         same reasoning the `retrying` docstring gives for taking a callable.
+
+        `challenge` is the response's `cf-mitigated` value when it had one
+        (`_challenge`). The note then says, once however many refusals it sums, that
+        the answer was a bot challenge; without one the sentence is what it was.
         """
         self.refusals.append(what)
+        if challenge is not None:
+            self.challenges.append(challenge)
         n = len(self.refusals)
         examples = ", ".join(self.refusals[:2])
         rest = f" and {n - 2} more" if n > 2 else ""
@@ -229,8 +241,12 @@ class Adapter:
             subject, tail = "1 request was", "it was"
         else:
             subject, tail = f"{n} requests were", "they were"
-        line = (f"{subject} refused with 429 and no Retry-After, so {tail} not "
-                f"asked again: {examples}{rest}")
+        said = f"{subject} refused with 429 and no Retry-After"
+        if self.challenges:
+            which = ("answered with" if len(self.challenges) == n
+                     else f"{len(self.challenges)} of them with")
+            said += f", {which} {_challenged(self.challenges[0])}"
+        line = f"{said}, so {tail} not asked again: {examples}{rest}"
         if self._refusal_note is None:
             self._refusal_note = len(self.notes)
             self.notes.append(line)
@@ -244,20 +260,20 @@ class Adapter:
         defers one posting per entry, and the note has to stay one line; and it lands
         in `self.notes` because that is the whole surface the caller reads.
 
-        It never sets `incomplete`. A deferral is a choice about what to read, not a
-        doubt about the listing, and a `partial` that recurs whenever a board brings
-        more new postings than the budget would stop that employer ever closing one.
+        It sets `incomplete`: a posting left out is absent from this poll and may be
+        open, so the poll is `partial` and nothing of this employer is closed on it
+        (D27). A first reading has no budget (`run.poll`), so it never defers.
         """
         self.deferrals.append(where)
+        self.incomplete = True
         n = len(self.deferrals)
         examples = ", ".join(self.deferrals[:2])
         rest = f" and {n - 2} more" if n > 2 else ""
-        if n == 1:
-            subject, tail = "1 advert was", "it"
-        else:
-            subject, tail = f"{n} adverts were", "them"
+        subject, tail = (("1 advert was", "it") if n == 1
+                         else (f"{n} adverts were", "them"))
         line = (f"{subject} not read and not recorded on this poll: the detail budget "
-                f"of {budget} was spent. A later poll reads {tail}: {examples}{rest}")
+                f"of {budget} was spent. Nothing of this employer was closed on this "
+                f"poll; a later poll reads {tail}: {examples}{rest}")
         if self._deferral_note is None:
             self._deferral_note = len(self.notes)
             self.notes.append(line)
@@ -294,10 +310,15 @@ class Adapter:
                 f"requests sent under the identify_as profile '{self.identity}', not "
                 f"the default - User-Agent: {user_agent}")
             self.note(self.identity_note)
+        # Passed only when set: unset, the constructor gets what it always had.
+        extra = {} if self.transport is None else {"transport": self.transport}
+        if self.on_request is not None:     # the runner's sign of life, per request
+            extra["event_hooks"] = {"request": [lambda _request: self.on_request()]}
         return httpx.Client(
             headers={"User-Agent": user_agent, "Accept": "application/json"},
             follow_redirects=True,
             timeout=self.timeout,
+            **extra,
         )
 
     @staticmethod
@@ -366,27 +387,28 @@ class Adapter:
                 wait = delay
             else:
                 if last or response.status_code not in RETRY_ON:
-                    if shrugged_off:
+                    if shrugged_off and self._worth_saying(shrugged_off, response):
                         self.note(self._retry_note(what, shrugged_off, response))
                     return response
                 asked_to_wait = _retry_after(response)
                 if response.status_code == 429 and asked_to_wait is None:
-                    # A refusal, not a throttle. See RETRY_ON: a 429 without
-                    # `Retry-After` is what a bot-management page looks like, and
-                    # asking again changes nothing except how many times we knocked.
-                    # The status is returned exactly as the last attempt would have
-                    # returned it, so every caller behaves as before - what changes is
-                    # that the other two requests are never sent.
-                    #
-                    # The note is written even on the FIRST attempt, which is the whole
-                    # difference between this and a silent saving of two requests. The
-                    # Workday detail fetch swallows a non-200 on purpose - the posting
-                    # is kept with fewer labels rather than dropped - so this note is
-                    # the ONLY trace that an advert's text was refused rather than
-                    # absent. Stopping early must not also stop saying so.
+                    challenge = _challenge(response)
+                    # An adapter whose platform answers a session's first request with
+                    # a bare 429 - no Retry-After, no bot challenge - and 200 on the
+                    # next sets `ask_again_after_bare_429`: asked once more, after it.
+                    if (self.ask_again_after_bare_429 is not None and challenge is None
+                            and self.BARE_429 not in shrugged_off):
+                        shrugged_off.append(self.BARE_429)
+                        time.sleep(self.ask_again_after_bare_429)
+                        continue
+                    # Otherwise a refusal, not a throttle (RETRY_ON): the status is
+                    # returned as the last attempt would have returned it, and the
+                    # note is written even on the first attempt - for a detail that
+                    # swallows a non-200 it is the only trace of a refused advert.
                     self.refused(
                         what + (f" (after {', '.join(shrugged_off)})"
-                                if shrugged_off else ""))
+                                if shrugged_off else ""),
+                        challenge=challenge)
                     return response
                 shrugged_off.append(f"HTTP {response.status_code}")
                 wait = asked_to_wait or delay
@@ -397,6 +419,20 @@ class Adapter:
         # Unreachable: the loop either returns or raises on its last pass. Spelled out
         # so a future change to the range cannot fall off the end returning None.
         raise AdapterError("retry loop ended without a response")
+
+    def status_error(self, response) -> AdapterError:
+        """The error for a response whose status the adapter does not accept.
+
+        `HTTP <status>`, exactly as the adapters always raised it - and, when the
+        response was a bot challenge (`cf-mitigated`), what it was, so the poll's own
+        error says it and not only its note. Any status: a 403 challenge is the same
+        refusal as a 429 one.
+        """
+        text = f"HTTP {response.status_code}"
+        challenge = _challenge(response)
+        if challenge is not None:
+            text += f": {_challenged(challenge)}"
+        return AdapterError(text, http_status=response.status_code)
 
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = None,
@@ -433,11 +469,19 @@ class Adapter:
         news when it is in fact history.
 
         Past the budget a **new** posting is left out and declared with
-        ``self.deferred(url, detail_budget)``, never emitted from the listing alone.
-        Recorded from its listing, it would be judged on a title and a location: a
-        body rule or a skill line never fires on a text that was never read, and the
-        posting is not new again when its advert finally is. Left out, it is new on
-        the poll that reads it, and recorded whole through the first-sight path.
+        ``self.deferred(url, detail_budget)``, never emitted from the listing alone, and
+        the poll is ``partial``: nothing of the employer closes on it. Recorded from its
+        listing, it would be judged on title and location alone - a body rule never
+        fires on a text never read - and would not be new again when its advert is. Left
+        out, it is new when read, and recorded whole through the first-sight path.
+
+        Two more rules of the contract, about what is NOT returned. A response in a
+        shape this adapter does not read **raises** ``AdapterError``: it never returns
+        an empty list, because an empty list is a valid answer that means "no openings"
+        and the poll would be recorded as an empty board. And an entry the adapter
+        leaves out, because it has no key or cannot be read, is **counted in a note**
+        and never skipped in silence; when the leftovers are the whole listing, that
+        is the same case as a shape the adapter does not read, and it raises.
 
         ``progress`` is called as ``progress(done, total, what)`` while the adapter
         works. It matters on the slow ones: a source with 465 detail pages to read
@@ -447,6 +491,43 @@ class Adapter:
         An adapter whose listing already carries everything ignores all three.
         """
         raise NotImplementedError
+
+    # Seconds to wait before asking ONCE more after a 429 that carries neither
+    # `Retry-After` nor `cf-mitigated` (`retrying`). None - every adapter but one -
+    # keeps the rule of RETRY_ON: such a 429 is a refusal and is not asked again.
+    # Set by an adapter whose platform was measured answering exactly that to the
+    # first request of a session and 200 to the same request seconds later; a
+    # second bare 429 is still a refusal, with the refusal note.
+    ask_again_after_bare_429: float | None = None
+    # How that one re-ask is written in `retrying`'s account - apart from the "HTTP 429"
+    # of a 429 that did carry Retry-After, so the two cannot be taken for each other.
+    BARE_429 = "HTTP 429 with no Retry-After"
+
+    # Set once a poll's first bare-429-then-200 has gone unsaid (`_worth_saying`).
+    # Per poll: the runner builds an adapter for each poll.
+    _bare_429_hidden = False
+
+    def _worth_saying(self, shrugged_off: list[str], response) -> bool:
+        """Whether a request that took more than one attempt leaves a note. Always,
+        except for the FIRST time in a poll that the re-ask after a bare 429 is the
+        whole story and it was answered 200: the platform that needs it does that to
+        every poll's first request, and a daily line saying so would teach the reader
+        to skip the notes. The capture still holds both exchanges. A second such
+        re-ask in one poll is said - a session lost mid-poll would otherwise cost a
+        wait per request with no trace. Always true of an adapter that does not
+        re-ask: only the re-ask writes BARE_429."""
+        if shrugged_off == [self.BARE_429] and response.status_code == 200:
+            if not self._bare_429_hidden:
+                self._bare_429_hidden = True
+                return False
+        return True
+
+    # Called before every request this adapter's client sends. None - every adapter
+    # outside a run - changes nothing. Set by the runner, per poll, to the run lock's
+    # `tick`: a sign of life from inside the longest silent stretch a run has, an
+    # adapter working through a listing or its adverts. It may raise to stop the poll
+    # (`runlock.LockLost`): the request is then not sent.
+    on_request: Callable[[], None] | None = None
 
 
 _WS = re.compile(r"\s+")
@@ -470,3 +551,37 @@ def normalise(value: str | None) -> str:
     text = _BRACKET_SUFFIX.sub("", text)
     text = _PUNCT.sub(" ", text)
     return _WS.sub(" ", text).strip().lower()
+
+
+# The response header a CDN sets when what it served was a bot challenge, not the page.
+# Measured on 2026-12-08 on real captures: every refused first request of seven polls
+# on one platform, over two runs, was a 429 with no Retry-After, about 28.7 kB of
+# text/html, `server: cloudflare` and `cf-mitigated: challenge`. That is the CDN
+# saying it refused this address or client - not a rate limit, and nothing waiting
+# would change - so the record says so instead of only naming the status.
+CHALLENGE_HEADER = "cf-mitigated"
+# How much of its value a note quotes. It comes from the network: capped, and stripped
+# of anything that is not printable, so it cannot break a line of the digest.
+CHALLENGE_QUOTE = 40
+
+
+def _challenge(response) -> str | None:
+    """The `cf-mitigated` value, cleaned and capped, or None when it is absent or empty.
+
+    The name is compared case-insensitively by hand rather than through httpx's own
+    mapping, so a stand-in response with plain-dict headers is read the same way."""
+    for name, value in (getattr(response, "headers", None) or {}).items():
+        if str(name).lower() == CHALLENGE_HEADER:
+            text = "".join(ch for ch in str(value) if ch.isprintable()).strip()
+            if not text:
+                # Present but empty says nothing about what the answer was.
+                return None
+            if len(text) > CHALLENGE_QUOTE:
+                text = text[:CHALLENGE_QUOTE] + "..."
+            return text
+    return None
+
+
+def _challenged(value: str) -> str:
+    return (f"a bot challenge (response header {CHALLENGE_HEADER}: \"{value}\") - a "
+            f"refusal of this address or client, not a request to wait")

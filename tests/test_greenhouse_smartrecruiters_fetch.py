@@ -180,7 +180,7 @@ def test_smartrecruiters_past_the_detail_budget_a_posting_is_left_out_and_declar
     assert "detail budget of 1" in note
     assert "https://jobs.smartrecruiters.com/acme/b2" in note
     assert "https://jobs.smartrecruiters.com/acme/c3" in note
-    assert adapter.incomplete is False
+    assert adapter.incomplete is True, "a deferral sets incomplete"
 
     # A later poll: a1 is known, so the budget goes to b2.
     client = _SRClient(LISTING, DETAILS)
@@ -225,8 +225,8 @@ class _SRDetailResponse:
     """A detail answer that also has `headers`, which `_Response` above does not.
 
     No stand-in in the suite needed them until now: `retrying` reads
-    `response.headers` only inside `_retry_after` (`base.py:66`), which is reached
-    past the `status not in RETRY_ON` check (`base.py:286`), and every other stand-in
+    `response.headers` only inside `_retry_after` (`base.py:91`), which is reached
+    past the `status not in RETRY_ON` check (`base.py:389`), and every other stand-in
     answers 200 or 404. A 429 reaches it, so this one carries them.
     """
 
@@ -272,7 +272,7 @@ def no_waiting(monkeypatch):
     """Record the backoff instead of serving it.
 
     `retrying` sleeps BACKOFF, doubled each time, between attempts
-    (`base.py:312`); without this the second test waits 4.5 real seconds. Copied from
+    (`base.py:416`); without this the second test waits 4.5 real seconds. Copied from
     tests/test_retry_and_user_agent.py, which patches the same one place.
     """
     from vedetta.adapters import base as base_mod
@@ -349,8 +349,8 @@ def test_smartrecruiters_an_advert_that_never_connects_leaves_the_poll_ok(
     """Three dropped connections cost one posting its labels, not the employer its day.
 
     This is the case that needs `AdapterError` caught in `_detail`. `retrying` RAISES
-    it only when the transport fails on the last attempt (`base.py:281-282`); a run of
-    5xx answers is returned instead (`base.py:286-289`), so a 5xx stand-in would leave
+    it only when the transport fails on the last attempt (`base.py:384-385`); a run of
+    5xx answers is returned instead (`base.py:389-392`), so a 5xx stand-in would leave
     the catch unproven. Without the catch the exception reaches `run.poll`, the source
     is recorded `error`, the digest reports the employer as failing, and
     `close_missing` will not retire any of its postings - all for one advert.
@@ -378,7 +378,7 @@ def test_smartrecruiters_an_advert_that_never_connects_leaves_the_poll_ok(
 # downstream yet, which is exactly why it needs its own test.
 #
 # `None` means one thing: the transport failed on the last attempt and `retrying`
-# raised `AdapterError` (`base.py:281-282`). Everything else carries the status the
+# raised `AdapterError` (`base.py:384-385`). Everything else carries the status the
 # platform answered with. The trap this pins is the one that was live until Window 2:
 # `_detail` handled a malformed body in the SAME `except` clause as a transport
 # failure, so a 200 whose JSON is broken came back indistinguishable from silence -
@@ -391,7 +391,7 @@ class _Advert:
     """One canned answer to an advert request.
 
     It carries `headers` because `retrying` reads them through `_retry_after`
-    (`base.py:66`) for any status in `RETRY_ON`, and 503 below is one.
+    (`base.py:91`) for any status in `RETRY_ON`, and 503 below is one.
     """
 
     def __init__(self, status, unparsable=False, payload=None):
@@ -485,7 +485,7 @@ def test_an_advert_that_answers_a_non_200_keeps_that_status(reads, status, reque
     """A non-200 keeps its own status, which is the other half of the contract.
 
     The 503 case is the one worth spelling out: a run of 5xx that lasts past the last
-    attempt is RETURNED by `retrying` (`base.py:286-289`), not raised, so it has a
+    attempt is RETURNED by `retrying` (`base.py:389-392`), not raised, so it has a
     real status of its own. Collapsing it to `None` would file a board that answered
     "temporarily unavailable" three times as a board we never reached.
     """
@@ -568,3 +568,175 @@ def test_an_advert_whose_200_is_not_a_json_object_keeps_its_200(reads, no_waitin
     assert status is not None
     assert posting.text == listing_only, (
         "the posting keeps the text its listing row produced, and nothing more")
+
+
+# --- The keyless rule, mirrored from the Ashby adapter (plan step 3) ---------------
+#
+# A record the platform serves without its key is never emitted under a made-up one:
+# it is skipped, counted in ONE note, and the listing is marked incomplete so nothing
+# is closed on it. A response where EVERY record lacks its key is a changed shape and
+# raises, never reads as an empty board. Invented employer, `.invalid` hosts.
+
+GH_NOTE_ONE = ("1 posting came without an 'id' and not recorded: without one there "
+               "is no stable key to record a posting under")
+SR_NOTE_ONE = ("1 posting came without an 'id' or a 'uuid' and not recorded: without "
+               "one there is no stable key to record a posting under")
+
+GH_BOARD = [
+    dict(id=501, title="Cellar Hand", location=dict(name="Nowhere North"),
+         absolute_url="https://bottega.invalid/jobs/501", updated_at="2026-06-01",
+         content="&lt;p&gt;Keeps the casks turning&lt;/p&gt;"),
+    dict(id=502, title="Taster", location=None,
+         absolute_url="https://bottega.invalid/jobs/502",
+         first_published="2026-06-02"),
+]
+
+
+def _gh_keyless(how):
+    job = dict(title="No Key Here", location=dict(name="Nowhere South"),
+               absolute_url="https://bottega.invalid/jobs/none")
+    if how == "null":
+        job["id"] = None
+    return job
+
+
+@pytest.mark.parametrize("how", ["omitted", "null"])
+def test_greenhouse_a_job_without_an_id_is_skipped_counted_and_says_so(monkeypatch,
+                                                                       how):
+    reference, _ = _greenhouse(monkeypatch, _Response(dict(jobs=GH_BOARD)))
+    expected = reference.fetch(dict(identifier="bottega"))
+
+    board = [GH_BOARD[0], _gh_keyless(how), GH_BOARD[1]]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+
+    assert [i.platform_key for i in items] == ["501", "502"], (
+        f"a job without an id was emitted: {[i.platform_key for i in items]}")
+    assert items == expected, "the keyed jobs must come out exactly as without it"
+    assert adapter.notes == [GH_NOTE_ONE]
+    assert adapter.incomplete is True
+
+
+def test_greenhouse_several_jobs_without_an_id_are_counted_in_one_note(monkeypatch):
+    board = [_gh_keyless("omitted"), GH_BOARD[0], _gh_keyless("null")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["501"]
+    assert adapter.notes == [GH_NOTE_ONE.replace("1 posting came", "2 postings came")]
+
+
+def test_greenhouse_a_board_where_no_job_has_an_id_is_a_failure_not_an_empty_board(
+        monkeypatch):
+    board = [_gh_keyless("omitted"), _gh_keyless("null")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    with pytest.raises(AdapterError, match="all 2 postings came without an 'id'"):
+        adapter.fetch(dict(identifier="bottega"))
+
+
+def test_greenhouse_a_falsy_id_is_still_a_key_and_only_none_is_keyless(monkeypatch):
+    """Only a missing or null id is keyless. An id of 0 is a key like any other,
+    and `str()` of it is what has always been recorded."""
+    board = [dict(id=0, title="Zero"), dict(id="abc", title="Letters"),
+             dict(id=7, title="Seven")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["0", "abc", "7"]
+    assert adapter.notes == []
+    assert adapter.incomplete is False
+
+
+def test_greenhouse_an_empty_string_id_is_emitted_unchanged(monkeypatch):
+    # The adapter does not decide what an empty key means: it passes `str(id)` on as
+    # it always has. The runner's guard (R1, `vedetta/boundary.py`) refuses a poll
+    # carrying an empty key, so that is where this is dealt with.
+    board = [dict(id="", title="Blank"), dict(id=8, title="Eight")]
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=board)))
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["", "8"]
+    assert adapter.notes == []
+    assert adapter.incomplete is False
+
+
+def test_greenhouse_an_empty_board_is_still_empty(monkeypatch):
+    adapter, _ = _greenhouse(monkeypatch, _Response(dict(jobs=[])))
+    assert adapter.fetch(dict(identifier="bottega")) == []
+    assert adapter.notes == [] and adapter.incomplete is False
+
+
+SR_LISTING = [
+    dict(id="k1", name="Cellar Hand", location=dict(city="Nowhere", country="zz"),
+         releasedDate="2026-06-01"),
+    dict(uuid="u-2", name="Taster", location=dict(city="Nowhere")),
+]
+SR_DETAILS = {"k1": "<p>Keeps the casks turning</p>", "u-2": "Tastes things"}
+
+
+@pytest.mark.parametrize("keyless", [
+    pytest.param(dict(name="No Key Here"), id="omitted"),
+    pytest.param(dict(id=None, uuid=None, name="No Key Here"), id="null"),
+    pytest.param(dict(id="", name="No Key Here"), id="empty"),
+])
+def test_smartrecruiters_an_entry_without_a_key_is_counted_not_silent(monkeypatch,
+                                                                      keyless):
+    expected = _sr(monkeypatch, _SRClient(SR_LISTING, SR_DETAILS)).fetch(
+        dict(identifier="bottega"))
+
+    client = _SRClient([SR_LISTING[0], keyless, SR_LISTING[1]], SR_DETAILS)
+    adapter = _sr(monkeypatch, client)
+    items = adapter.fetch(dict(identifier="bottega"))
+
+    assert [i.platform_key for i in items] == ["k1", "u-2"]
+    assert items == expected, "the keyed entries must come out exactly as without it"
+    assert adapter.notes == [SR_NOTE_ONE], (
+        f"a keyless entry was left out without a word: notes={adapter.notes}")
+    assert adapter.incomplete is True
+
+
+def test_smartrecruiters_keyless_entries_are_judged_over_every_page(monkeypatch):
+    """A whole first page without keys, keyed postings on the second: not the
+    all-keyless failure, because that is judged over the listing, not per page."""
+    first_page = [dict(name=f"Nameless {i}") for i in range(smartrecruiters.PAGE)]
+    client = _SRClient(first_page + [SR_LISTING[0]], SR_DETAILS)
+    adapter = _sr(monkeypatch, client)
+    items = adapter.fetch(dict(identifier="bottega"))
+    assert [i.platform_key for i in items] == ["k1"]
+    assert adapter.notes == [SR_NOTE_ONE.replace(
+        "1 posting came", f"{smartrecruiters.PAGE} postings came")]
+    assert adapter.incomplete is True
+
+
+def test_smartrecruiters_a_listing_where_no_entry_has_a_key_is_a_failure_not_empty(
+        monkeypatch):
+    client = _SRClient([dict(name="A"), dict(id="", uuid=None, name="B")], {})
+    adapter = _sr(monkeypatch, client)
+    with pytest.raises(AdapterError,
+                       match="all 2 postings came without an 'id' or a 'uuid'"):
+        adapter.fetch(dict(identifier="bottega"))
+    assert client.detail_calls == [], "no advert is asked for on a keyless listing"
+
+
+def test_smartrecruiters_read_entry_on_a_keyed_entry_is_unchanged(monkeypatch):
+    """`_read_entry` is shared with the re-read command and must not move: the
+    keyless rule lives in the `fetch` loop only. Pinned to what it returned before
+    the rule was added."""
+    monkeypatch.setattr(smartrecruiters, "POLITE_DELAY", 0)
+    entry = dict(id="k7", name=" Cellar Hand ",
+                 location=dict(city="Nowhere", country="zz"),
+                 releasedDate="2026-06-01", experienceLevel=dict(label="Entry level"))
+    client = _SRClient([entry], dict(k7="<p>Keeps the casks turning.</p>"))
+    adapter = SmartRecruitersAdapter()
+
+    posting, status = adapter._read_entry(client, "bottega", entry, "k7")
+
+    assert adapter.notes == [], f"_read_entry wrote a note: {adapter.notes}"
+    assert adapter.incomplete is False
+    assert status == 200
+    assert posting.platform_key == "k7"
+    assert posting.title == "Cellar Hand"
+    assert posting.location == "Nowhere, zz"
+    assert posting.url == SmartRecruitersAdapter._public_url(entry, "bottega")
+    assert posting.published_at == "2026-06-01"
+    assert posting.text == ("Cellar Hand \nNowhere, zz \nEntry level \n"
+                            "Keeps the casks turning.")
+    assert posting.raw is entry
+    assert posting.resighting is False

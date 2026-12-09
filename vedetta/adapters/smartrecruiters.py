@@ -48,9 +48,14 @@ class SmartRecruitersAdapter(Adapter):
             # and including them would make a slow run look fast.
             to_read = sum(1 for e in listings
                           if str(e.get("id") or e.get("uuid") or "") not in known)
+            keyless = 0
             for entry in listings:
                 key = str(entry.get("id") or entry.get("uuid") or "")
                 if not key:
+                    # Never emitted under a made-up key, and no longer left out in
+                    # silence either: counted, and said below, as the Ashby adapter
+                    # does. Judged over the whole listing, every page of it.
+                    keyless += 1
                     continue
                 if key in known:
                     out.append(RawPosting(platform_key=key, title="",
@@ -71,6 +76,24 @@ class SmartRecruitersAdapter(Adapter):
                 out.append(posting)
                 if progress is not None and spent:
                     progress(spent, to_read, "adverts read")
+            if keyless:
+                if keyless == len(listings):
+                    # Not one posting on a non-empty listing has an id or a uuid: not
+                    # a quirk of one posting but a response no longer shaped as this
+                    # adapter was written for. Reported as the failure it is, never as
+                    # an empty board.
+                    raise AdapterError(
+                        f"all {keyless} postings came without an 'id' or a 'uuid', "
+                        "the only stable keys this adapter accepts - the response "
+                        "has changed shape")
+                # `incomplete`, because the listing returned is demonstrably shorter
+                # than the board: a posting recorded on an earlier run whose key is
+                # missing today would otherwise be closed by close_missing while
+                # still open.
+                self.note(_count(keyless, "posting came", "postings came")
+                          + " without an 'id' or a 'uuid' and not recorded: without "
+                          "one there is no stable key to record a posting under",
+                          incomplete=True)
         return out
 
     # -------------------------------------------------------------------- listing
@@ -88,8 +111,8 @@ class SmartRecruitersAdapter(Adapter):
                     f"company '{identifier}' not found (404) - the identifier is "
                     "wrong, not the employer quiet", http_status=404)
             if response.status_code != 200:
-                raise AdapterError(f"HTTP {response.status_code}",
-                                   http_status=response.status_code)
+                # `HTTP <status>`, naming a bot challenge when the answer was one.
+                raise self.status_error(response)
             try:
                 payload = response.json()
             except ValueError as exc:
@@ -122,7 +145,7 @@ class SmartRecruitersAdapter(Adapter):
         * an `int`, which includes a 200 whose body would not parse - that is a 200
           that held no advert, not a silence;
         * `None`, and only this, when the transport failed on the last attempt and
-          `retrying` raised `AdapterError` (`base.py:281-282`), so that no response
+          `retrying` raised `AdapterError` (`base.py:384-385`), so that no response
           was ever in hand.
 
         Nothing here decides what a status means. A caller that re-reads adverts has
@@ -163,10 +186,10 @@ class SmartRecruitersAdapter(Adapter):
         of this platform now retries a detail that drops the connection or answers
         5xx, and stops after ONE request on a 429 with no `Retry-After` - which is a
         refusal rather than a throttle - leaving the note that says so
-        (`base.py:291-308`).
+        (`base.py:394-412`).
 
         `AdapterError` is caught for the reason Workday catches it
-        (`workday.py:230`): `retrying` raises once the attempts are spent, and letting
+        (`workday.py:325`): `retrying` raises once the attempts are spent, and letting
         that out of here would fail the WHOLE poll for the employer instead of costing
         this one posting its labels.
 
@@ -270,3 +293,7 @@ def _plain(html: str) -> str:
         text = text.replace(entity, char)
     text = re.sub(r"<[^>]{0,300}>", " ", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"

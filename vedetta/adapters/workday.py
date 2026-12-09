@@ -35,7 +35,7 @@ POLITE_DELAY = 0.25
 # listing entry carried no `externalPath` and so has no advert to ask for.
 #
 # It exists because `None` is spoken for and must stay so: `None` means a request was
-# sent and the transport failed on every attempt (`base.py:281-282`), which a caller
+# sent and the transport failed on every attempt (`base.py:384-385`), which a caller
 # re-reading adverts files as "we never heard back". Saying that about an entry nobody
 # asked about would report a row as unreachable that was never reached for.
 #
@@ -84,10 +84,17 @@ class WorkdayAdapter(Adapter):
             spent = 0
             to_read = sum(1 for e in postings
                           if (e.get("externalPath") or "") not in known)
+            keyless = 0
             for entry in postings:
                 path = entry.get("externalPath") or ""
-                key = path or str(entry.get("bulletFields") or entry.get("title"))
-                if not key:
+                key = _key(entry, path)
+                if key is None:
+                    # Never emitted under a made-up key - not under "None", which is
+                    # what `str()` made of a missing title, one key shared by every
+                    # such entry so that they merged into one - and no longer left
+                    # out in silence either. Counted, and said below, as the
+                    # Greenhouse, SmartRecruiters and Ashby adapters do.
+                    keyless += 1
                     continue
                 url = f"{public}{path}" if path else None
 
@@ -116,6 +123,22 @@ class WorkdayAdapter(Adapter):
                 out.append(posting)
                 if progress is not None and spent:
                     progress(spent, to_read, "adverts read")
+        if keyless:
+            if keyless == len(postings):
+                # Judged over the whole listing, every page of it: not one entry on a
+                # non-empty board carries anything to key it by. That is a response no
+                # longer shaped as this adapter was written for, never an empty board.
+                raise AdapterError(
+                    f"all {keyless} postings came without an 'externalPath', "
+                    f"'bulletFields' or a title, the only things this adapter takes "
+                    f"a key from - the response has changed shape")
+            # `incomplete`, because the listing returned is demonstrably shorter than
+            # the board: a posting recorded on an earlier run that comes keyless today
+            # would otherwise be closed by close_missing while still open.
+            self.note(f"{keyless} {'posting came' if keyless == 1 else 'postings came'}"
+                      f" without an 'externalPath', 'bulletFields' or a title and not "
+                      f"recorded: without one of them there is no key to record a "
+                      f"posting under", incomplete=True)
         return out
 
     # -------------------------------------------------------------------- listing
@@ -143,8 +166,8 @@ class WorkdayAdapter(Adapter):
                     "endpoint not found (404) - the tenant or site name is wrong, "
                     "not the employer quiet", http_status=404)
             if response.status_code != 200:
-                raise AdapterError(f"HTTP {response.status_code}",
-                                   http_status=response.status_code)
+                # `HTTP <status>`, naming a bot challenge when the answer was one.
+                raise self.status_error(response)
             try:
                 payload = response.json()
             except ValueError as exc:
@@ -226,7 +249,7 @@ class WorkdayAdapter(Adapter):
         * an `int`, which includes a 200 whose body would not parse - that is a 200
           that held no advert, not a silence;
         * `None`, and only this, when the transport failed on the last attempt and
-          `retrying` raised `AdapterError` (`base.py:281-282`), so that no response
+          `retrying` raised `AdapterError` (`base.py:384-385`), so that no response
           was ever in hand;
         * `NOT_ASKED`, when the entry has no `externalPath` and there was no advert to
           ask for - no request is made at all. This is the case `None` must not be
@@ -333,6 +356,29 @@ class WorkdayAdapter(Adapter):
         if info.get("remoteType"):
             places.append("Remote")
         return text, "; ".join(dict.fromkeys(places)) or None, status
+
+
+def _key(entry: dict, path: str) -> str | None:
+    """The key of one listing entry, or None when it has nothing to be keyed by.
+
+    Every key this returns is byte-for-byte the one recorded before the keyless rule:
+    the path; else `str()` of the bullet fields - no such key is on record: measured
+    read-only on a copy of production on 2026-12-08, all 1,549 distinct Workday keys
+    on four sources were paths, so this is the rendering kept for any that comes;
+    else the title, unstripped. Only what used to be a key of no use returns None:
+    a title that is missing or None (it was keyed "None"), empty (it was skipped in
+    silence) or only whitespace (a key of spaces, which the runner's guard refuses
+    as empty, failing the whole poll).
+    """
+    if path:
+        return path
+    bullets = entry.get("bulletFields")
+    if bullets:
+        return str(bullets)
+    title = entry.get("title")
+    if title is None or not str(title).strip():
+        return None
+    return str(title)
 
 
 def _tolerable(total: int) -> int:

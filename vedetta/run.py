@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
+from . import boundary, runlock
 from . import places as places_mod
 from . import placetree as placetree_mod
 from .skills import SkillMatcher
@@ -84,7 +85,8 @@ def unwatched(conn) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# A source is reported as silent once its last SILENT_AFTER polls hold no `ok`.
+# A source is silent once its last SILENT_AFTER polls hold no `ok` and no `partial`
+# (D27: a short answer is an answer; a board read over many days is not silent).
 # Measured read-only on production on 2026-12-07: three sources on one platform had
 # gone 24 consecutive runs without an `ok`; the nearest below them had gone 6, and had
 # answered six runs earlier. Every threshold was then measured, 1 through 25: 5 and 6
@@ -93,17 +95,17 @@ def unwatched(conn) -> list[dict]:
 # ten days.
 #
 # The first write of this comment said "8 to 24", because 7 had never been measured -
-# the thresholds tried were 5, 8, 10, 15, 20. It was off by one in the direction that
-# makes the margin look narrower than it is.
+# the thresholds tried were 5, 8, 10, 15, 20: off by one, the narrow way.
 SILENT_AFTER = 10
 
 
 def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
-    """Eligible sources whose last `threshold` polls hold no `ok`.
+    """Eligible sources whose last `threshold` polls hold no `ok` and no `partial`.
 
-    For each: how many consecutive runs, newest first, it has gone without an `ok`,
-    the last run that did return one (None if none ever did), and the most recent
-    reason recorded in that stretch.
+    For each: how many consecutive runs, newest first, it has gone without either,
+    the last run that did return one (`last_ok_run`, None if none ever did), and
+    the most recent reason recorded in that stretch. An `empty` poll does not
+    break the count, as before: it is counted with the errors.
 
     This measures SILENCE, not its cause. Refused, switched off, moved and broken all
     look the same from here, so nothing that prints this may name a cause: it says for
@@ -113,15 +115,14 @@ def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
     every run - that is how its return is noticed - and `close_missing` is not
     consulted: a source that has not answered is no evidence that its postings closed.
 
-    The gap this leaves open, on purpose and not closed here: `facets`, `insights` and
-    the dashboard count a posting as open on `closed_run IS NULL` alone, so the
-    postings of a silent source go on being shown as open for as long as it stays
-    silent. The same hole as D15 in docs/improvements-backlog.md (there for a disabled
+    The gap this leaves open, on purpose: `facets`, `insights` and the dashboard count
+    a posting as open on `closed_run IS NULL` alone, so a silent source's postings
+    stay shown as open while it is silent - D15's hole (there for a disabled
     source); closing it is a separate decision.
     """
     silent = []
     for source in verified_sources(conn):
-        # The cursor, not fetchall: the scan stops at the first `ok`, so a source
+        # The cursor, not fetchall: the scan stops at the first answer, so a source
         # that answered last run costs one row instead of its whole history. Measured
         # at 35 sources: 0.7-1.6 s at 3650 runs read whole, under 3 ms this way. The
         # cursor is closed explicitly so no statement is left open behind the loop.
@@ -131,7 +132,7 @@ def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
         runs, last_ok, reason = 0, None, None
         try:
             for poll in polls:
-                if poll["outcome"] == "ok":
+                if poll["outcome"] in ("ok", "partial"):
                     last_ok = poll["run_id"]
                     break
                 runs += 1
@@ -158,11 +159,15 @@ def known_keys(conn, source_id: int) -> set[str]:
 
 
 def poll(conn, run_id: int, source: dict, seeding: bool = False,
-         reporter=None) -> tuple[str, list, str | None]:
+         reporter=None, recorder=None) -> tuple[str, list, str | None]:
     """Poll one source. Returns (outcome, items, note).
 
     The note is the third element rather than a side effect because the digest has to
     print it: a shortfall recorded only in the database is a shortfall nobody reads.
+
+    `recorder` (`adapters.capture.Recorder`, `vedetta run --record`) records every
+    exchange of this poll and writes one capture file once the outcome is known.
+    None - every caller but that one - changes nothing.
     """
     platform = source["platform"]
     adapter_cls = ADAPTERS.get(platform)
@@ -180,10 +185,18 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
         return "error", [], None
 
     started = time.monotonic()
-    # Built BEFORE the try, so that the `except` branches below can still read what it
-    # wrote down. Constructing an adapter does no I/O - it stores a timeout - so there
-    # is nothing here that can fail and nothing gained by doing it later.
+    # Built BEFORE the try, so the `except` branches below can read what it wrote
+    # down; constructing one does no I/O. Each request it sends refreshes the run lock.
     adapter = adapter_cls()
+    adapter.on_request = runlock.tick
+    keys = None
+    # What the adapter returned, set only once fetch has returned: in the `except`
+    # below it tells a refusal by the guard from a failure of the adapter itself.
+    fetched = None
+    budget = None if seeding else 150
+    if recorder is not None:
+        transport = recorder.attach(adapter)
+        captured_on = date.today().isoformat()
     try:
         # Every adapter takes the same two arguments; those whose listing already
         # carries everything ignore them. No detail budget on a first pass: the whole
@@ -196,12 +209,22 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
             def on_progress(done, total=None, what="postings"):
                 reporter.progress(employer, done, total, what)
 
+        keys = known_keys(conn, source["id"])
         items = adapter.fetch(
             source,
-            known_keys=known_keys(conn, source["id"]),
-            detail_budget=None if seeding else 150,
+            known_keys=keys,
+            detail_budget=budget,
             progress=on_progress,
         )
+        fetched = items
+        # What may reach reconcile (`boundary.py`): a key that no longer identifies
+        # one opening, or a poll none of whose items can be placed, raises here and
+        # is recorded below as an `error` poll, with nothing recorded or closed.
+        # A poll it lets through may still carry its notes, and its `partial`.
+        # R4 reads this source's history, once, only if R1 and R2 let the poll by.
+        verdict = boundary.check(
+            items, keys,
+            history=lambda: boundary.read_history(conn, source["id"]))
     except AdapterError as exc:
         # The notes go in HERE too, and that is the point of this branch's existence
         # being spelled out at all. They used to be recorded only on the way out of a
@@ -216,6 +239,16 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
                      int((time.monotonic() - started) * 1000), str(exc),
                      "; ".join(adapter.notes) or None)
         _set_health(conn, source["id"], "error")
+        if recorder is not None:
+            if fetched is not None:
+                # The guard refused, not the adapter: the capture keeps the adapter's
+                # own output, so a later repair can be proven on it by replay, and
+                # the refusal beside it.
+                recorder.write(run_id, source, keys, budget, captured_on, transport,
+                               fetched, adapter, None, refused=exc)
+            else:
+                recorder.write(run_id, source, keys, budget, captured_on, transport,
+                               None, adapter, exc)
         # The note is RETURNED as well as recorded, because the digest is built from
         # what this function returns, not from the table. Returning None here is how
         # the reader came to see "FAILED Zendesk (workday)" with no reason under it for
@@ -227,6 +260,9 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
                      f"{type(exc).__name__}: {exc}",
                      "; ".join(adapter.notes) or None)
         _set_health(conn, source["id"], "error")
+        if recorder is not None:
+            recorder.write(run_id, source, keys, budget, captured_on, transport,
+                           None, adapter, exc)
         return "error", [], "; ".join(adapter.notes) or None
 
     duration = int((time.monotonic() - started) * 1000)
@@ -235,21 +271,24 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
     # It is not an error, because a failure notice that is usually nothing teaches the
     # reader to skip failure notices. It is not ok either, because close_missing must
     # not retire a posting that may be absent only because the listing was short.
-    note = "; ".join(adapter.notes) or None
+    note = "; ".join([*adapter.notes, *verdict.notes]) or None
     # `partial` turns on whether the listing can be trusted to be the whole board,
-    # not on whether the adapter had something to say. A complete listing with a note
-    # on it is still `ok`: marking it partial would stop this source ever closing a
-    # posting, because close_missing treats partial as unhealthy - permanently, for a
-    # note that recurs every run.
-    if not items:
-        outcome = "empty"
-    elif adapter.incomplete:
+    # not on whether the adapter had something to say: a complete listing with a note
+    # is still `ok`, as partial would stop it closing for a note that recurs. It is
+    # read before `empty`: no items from a listing the adapter itself calls incomplete
+    # (a Workday board declaring 2 and serving none) is short, not empty (D27 review).
+    if adapter.incomplete or verdict.partial:
         outcome = "partial"
+    elif not items:
+        outcome = "empty"
     else:
         outcome = "ok"
     _record_poll(conn, run_id, source["id"], outcome, 200, len(items), duration,
                  None, note=note)
     _set_health(conn, source["id"], outcome)
+    if recorder is not None:
+        recorder.write(run_id, source, keys, budget, captured_on, transport,
+                       items, adapter, None)
     if note and reporter is not None:
         reporter.note(f"{source['employer_name']}: {note}")
     return outcome, items, note
@@ -509,7 +548,7 @@ def is_seeding_source(conn, source_id: int) -> bool:
 
 
 def execute(conn, config, trigger: str = "manual", force_seed: bool = False,
-            reporter=None) -> dict:
+            reporter=None, recorder=None) -> dict:
     """Create a run row and carry it out."""
     sources = verified_sources(conn)
     seeding_sources = {s["id"] for s in sources
@@ -517,12 +556,13 @@ def execute(conn, config, trigger: str = "manual", force_seed: bool = False,
     seeding = bool(sources) and len(seeding_sources) == len(sources)
     run_id = start_run(conn, trigger, seeding)
     return execute_in(conn, config, run_id, reporter=reporter,
-                      force_seed=force_seed)
+                      force_seed=force_seed, recorder=recorder)
 
 
-def execute_in(conn, config, run_id: int, reporter=None,
-               force_seed: bool = False, finish: bool = True) -> dict:
-    """Carry out a run whose row already exists.
+def _execute_in(conn, config, run_id: int, reporter=None,
+                force_seed: bool = False, finish: bool = True,
+                recorder=None) -> dict:
+    """Carry out a run whose row already exists (`execute_in`, below).
 
     Split out because the interface creates the run row first, in the request, so it
     can redirect the reader to a progress page before the work starts. Without that
@@ -557,7 +597,7 @@ def execute_in(conn, config, run_id: int, reporter=None,
                             index, len(sources))
         outcome, items, note = poll(conn, run_id, source,
                                     seeding=source["id"] in seeding_sources,
-                                    reporter=reporter)
+                                    reporter=reporter, recorder=recorder)
         report["polls"].append({
             "employer": source["employer_name"], "platform": source["platform"],
             "outcome": outcome, "count": len(items), "note": note,
@@ -644,8 +684,8 @@ def execute_in(conn, config, run_id: int, reporter=None,
         conn.commit()
 
     # After the polls, not in the report literal above: read there, it would miss this
-    # run's own poll, so a source on its tenth run without an `ok` would still print
-    # as FAILED, and one that answered today would still be listed as silent.
+    # run's own poll, so a source on its tenth run without an `ok` or a `partial`
+    # would still print as FAILED, and one that answered today would stay silent.
     report["silent"] = silent_sources(conn)
     report["closed"] = close_missing(conn, run_id)
     # The location tree, rebuilt from the places this run has just written. It lives
@@ -804,6 +844,7 @@ def relabel(conn, config) -> dict:
     stats = {"postings": 0, "workable": 0, "excluded": 0, "without_text": 0,
              "dropped_by_compare": 0, "kept_uncompared": 0, "kept_above_ceiling": 0}
     for row in rows:
+        runlock.tick()      # a sign of life, throttled: a long relabel keeps its lock
         stored = conn.execute("SELECT text FROM posting_text WHERE posting_id=?",
                               (row["id"],)).fetchone()
         if stored is not None:
@@ -900,3 +941,27 @@ def _kept_label(rule: dict, value: str | None) -> Label:
                  severity=rule.get("severity", "warning" if numeric else "info"),
                  explain=rule.get("explain", rule["id"]),
                  value=value, weight=rule.get("weight"))
+
+
+def execute_in(conn, config, run_id: int, reporter=None,
+               force_seed: bool = False, finish: bool = True,
+               recorder=None) -> dict:
+    """Carry out a run whose row already exists (`_execute_in`), and stop it cleanly
+    if the run lock is lost.
+
+    The lock is refreshed from every request an adapter sends (`poll`). One that
+    finds it taken over - by a run that judged this one dead after
+    `runlock.STALE_AFTER` without a refresh - raises `runlock.LockLost`, which no
+    `except Exception` on the way can turn into a failed poll: the run stops at the
+    request it was about to send. What it had finished stays recorded, source by
+    source, as after any interrupted run; it is marked failed here, with the reason,
+    and no digest is composed for it - its new postings are on record and in the
+    interface, but no email names them. The run holding the lock now carries on.
+    """
+    try:
+        return _execute_in(conn, config, run_id, reporter=reporter,
+                           force_seed=force_seed, finish=finish, recorder=recorder)
+    except runlock.LockLost as exc:
+        finish_run(conn, run_id, "failed", f"stopped: {exc}")
+        exc.run_id = run_id     # for the command line, which names the recovery
+        raise

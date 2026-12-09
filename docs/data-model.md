@@ -114,7 +114,7 @@ CREATE TABLE employer (
 CREATE TABLE source (
   id             INTEGER PRIMARY KEY,
   employer_id    INTEGER NOT NULL REFERENCES employer(id),
-  platform       TEXT NOT NULL,            -- greenhouse | workday | phenom | ...
+  platform       TEXT NOT NULL,            -- greenhouse | workday | eightfold | ...
   identifier     TEXT NOT NULL,            -- slug/tenant, EXTRACTED, never guessed
   endpoint       TEXT,                     -- resolved URL when not derivable
   discovered_by  TEXT NOT NULL,            -- which technique proposed it
@@ -261,24 +261,24 @@ authority. Two things arrived in Phase 2 that it does not show.
 
 **`source.params`**, a nullable `TEXT` column holding a JSON object: the source keys the
 platform's adapter declares in `Adapter.params` that have no column of their own
-(`vedetta/db.py:46-49`; added to existing databases by `MIGRATIONS`, `db.py:255-257`).
+(`vedetta/db.py:46-49`; added to existing databases by `MIGRATIONS`, `db.py:262-264`).
 `sync_watchlist` writes it, `NULL` when there are none (`vedetta/config.py:162-163`,
-`:183`), and `source_dict` spreads it back into the dict `fetch` receives, refusing a stored
-key that collides with another field of the row (`db.py:285-303`). `job_url_pattern` and
+`:186`), and `source_dict` spreads it back into the dict `fetch` receives, refusing a stored
+key that collides with another field of the row (`db.py:292-310`). `job_url_pattern` and
 `job_url_exclude` stay columns of their own (`config.py:124-126`).
 
 **`posting_text`**, one row per posting: `posting_id` (primary key, references `posting`,
-`ON DELETE CASCADE`), `text`, `origin`, `stored_at` (`db.py:132-143`). It holds the text
+`ON DELETE CASCADE`), `text`, `origin`, `stored_at` (`db.py:139-150`). It holds the text
 the rule engine read when the posting was first seen, kept whole so that `relabel` judges
 the same words again. `origin` is `first-sight`, `title-fallback` (the adapter gave no
 text, so the title was read as the body), `backfill-greenhouse`, or `late-read` - the
 advert was read by `reread-text` after the posting had been stored with its listing row
-as its whole text (`db.py:137`; `vedetta/run.py:508-519`; `vedetta/backfill.py:26`;
-`vedetta/reread.py:106`). It is its own table, not a
+as its whole text (`db.py:144`; `vedetta/run.py:639-645`; `vedetta/backfill.py:29`;
+`vedetta/reread.py:144`). It is its own table, not a
 column of `posting`, and **a missing row means "never stored"**, which `relabel` treats
 differently from a stored title: for a posting with no row, what cannot be recomputed is
-not deleted (`db.py:132-136`; `run.py:591-606`). A row stored by first sight is never
-overwritten by `backfill-text` (`backfill.py:90-93`).
+not deleted (`db.py:139-143`; `run.py:846-850`). A row stored by first sight is never
+overwritten by `backfill-text` (`backfill.py:93-97`).
 
 `reread-text` is the one command that overwrites a stored text, and it overwrites only a
 row whose text equals the adapter's own join of its listing parts - a posting whose advert
@@ -287,6 +287,41 @@ is a no-op if anything changed the row since it was read. It writes no `sighting
 writes neither `posting.location` nor `posting.location_norm`: those belong to
 `label_posting` and to reconcile rule 2, and a text rewrite is no licence to move them
 (`vedetta/reread.py`).
+
+### Later additions to the schema
+
+The SQL above is not amended; `vedetta/db.py` is. What it holds that the SQL does not,
+as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
+(`db.py:256-274`), some in `CREATE TABLE`:
+
+- **`source_poll.outcome` has four values, not three: `ok`, `empty`, `partial`, `error`.**
+  `partial` means the platform answered and the postings are usable, but the listing was
+  demonstrably incomplete (a board that changed while it was paginated, records without
+  a key, adverts left unread past the detail budget - backlog D27 -, a Workday board
+  past this adapter's own page cap, or - by the runner's guard - a poll whose keys
+  all changed), and it is decided before `empty`, so a poll with no items that the
+  adapter calls incomplete is `partial`, not `empty`; it is recorded with a note and blocks closure for that employer
+  (`vedetta/run.py:275-288`). `source.health` takes the same four words after a poll, and
+  `unknown` before one; `suspect` is never written.
+- **`source_poll.note`**: something survivable worth saying, kept apart from `error`,
+  which stays reserved for why a poll failed.
+- **`run.state`** (`running`, `finished` or `failed`), **`run.heartbeat_at`** and
+  **`run.error`**: a run started from the interface works in a background thread, and a
+  `running` row with a cold heartbeat means the process died.
+- **`posting.workable`**, **`blocked_by`**, **`is_remote`**, **`is_hybrid`**: the
+  reader's profile folds a posting out of the default view; nothing is deleted.
+- **`label`** has `UNIQUE (posting_id, rule_id, produced_by)`. Indexes the SQL does not
+  show: `posting_recon (employer_id, title_norm, location_norm)`, `posting_workable
+  (workable, closed_run, id)` and `sighting_key (source_id, platform_key)`, and one on
+  each later table (`run_event_run`, `posting_place_place`, `place_meta_parent`,
+  `place_meta_canon`, `posting_skill_term`, `triage_event_posting`). Every foreign key
+  cascades on delete except the four on `posting` that point at a run or at another
+  posting: `first_seen_run`, `last_seen_run`, `closed_run` and `dup_of`. Three columns
+  have defaults: `employer.channel` (`'default'`), `source.discovered_by` (`'config'`),
+  `run.trigger` (`'manual'`).
+
+Tables that exist and are not above: `run_event`, `posting_text`, `posting_place`,
+`posting_skill`, `place_meta`, `triage_event` (sixteen in all, the header counts them).
 
 ## Reconciliation
 
@@ -303,6 +338,11 @@ In strength order. Weaker rules never override stronger ones.
    employer. A posting missing from one route while another still sees it is a **source
    fault**, not a closure. This is precisely the single-point-of-failure case ADR-0012
    exists to catch.
+
+   As built (`vedetta/run.py`, `close_missing`): an employer's postings are closed only
+   when none of its sources polled `error` or `partial` in that run and at least one
+   polled `ok`. A `partial` listing came back short, or left adverts unread past the
+   detail budget, so a posting absent from it may still be open.
 
 ## Configuration
 

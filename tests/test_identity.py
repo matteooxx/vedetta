@@ -268,8 +268,14 @@ SITEMAP = ("<urlset><url><loc>https://jobs.example.invalid/job/1</loc></url>"
 
 def _board(request: httpx.Request) -> httpx.Response:
     """One small board per platform: two postings each where the platform has a
-    second request per posting, and every advert answering 404."""
+    second request per posting, and every advert answering 404 - except the
+    sitemap's two job pages, which carry a JobPosting: a sitemap whose every read
+    page fails raises (plan step 5), and this test counts requests, not failures."""
     path = request.url.path
+    if request.url.host == "jobs.example.invalid" and path.startswith("/job/"):
+        return httpx.Response(200, text=(
+            '<script type="application/ld+json">{"@type": "JobPosting", '
+            '"title": "Cellar Hand"}</script>'))
     if request.method == "POST":
         return httpx.Response(200, json={"total": 2, "jobPostings": [
             {"title": "A", "externalPath": "/job/A"},
@@ -281,6 +287,10 @@ def _board(request: httpx.Request) -> httpx.Response:
     if path.endswith("/companies/acme/postings"):
         return httpx.Response(200, json={"totalFound": 2, "content": [
             {"id": "1", "name": "A"}, {"id": "2", "name": "B"}]})
+    if path == "/api/pcsx/search":
+        return httpx.Response(200, json={"status": 200, "data": {"count": 2,
+                              "positions": [{"id": 1, "name": "A"},
+                                            {"id": 2, "name": "B"}]}})
     if request.url.host == "boards.example.invalid":
         return httpx.Response(200, json={"jobs": []})
     return httpx.Response(404)
@@ -294,6 +304,8 @@ COUNTED = {
     "ashby": ({"identifier": "acme",
                "endpoint": "https://boards.example.invalid/posting-api/job-board/acme"},
               1),
+    # One listing page of two positions, then one detail each.
+    "eightfold": ({"identifier": "acme", "domain": "acme.invalid"}, 3),
     "smartrecruiters": ({"identifier": "acme"}, 3),
     "workday": ({"identifier": "acme",
                  "endpoint": WD_ENDPOINT.format(key="acme")}, 3),

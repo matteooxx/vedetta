@@ -3,6 +3,12 @@
     vedetta init          create the database and load the watchlist
     vedetta run           poll, reconcile, label, and send the digest
     vedetta run --stdout  the same, printing instead of sending
+    vedetta run --record DIR  the same, also writing one capture per source to DIR
+                          (never inside the project root; on a copy only)
+    vedetta replay DIR    the current adapters on those captures: no network, no
+                          database; per source identical, differs or not replayable
+    vedetta replay DIR --guard  the same, plus whether the runner's guard would
+                          refuse each replayed poll
     vedetta check         read-only integrity report
     vedetta dedupe        postings stored twice because a source answered twice
     vedetta relabel       re-apply rules and profile to stored postings
@@ -15,16 +21,19 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import backfill as backfill_mod
+from . import boundary as boundary_mod
 from . import config as config_mod
 from . import db as db_mod
 from . import dedupe as dedupe_mod
 from . import reread as reread_mod
 from . import run as run_mod
+from .adapters import capture as capture_mod
 from .digest import dispatch as dispatch_mod
 from .digest import outbox, rebuild
-from .runlock import RunInProgress, acquire
+from .runlock import LockLost, RunInProgress, acquire
 
 
 def _load(args):
@@ -48,7 +57,32 @@ def cmd_init(args) -> int:
     return 0
 
 
+def inside_root(root, directory) -> bool:
+    """Whether `directory` is the project root or anywhere under it."""
+    root = Path(root).resolve()
+    directory = Path(directory).resolve()
+    return directory == root or root in directory.parents
+
+
 def cmd_run(args) -> int:
+    recorder = None
+    if args.record is not None:
+        # Captures hold real employer data. This refusal is a convenience, NOT the
+        # leak protection: under Docker the only root known here is the container's,
+        # which says nothing about a host path. The protection is the `.gitignore`
+        # rule for CAPTURE_SUFFIX, which every capture's name ends in.
+        if inside_root(args.root, args.record):
+            print(f"refused: --record {args.record} is inside the project root "
+                  f"{Path(args.root).resolve()}. Captures hold real employer data; "
+                  f"write them outside the repository", file=sys.stderr)
+            return 2
+        # Before anything is polled: a capture that fails to write comes after its
+        # poll is committed, and would stop the run halfway through the sources.
+        problem = capture_mod.prepare_directory(args.record)
+        if problem is not None:
+            print(f"refused: --record {problem}", file=sys.stderr)
+            return 2
+        recorder = capture_mod.Recorder(args.record)
     cfg = _load(args)
     conn = db_mod.connect(cfg.db_path)
     config_mod.sync_watchlist(conn, cfg.watchlist)
@@ -56,12 +90,27 @@ def cmd_run(args) -> int:
     lock_path = cfg.db_path.parent / "run.lock"
     try:
         with acquire(lock_path, owner=f"cli:{args.trigger}"):
-            report = run_mod.execute(conn, cfg, trigger=args.trigger,
-                                     force_seed=args.seed)
+            if recorder is None:
+                report = run_mod.execute(conn, cfg, trigger=args.trigger,
+                                         force_seed=args.seed)
+            else:
+                report = run_mod.execute(conn, cfg, trigger=args.trigger,
+                                         force_seed=args.seed, recorder=recorder)
     except RunInProgress as exc:
         print(f"skipped: {exc}", file=sys.stderr)
         conn.close()
         return 3
+    except LockLost as exc:
+        # Not 3: this run did start, and stopped. The scheduled wrapper mails a
+        # failure for any status but 0, and this is one the reader must hear of.
+        print(f"stopped: {exc}", file=sys.stderr)
+        run_id = getattr(exc, "run_id", None)
+        if run_id is not None:
+            print(f"run {run_id}'s new postings are in no email, and the next run will "
+                  f"not call them new: queue them with  vedetta digest --run {run_id}",
+                  file=sys.stderr)
+        conn.close()
+        return 4
     # One shared decision for every caller. The interface used to make this call
     # itself and made it wrong - it queued nothing - so there is now only one copy.
     if args.stdout:
@@ -236,6 +285,12 @@ def cmd_relabel(args) -> int:
         print(f"skipped: {exc}", file=sys.stderr)
         conn.close()
         return 3
+    except LockLost as exc:
+        # Stalled past the stale window and taken over: nothing of it is committed.
+        print(f"stopped: {exc}", file=sys.stderr)
+        conn.rollback()
+        conn.close()
+        return 4
     conn.close()
     print(f"re-evaluated {stats['postings']} postings against the current configuration")
     print(f"  workable : {stats['workable']}")
@@ -273,6 +328,11 @@ def cmd_backfill_text(args) -> int:
             print(f"skipped: {exc}", file=sys.stderr)
             conn.close()
             return 3
+        except LockLost as exc:
+            print(f"stopped: {exc}", file=sys.stderr)
+            conn.rollback()
+            conn.close()
+            return 4
     else:
         report = backfill_mod.backfill(conn, apply=False)
     conn.close()
@@ -320,6 +380,10 @@ def cmd_reread_text(args) -> int:
         print(f"skipped: {exc}", file=sys.stderr)
         conn.close()
         return 3
+    except LockLost as exc:
+        print(f"stopped: {exc}", file=sys.stderr)
+        conn.close()
+        return 4
     conn.close()
 
     print(f"examined {report.examined} posting(s) on "
@@ -439,6 +503,52 @@ def cmd_outbox(args) -> int:
     return 0
 
 
+def cmd_replay(args) -> int:
+    """Run the current adapters on recorded polls, and say whether they agree.
+
+    Touches neither the network nor the database: each adapter's only transport is
+    the recording, and no configuration or database is opened.
+    """
+    directory = Path(args.directory)
+    if not directory.is_dir():
+        print(f"no such directory: {directory}", file=sys.stderr)
+        return 2
+    # The guard is the runner's own function, handed to replay: capture.py lives in
+    # adapters/ and may not import vedetta's side of the boundary.
+    guard = boundary_mod.check if args.guard else None
+    outcomes = capture_mod.replay(directory, guard=guard)
+    if not outcomes:
+        print(f"no capture (*{capture_mod.CAPTURE_SUFFIX}) in {directory}",
+              file=sys.stderr)
+        return 2
+    for outcome in outcomes:
+        print(f"{outcome.name}: {outcome.status}")
+        for line in outcome.details:
+            print(f"    {line}")
+        if outcome.guard is not None:
+            print(f"    guard: {outcome.guard}")
+        for rule in outcome.guard_unevaluated:
+            # Said, not counted: neither a refusal nor a mark, and no exit code.
+            print(f"    guard: {rule} not evaluated - it reads this source's history, "
+                  f"and a replay has no database")
+    identical = sum(1 for o in outcomes if o.status == "identical")
+    print()
+    print(f"{identical} of {len(outcomes)} source(s) identical")
+    if args.guard:
+        trips = sum(1 for o in outcomes if o.guard_trips)
+        marks = sum(1 for o in outcomes if o.guard_marks)
+        print(f"{trips} of {len(outcomes)} source(s) would be refused by the guard")
+        print(f"{marks} of {len(outcomes)} source(s) would be recorded partial by the "
+              f"guard (key continuity)")
+        # A mark is not a failure, and it exits 1 all the same. On the captures this
+        # is run on - current data, before a switch-on - the expected count is zero,
+        # and any source counted is a poll whose closures the guard would hold back:
+        # something to read before it happens for real, not after.
+        if trips or marks:
+            return 1
+    return 0 if identical == len(outcomes) else 1
+
+
 def cmd_check(args) -> int:
     cfg = _load(args)
     status = db_mod.check(cfg.db_path)
@@ -458,6 +568,10 @@ def main(argv=None) -> int:
     run_parser.add_argument("--stdout", action="store_true", help="print, do not send")
     run_parser.add_argument("--seed", action="store_true", help="force a silent seeding run")
     run_parser.add_argument("--trigger", default="manual")
+    run_parser.add_argument(
+        "--record", metavar="DIR", default=None,
+        help="also write one capture per source to DIR, outside the project root "
+             "(on a copy only: captures hold real employer data)")
     run_parser.set_defaults(func=cmd_run)
 
     sub.add_parser("relabel", help="re-apply rules and profile to stored postings"
@@ -506,6 +620,16 @@ def main(argv=None) -> int:
              f"the default {reread_mod.DEFAULT_LIMIT} rows can be about "
              f"{reread_mod.DEFAULT_LIMIT * 3} requests to one tenant")
     reread_parser.set_defaults(func=cmd_reread_text)
+
+    replay_parser = sub.add_parser(
+        "replay", help="run the current adapters on captures from run --record, "
+                       "with no network and no database")
+    replay_parser.add_argument("directory", metavar="DIR")
+    replay_parser.add_argument(
+        "--guard", action="store_true",
+        help="also say, per source, whether the runner's guard would refuse the "
+             "replayed poll or record it partial (exit 1 if any would)")
+    replay_parser.set_defaults(func=cmd_replay)
 
     sub.add_parser("check").set_defaults(func=cmd_check)
 

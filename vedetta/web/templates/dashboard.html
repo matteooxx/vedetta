@@ -62,18 +62,18 @@ page, then run the watch below.</p></div>
 {% if silent %}
 <h2>Silent</h2>
 {# The same words as SILENT in the digest, and for the same reason never a word that
-   names a cause: run.silent_sources counts runs without an `ok`, it cannot tell a
-   refusal from a board that moved or was switched off. #}
-<p class="small">No ok poll for {{ silent_after }} runs in a row or more. A count of
-runs, not a diagnosis: still polled every run.</p>
+   names a cause: run.silent_sources counts runs without an `ok` or a `partial` (shown
+   short), it cannot tell a refusal from a board that moved or was switched off. #}
+<p class="small">No ok or short poll for {{ silent_after }} runs in a row or more. A
+count of runs, not a diagnosis: still polled every run.</p>
 <table>
-  <thead><tr><th>Employer</th><th>Platform</th><th scope="col">Runs without an ok</th><th>Last ok</th><th>Last reason</th></tr></thead>
+  <thead><tr><th>Employer</th><th>Platform</th><th scope="col">Runs without an ok or short poll</th><th>Last ok or short</th><th>Last reason</th></tr></thead>
   <tbody>
   {% for s in silent %}
   <tr><td>{{ s.employer }}</td>
       <td class="mono">{{ s.platform }}</td>
       <td class="mono">{{ s.runs }}</td>
-      <td class="small">{{ ('run %d' % s.last_ok_run) if s.last_ok_run is not none else 'no ok on record' }}</td>
+      <td class="small">{{ ('run %d' % s.last_ok_run) if s.last_ok_run is not none else 'none on record' }}</td>
       <td class="small muted">{{ s.error or s.note or '' }}</td></tr>
   {% endfor %}
   </tbody>

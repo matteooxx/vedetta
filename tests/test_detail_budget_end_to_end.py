@@ -14,7 +14,8 @@ Three runs:
 
 1. a first pass over 151 postings: seeding, no budget, every advert read;
 2. the same 151 plus 160 new, budget 150: 150 created whole, 10 left out and declared
-   in one note, and not one row whose text is the listing-only join;
+   in one note, the poll `partial` (SHORT), and not one row whose text is the
+   listing-only join;
 3. the 10 arrive as new, carrying their advert - and a body-scoped rule matching a
    word only the advert contains labels them, which a listing-only text never could.
 """
@@ -173,16 +174,17 @@ def test_past_the_budget_a_run_leaves_new_postings_out_and_reads_them_later(
     assert len(report2["new"]) + len(report2["excluded"]) == 150
 
     outcome, note = _poll_note(conn, run2)
-    assert outcome == "ok", f"a deferral is not a short listing: poll was {outcome}"
+    assert outcome == "partial", (
+        f"a deferral leaves adverts unread, so the poll is short: it was {outcome}")
     assert note is not None and DEFERRAL in note, note
     assert note.startswith("10 adverts were not read and not recorded on this poll: "
                            "the detail budget of 150 was spent."), note
     assert "and 8 more" in note, note
     poll2 = _report_poll(report2)
-    assert poll2["outcome"] == "ok"
+    assert poll2["outcome"] == "partial"
     assert poll2["note"] == note, "the report the digest is built from carries it"
     body = render.render_text(report2)
-    assert f"NOTE    {EMPLOYER} (workday)" in body
+    assert f"SHORT   {EMPLOYER} (workday)" in body
     assert DEFERRAL in body
 
     read2 = {title for _, title, _, _ in rows}

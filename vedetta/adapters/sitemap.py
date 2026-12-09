@@ -44,6 +44,9 @@ _LOCALE_CODE = re.compile(r"^[a-z]{2}([-_][a-z]{2})?$", re.I)
 
 # Guard rails. A careers sitemap index can fan out a long way, and this runs daily
 # against someone else's server.
+# Why a matched page that was read gave no posting, in the order the note says them.
+UNREAD_WHY = ("markup", "status", "unreachable")
+
 MAX_SITEMAP_FETCHES = 12
 MAX_URLS = 4000
 POLITE_DELAY = 0.35
@@ -68,6 +71,11 @@ class SitemapAdapter(Adapter):
         wants.
         """
         self.identify(source)
+        # The matched pages read on this poll that gave no posting, by why. See
+        # `_unread`; reset here because the note they make belongs to one poll.
+        self._unread_urls: list[str] = []
+        self._unread_by: dict[str, int] = {why: 0 for why in UNREAD_WHY}
+        self._unread_note: int | None = None
         known = known_keys or set()
         host_url = source.get("endpoint") or self._guess(source["identifier"])
         origin = f"{urlparse(host_url).scheme}://{urlparse(host_url).netloc}"
@@ -126,6 +134,21 @@ class SitemapAdapter(Adapter):
                 if progress is not None:
                     progress(spent, to_read, "job pages read")
                 time.sleep(POLITE_DELAY)
+        if not out and spent:
+            # Pages were read and nothing at all comes back: not one of them gave a
+            # posting and no posting already recorded is listed. A sitemap source has
+            # no valid empty answer - an empty sitemap already raises above - so this
+            # is the site no longer serving what this source reads, and it is said
+            # as the failure it is, never as an employer with no openings. Pages left
+            # to a later poll by the budget were not read and do not count here.
+            raise AdapterError(
+                f"{_count(len(self._unread_urls), 'job page', 'job pages')} matching "
+                f"job_url_pattern {'was' if len(self._unread_urls) == 1 else 'were'} "
+                f"read and not one gave a posting, "
+                f"and no posting already recorded was listed - "
+                f"{self._unread_breakdown()}. A sitemap has no valid empty answer: "
+                f"this is the site no longer serving the pages this source reads, "
+                f"not an employer with no openings")
         return out
 
     # ------------------------------------------------------------------ sitemaps
@@ -241,6 +264,52 @@ class SitemapAdapter(Adapter):
             return out
         return locations
 
+    # ------------------------------------------------------------ unread pages
+    def _unread(self, url: str, why: str) -> None:
+        """A matched page that was read and gave no posting, summed up into ONE note.
+
+        These used to vanish without a word, on three paths: the page could not be
+        reached, it answered with a status other than 200 (a 410 for a closed
+        advert, a 404, a 5xx), or it answered 200 with no schema.org `JobPosting` in
+        it. Built like `refused()` and `deferred()` in the base: one line however
+        many pages, rewritten in place, in `self.notes` because that is the whole
+        surface the caller reads.
+
+        It never sets `incomplete`. A page that is gone is not a short listing: the
+        postings this source has recorded are all still listed and re-sighted, and
+        an `incomplete` that recurs on every poll would stop this employer ever
+        closing a posting again. Nothing is recorded for these URLs, so they are
+        read again next poll - which is what the note says.
+        """
+        if url in self._unread_urls:
+            # The same URL listed twice in the sitemap and read twice: the note
+            # counts distinct pages. The items are not deduplicated here - a page
+            # listed twice that does give a posting still gives it twice.
+            return
+        self._unread_urls.append(url)
+        self._unread_by[why] += 1
+        n = len(self._unread_urls)
+        examples = ", ".join(self._unread_urls[:2])
+        rest = f" and {n - 2} more" if n > 2 else ""
+        if n == 1:
+            subject, verb, again = "1 job page", "was", "is"
+        else:
+            subject, verb, again = f"{n} job pages", "were", "are"
+        line = (f"{subject} matched job_url_pattern but {verb} not recorded - "
+                f"{self._unread_breakdown()} - and {again} asked again next poll: "
+                f"{examples}{rest}")
+        if self._unread_note is None:
+            self._unread_note = len(self.notes)
+            self.notes.append(line)
+        else:
+            self.notes[self._unread_note] = line
+
+    def _unread_breakdown(self) -> str:
+        by = self._unread_by
+        return (f"{by['markup']} answered without a schema.org JobPosting, "
+                f"{by['status']} with an error status, "
+                f"{by['unreachable']} could not be reached")
+
     # -------------------------------------------------------------------- detail
     def _read_detail(self, client: httpx.Client, url: str) -> RawPosting | None:
         """Read one job page's structured data.
@@ -252,8 +321,10 @@ class SitemapAdapter(Adapter):
         try:
             response = client.get(url)
         except httpx.HTTPError:
+            self._unread(url, "unreachable")
             return None
         if response.status_code != 200:
+            self._unread(url, "status")
             return None
 
         for block in LD_BLOCK.findall(response.text):
@@ -277,7 +348,12 @@ class SitemapAdapter(Adapter):
                     ])),
                     raw={k: v for k, v in item.items() if k != "description"},
                 )
+        self._unread(url, "markup")
         return None
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
 
 
 def _locales_in(url: str) -> list[str]:

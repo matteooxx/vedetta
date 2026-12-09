@@ -25,7 +25,7 @@ import httpx
 import pytest
 
 from vedetta.adapters import base as base_mod
-from vedetta.adapters.base import RETRY_ON, USER_AGENT, Adapter
+from vedetta.adapters.base import RETRY_ON, USER_AGENT, Adapter, _challenge
 
 
 class _Response:
@@ -331,8 +331,9 @@ def test_one_deferral_reads_as_one():
     assert len(a.notes) == 1
     assert a.notes[0] == (
         "1 advert was not read and not recorded on this poll: the detail budget of "
-        "150 was spent. A later poll reads it: https://x/job/1")
-    assert a.incomplete is False
+        "150 was spent. Nothing of this employer was closed on this poll; a later "
+        "poll reads it: https://x/job/1")
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_two_deferrals_are_one_line_naming_both():
@@ -342,12 +343,13 @@ def test_two_deferrals_are_one_line_naming_both():
     assert len(a.notes) == 1, "one note updated in place, not one per call"
     assert a.notes[0] == (
         "2 adverts were not read and not recorded on this poll: the detail budget of "
-        "150 was spent. A later poll reads them: https://x/job/1, https://x/job/2")
+        "150 was spent. Nothing of this employer was closed on this poll; a later "
+        "poll reads them: https://x/job/1, https://x/job/2")
     assert "more" not in a.notes[0]
     # Each of these four tests has to stand on its own: without this line the
-    # mutation "deferred() sets incomplete" leaves this one green, and a test that
-    # cannot fail for the thing it is about is not testing it.
-    assert a.incomplete is False
+    # mutation "deferred() does not set incomplete" leaves this one green, and a
+    # test that cannot fail for the thing it is about is not testing it.
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_twelve_deferrals_are_one_line_with_a_count_and_two_examples():
@@ -363,7 +365,7 @@ def test_twelve_deferrals_are_one_line_with_a_count_and_two_examples():
     assert "and 10 more" in linea
     assert "https://x/job/2" not in linea and "https://x/job/11" not in linea
     assert linea.count(STABLE) == 1, "the sentence is said once"
-    assert a.incomplete is False
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_deferrals_coexist_with_refusals_and_ordinary_notes():
@@ -381,7 +383,7 @@ def test_deferrals_coexist_with_refusals_and_ordinary_notes():
     deferred = [n for n in a.notes if STABLE in n]
     assert len(refused) == 1 and refused[0].startswith("2 requests were refused")
     assert len(deferred) == 1 and deferred[0].startswith("2 adverts were")
-    assert a.incomplete is False
+    assert a.incomplete is True, "a deferral sets incomplete"
 
 
 def test_an_adapter_with_nothing_to_say_records_nothing():
@@ -541,3 +543,161 @@ def test_the_live_run_puts_the_error_in_the_report_the_digest_is_built_from(
     assert poll.get("error") == "sitemap unreachable: ConnectError", (
         "the report the digest is rendered from carries it")
     assert "sitemap unreachable: ConnectError" in render.render_text(report)
+
+
+# --- a 429 that is a bot challenge says so ----------------------------------
+#
+# Measured on 2026-12-08 on real captures: the refused first requests carried
+# `cf-mitigated: challenge`, the CDN saying it served a bot challenge. The status alone
+# reads like a rate limit; the header says the address or client was refused.
+
+CHALLENGE = {"server": "cloudflare", "content-type": "text/html",
+             "cf-mitigated": "challenge"}
+OLD_NOTE = ("1 request was refused with 429 and no Retry-After, so it was not asked "
+            "again: the listing")
+NEW_CLAUSE = ('a bot challenge (response header cf-mitigated: "challenge") - a refusal '
+              'of this address or client, not a request to wait')
+NEW_NOTE = ("1 request was refused with 429 and no Retry-After, answered with "
+            f"{NEW_CLAUSE}, so it was not asked again: the listing")
+NEW_ERROR = f"HTTP 429: {NEW_CLAUSE}"
+
+
+def test_a_refusal_with_a_challenge_header_says_it_was_a_challenge(no_waiting):
+    answer, calls, notes = _ask([_Response(429, dict(CHALLENGE))])
+    assert (answer.status_code, calls) == (429, 1), "asked once, as any refusal"
+    assert notes == [NEW_NOTE]
+    error = Adapter().status_error(answer)
+    assert (str(error), error.http_status) == (NEW_ERROR, 429)
+
+
+def test_a_refusal_without_the_header_reads_exactly_as_before(no_waiting):
+    block = _Response(429, {"server": "cloudflare", "content-type": "text/html"})
+    answer, calls, notes = _ask([block])
+    assert notes == [OLD_NOTE], "byte for byte the sentence it always was"
+    error = Adapter().status_error(answer)
+    assert (str(error), error.http_status) == ("HTTP 429", 429)
+
+
+def test_the_header_name_is_recognised_in_any_letter_case(no_waiting):
+    _answer, _calls, notes = _ask([_Response(429, {"CF-Mitigated": "challenge"})])
+    assert notes == [NEW_NOTE]
+    httpx_headers = httpx.Response(429, headers={"Cf-MITIGATED": "challenge"})
+    assert str(Adapter().status_error(httpx_headers)) == NEW_ERROR
+
+
+def test_a_hostile_header_value_is_cleaned_and_capped(no_waiting):
+    """The value comes from the network: no line break reaches the record, and no
+    more than CHALLENGE_QUOTE characters of it."""
+    hostile = "chal\nlenge\r\x00" + "x" * 100
+    _answer, _calls, notes = _ask([_Response(429, {"cf-mitigated": hostile})])
+    quoted = "challenge" + "x" * (base_mod.CHALLENGE_QUOTE - len("challenge")) + "..."
+    assert notes == [NEW_NOTE.replace('"challenge"', f'"{quoted}"')], notes
+    assert "\n" not in notes[0] and "\r" not in notes[0] and "\x00" not in notes[0]
+
+
+def test_refused_adverts_with_a_challenge_say_it_once():
+    """The detail path sums its refusals into ONE note; the challenge is said once in
+    it, with the count, however many adverts were refused."""
+    a = Adapter()
+    for n in range(3):
+        a.retrying(lambda: _Response(429, dict(CHALLENGE)), what=f"the advert at /job/{n}")
+    assert a.notes == [
+        "3 requests were refused with 429 and no Retry-After, answered with "
+        f"{NEW_CLAUSE}, so they were not asked again: the advert at /job/0, the "
+        "advert at /job/1 and 1 more"]
+    assert a.notes[0].count("bot challenge") == 1
+
+
+def test_a_mix_of_challenged_and_plain_refusals_counts_the_challenged():
+    a = Adapter()
+    a.refused("the advert at /job/0")
+    a.refused("the advert at /job/1", challenge="challenge")
+    assert a.notes == [
+        "2 requests were refused with 429 and no Retry-After, 1 of them with "
+        f"{NEW_CLAUSE}, so they were not asked again: the advert at /job/0, the "
+        "advert at /job/1"]
+
+
+def test_a_challenge_on_another_status_is_named_in_the_error():
+    """A 403 challenge is the same refusal: its error says so. It is not a 429, so
+    `retrying` writes no refusal note for it - as before."""
+    error = Adapter().status_error(_Response(403, dict(CHALLENGE)))
+    assert str(error) == NEW_ERROR.replace("HTTP 429", "HTTP 403")
+
+
+@pytest.mark.parametrize("platform", ["ashby", "greenhouse", "smartrecruiters",
+                                      "workday"])
+def test_each_adapter_names_the_challenge_in_its_error(platform, no_waiting):
+    from vedetta.adapters import ADAPTERS
+    from vedetta.adapters.base import AdapterError
+
+    for headers, expected in ((dict(CHALLENGE), NEW_ERROR),
+                              ({"server": "cloudflare"}, "HTTP 429")):
+        adapter = ADAPTERS[platform]()
+        adapter.transport = httpx.MockTransport(
+            lambda request, h=headers: httpx.Response(429, headers=h, text="<html>"))
+        with pytest.raises(AdapterError) as raised:
+            adapter.fetch({"identifier": "bottega",
+                           "endpoint": "https://bottega.invalid/wday/cxs/b/site/jobs"})
+        assert (str(raised.value), raised.value.http_status) == (expected, 429)
+
+
+def test_a_challenged_poll_is_failed_then_silent_in_the_digest(tmp_path, monkeypatch,
+                                                                offline_config):
+    """Classed as any refused poll always was: FAILED, and SILENT once it has lasted
+    SILENT_AFTER runs - the silent rule counts outcomes, not words - with the new
+    error and note under the name."""
+    from vedetta import config as config_mod
+    from vedetta import db as db_mod
+    from vedetta import run as run_mod
+    from vedetta.adapters.workday import WorkdayAdapter
+    from vedetta.digest import render
+
+    challenged = type("_Challenged", (WorkdayAdapter,), {"transport": httpx.MockTransport(
+        lambda request: httpx.Response(429, headers=CHALLENGE, text="<html>"))})
+    monkeypatch.setitem(run_mod.ADAPTERS, "workday", challenged)
+    conn = db_mod.connect(tmp_path / "c.db")
+    conn.execute("INSERT INTO employer (id, key, display_name, channel, enabled) "
+                 "VALUES (1, 'bottega', 'Bottega', 'private', 1)")
+    conn.execute("INSERT INTO source (id, employer_id, platform, identifier, endpoint, "
+                 "enabled, verified_on) VALUES (1, 1, 'workday', 'bottega', "
+                 "'https://bottega.invalid/wday/cxs/b/site/jobs', 1, '2026-01-01')")
+    conn.commit()
+    cfg = config_mod.load(tmp_path, offline_config)
+    note = NEW_NOTE.replace("the listing", "the listing at offset 0")
+
+    reports = []
+    for _ in range(run_mod.SILENT_AFTER):
+        run_id = run_mod.start_run(conn, "test", False)
+        reports.append(run_mod.execute_in(conn, cfg, run_id))
+    conn.close()
+
+    first = render.render_text(reports[0]).splitlines()
+    at = first.index("  FAILED  Bottega (workday)")
+    assert first[at + 1:at + 3] == [f"          {NEW_ERROR}", f"          {note}"]
+
+    last = render.render_text(reports[-1]).splitlines()
+    at = last.index("  SILENT  Bottega (workday)")
+    assert last[at + 2] == f"          last reason: {NEW_ERROR}", last[at:at + 4]
+    assert "  FAILED  Bottega (workday)" not in last
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\r\n"])
+def test_an_empty_challenge_header_is_no_challenge(value, no_waiting):
+    response = httpx.Response(429, headers={"cf-mitigated": value})
+    assert str(Adapter().status_error(response)) == "HTTP 429"
+    a = Adapter()
+    a.refused("the listing", challenge=_challenge(response))
+    assert a.notes == ["1 request was refused with 429 and no Retry-After, so it was "
+                       "not asked again: the listing"]
+
+
+def test_of_two_different_challenges_the_first_is_quoted():
+    """The summed note quotes one value: the first refusal's, whatever came later."""
+    a = Adapter()
+    a.refused("the advert at /job/0", challenge="first")
+    a.refused("the advert at /job/1", challenge="second")
+    assert a.notes == [
+        "2 requests were refused with 429 and no Retry-After, answered with "
+        + NEW_CLAUSE.replace('"challenge"', '"first"')
+        + ", so they were not asked again: the advert at /job/0, the advert at /job/1"]

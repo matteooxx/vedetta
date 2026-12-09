@@ -198,16 +198,17 @@ def render_text(report: dict, config=None) -> str:
             lines.append(f"          {reason}")
         if poll.get("note"):
             lines.append(f"          {poll['note']}")
-    # The word is SILENT and never one that names a cause. The rule behind it
-    # (run.silent_sources) counts runs without an `ok`; it cannot tell a refusal from
-    # a board that moved or was switched off, so this says for how long and prints
-    # the last reason on record, and the diagnosis stays with the reader.
+    # The word is SILENT and never one that names a cause. run.silent_sources counts
+    # runs without an `ok` or a `partial` (SHORT): an answer, even short, is not
+    # silence (D27). It cannot tell a refusal from a board that moved or was switched
+    # off, so this says for how long and prints the last reason; the reader diagnoses.
     for poll in quiet:
         entry = silent_by_id[poll["source_id"]]
-        since = (f"last ok in run {entry['last_ok_run']}"
-                 if entry.get("last_ok_run") is not None else "no ok on record")
+        since = (f"last in run {entry['last_ok_run']}"
+                 if entry.get("last_ok_run") is not None else "none on record")
         lines.append(f"  SILENT  {poll['employer']} ({poll['platform']})")
-        lines.append(f"          no ok poll for {entry['runs']} runs in a row, {since}")
+        lines.append(f"          no ok or short poll for {entry['runs']} runs in a row,"
+                     f" {since}")
         reason = poll.get("error") or entry.get("error")
         if reason:
             lines.append(f"          last reason: {reason}")

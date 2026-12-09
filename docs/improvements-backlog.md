@@ -1018,7 +1018,8 @@ two employers that were waiting for it: the one whose 152 postings this entry is
 about, and one whose **only** source is this platform and has never been polled.
 **Eightfold is still missing**, one source: that is the last platform in the database
 with no adapter, and after this one 38 of 39 sources are on a platform the code can
-serve.
+serve. *(2026-12-08: the Eightfold adapter is written, not deployed and not run
+against the real board; what it leaves open is D31.)*
 
 **Five things measured against the platform's own demo board** — no watched employer
 was queried — that its public documentation gets wrong or omits. They are recorded
@@ -1713,6 +1714,17 @@ Measured, they are indistinguishable on production: on all 35 eligible sources t
 series have the same length, and since run 64 there is not one `empty` or `partial` poll.
 The literal rule was implemented and the difference pinned by a test.
 
+**Changed on 2026-12-08 by the operator's decision under D27: a `partial` poll is an
+answer.** The count now stops at an `ok` or a `partial`; an `empty` still does not stop
+it. The reason is D27's: a board read over several days, 150 adverts a day, is
+`partial` on each of them, and the largest detail-reading board holds 1,409 postings
+(2,730 at its largest), so nine or more short days in a row are reachable - and by the
+old rule an error after them was printed SILENT for a source that had answered every
+day. The test that pinned the literal rule is now
+`test_an_ok_or_a_partial_breaks_the_count_an_empty_does_not`, and the digest and the
+dashboard say "no ok or short poll for N runs in a row". The measurement above is
+not moved by it: there was no `partial` poll on production in the stretch measured.
+
 **The subject line too.** It counted every error as "N sources failing", so for 24 runs
 it called a 24-run silence a failure, in the half of the mail that gets read. It now
 makes the same split as the body. Leaving it would have created the defect this file
@@ -1774,7 +1786,352 @@ Three limits, written down rather than fixed:
   that an adapter fault and the poll notes it, and the error is in the safe direction:
   a tag too many, never a posting hidden.
 
+Since D27 (2026-12-08): while a board's backlog drains for more than ten runs, the
+postings whose adverts have not been re-read yet are counted in the "not seen lately"
+figure. That is true - no run has seen them - and harmless: nothing is closed, and
+they leave the figure as they are read.
+
+### D20 — The runner's guard does not check re-sightings: a reused key and a shared fallback key still merge silently **open, found 2026-12-08**
+
+Numbered 20 on purpose, with D21 to D30 after it: D17 is taken on another branch and
+D18 and D19 are above, so these ten are the residuals of one piece of work, ADR-0020,
+one entry each.
+
+R1 (`boundary.py:154`) looks only at the items that are not re-sightings. Two things
+therefore still merge with no error and no note. A new opening that reuses a key already
+on record arrives as an item with a title, finds that key through `reconcile`'s first
+rule (`run.py:327-336`) and is read as the old posting. And two postings carrying one
+**fallback** key - Workday builds the key from the title when an entry has no path
+(`_key`, `workday.py:361-381`) - with the same title, location and url are the same shape to R1
+(`boundary.py:166-170` compares sets of shapes) and are merged, which is right if they
+are copies and wrong if they are two openings. The second was inferred by a reviewer, not
+measured.
+
+Not fixed because both would need the guard to compare against what is recorded, not
+only within one poll, and no case of either has been seen.
+
+Workday's older gap against rule 4 (a missing title keyed `"None"`, an empty one skipped in silence) was closed on 2026-12-08 with Greenhouse's keyless rule: such an entry, and one whose title is only whitespace, is counted in one note with the listing `incomplete`, a listing of nothing else raises, and every key recorded before is unchanged (`_key`, `workday.py:361-381`).
+
+### D21 — R1 can fail an employer for a run on a false alarm, on the platform whose listing repeats a posting **open, found 2026-12-08**
+
+Workday's listing is read page by page with no deduplication
+(`workday.py:179`), and a posting can appear on two pages when the board changes while it
+is read. Exact copies are tolerated by R1. But a new posting is read through its detail
+document, which replaces a location that is only a count (`workday.py:281-283`): if that
+read fails for one of the two copies, the copies differ in location, R1 sees one key
+carrying two shapes, and the poll is an `error` for that employer for that run.
+
+It needs both coincidences - a repeated posting and a failed detail read of one copy -
+and it clears on the next poll, since the keys it refused were not recorded. Transient,
+and a failure that says what it saw. Left as it is because making R1 tolerant of a
+location difference would open the very hole it exists to close.
+
+### D22 — The guard is unproven on real data for the platform with the fallback key **open, found 2026-12-08**
+
+All four Workday sources answered 429 on the record run of 2026-12-08, so none of them
+produced a capture with items, and the guard has never been run on a real Workday
+listing - the one platform whose key can be the fallback of D20 and D21. The record run
+covered 35 sources; on the 30 whose adapter answered, the guard passed on all, and on
+the 5 whose adapter raised it was not evaluated. Why they answered 429 is a separate
+matter (D16 and the changelog entry of 2026-12-07); what this entry records is the
+consequence for the guard. Whether R1 fires on a real Workday listing is therefore
+unknown, and the way to find out is a record run that Workday serves, which is not a
+code change.
+
+### D23 — 150 of 2,744 past polls returned more items than sightings were written, and the dropped duplicates are not stored **open, found 2026-12-08**
+
+Measured read-only on a copy of production while building R1. A sighting is unique per
+run, source and key and is written with `INSERT OR IGNORE` (`run.py:418`), so an item
+repeating a key costs nothing and leaves no trace. Whether any of the dropped copies
+differed in content - which is what R1 would call a collision - cannot be known from the
+data. None of the 35 captures of the record run has a repeated key, so today there is
+nothing to compare.
+
+What would settle it is a capture of a poll that has such a repeat, which is why the
+captures are kept.
+
+### D24 — A key that is neither text nor a number passes the guard **open, found 2026-12-08, no adapter emits one**
+
+`boundary.py` compares keys as text (`:91-92`, `:169-170`), so a key that is a list or a
+mapping is stringified and passes where the database would refuse it later; the poll then
+fails as it did before the guard, with a less direct message. No adapter emits such a
+key, and a test pins that a falsy id such as 0 keeps its key. Left for whoever writes an adapter
+whose platform sends one: the right place is a rule 1 check in the guard that names the
+type.
+
+### D25 — The keyless rule: one keyless record served on every poll keeps that employer SHORT and closes nothing **open, the price of a choice made in arbitration**
+
+Greenhouse, SmartRecruiters, Ashby and Workday skip a record without its key, count it in
+one note and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
+`ashby.py:79-88`, `120-135`, `workday.py:87-98`, `126-141`), and raise only when every
+record is keyless. A poll marked
+incomplete is recorded `partial` (`run.py:280`), and `close_missing` closes nothing for an
+employer with a `partial` poll (`run.py:516-517`). So a board that serves one keyless
+posting on **every** poll reads SHORT every day, and nothing of that employer is closed
+for as long as it lasts.
+
+That was chosen over failing the whole board for one bad record, which would discard the
+postings that are fine. On the 35 captures of the record run no posting on either
+platform lacks its key, so nothing appears in the digest today. If it ever does recur,
+the operator's options are to accept the daily line, or to make the adapter tolerate one
+keyless record by name.
+
+### D26 — Sitemap: dead pages are asked again on every poll, count against the detail budget, and a transient error counts as a dead page **open; the NOTE-or-FAILED question was decided on 2026-12-08: it stays a NOTE**
+
+Three consequences of how the sitemap adapter treats a job page it read and could not
+record (`sitemap.py:268-305`, `314-352`):
+
+- **Asked again on every poll, and the note recurs daily.** Nothing is recorded for such
+  a page, so the next poll reads it again; the note says so ("asked again next poll").
+  That is the price of a note over a failure. It never marks the listing incomplete, on
+  purpose: a recurring flag would stop that employer ever closing a posting.
+- **Dead pages count against the detail budget of 150.** `spent` is incremented before
+  the read (`sitemap.py:130`). More dead pages than 150 ahead of new ones would put every
+  new page off, on every poll. This was already so; the notes now make it visible.
+  **Since 2026-12-08 (D27) a poll that defers anything is `partial`**, so such a source
+  would be SHORT on every poll, with a deferral note whose count does not fall, and
+  would close nothing. Accepted by the operator that day as the visible symptom, with no
+  exemption and no schema change; the repair is narrowing `job_url_pattern`. Measured:
+  7, 14 and 4 such pages on the three sources, far below 150; a test pins the case.
+- **A transient 5xx is a dropped page.** A detail page gets one attempt
+  (`sitemap.py:322`, no `retrying`), so a single server error is counted with the dead
+  ones for that poll and read again on the next.
+
+Measured on the record run of 2026-12-08, sending no further request: three sources read
+pages that yielded nothing - 7, 14 and 4 pages - and 21 of those 25 answered 410. One of
+the three wrote no note at all before the change.
+
+**Decided by the operator on 2026-12-08: the NOTE stays, not FAILED.** Two real runs gave
+the same counts on the same three sources (7, 14 and 4 pages). The alternative and its
+price stay on record. For a source that is established and whose
+re-sightings keep the poll `ok` while none of the newly read pages translate, the
+default built is a NOTE every day: never a false FAILED, but a site that drops its markup
+shows only as a note. The alternative is FAILED above a count of untranslated pages:
+louder, but a source whose pattern also matches pages that are not jobs would fail daily.
+The fact that would reopen it is how many matched pages are persistently unreadable per
+source; the figures above are the measurement so far.
+
+### D27 — R3, key continuity: three limits **open, found 2026-12-08; the third done 2026-12-08, built, not deployed**
+
+R3 (`boundary.py:201-238`, floor `:123`) records a poll `partial`, once, when a source has
+keys on record, the poll returns at least two distinct keys and none is on record.
+
+- **A small board that turns over completely in one day shows SHORT once** and closes
+  nothing for that employer on that run. A higher floor would remove that and blind the
+  rule on small boards; the floor of 2 is the minimum, and no past poll came near it.
+  The floor stays as calibrated, the operator's choice of 2026-12-08, to be revisited if
+  it proves noisy in production.
+- **One surviving key disarms the rule.** A partial change of keys is not seen.
+- **On a real change of keys on a board larger than the detail budget of 150**, the
+  adapters that read details read 150 of the now-unknown postings on the first day and
+  defer the rest. The poll is `partial` and closes nothing; on the second day the keys
+  read are known, the poll is `ok`, and `close_missing` retires every posting not seen,
+  which is about the board less 300. They reopened as their adverts were read
+  (the `boundary.py` docstring said so until D27 was done); one whose title or location also changed
+  stays closed and returns as new. Without the rule, the first day itself closes the
+  board less 150.
+  **Done 2026-12-08, by the operator's decision of that day (built, not deployed):**
+  `Adapter.deferred()` sets `incomplete`, so a poll that left any advert unread is
+  `partial`: the postings read are recorded, nothing of that employer is closed, the
+  digest shows SHORT with the deferral note, which now says nothing was closed, and it
+  clears by itself on the first poll that defers nothing. This covers the day after a
+  key change and the day of one with a surviving key (second bullet), whose closures R3
+  could not hold back. Measured read-only on a copy of production before building, on
+  2,949 polls: no poll on record carries a deferral note, and the largest one-day intake
+  of new postings on a detail-reading source outside seeding was 131, 29 and 17 by
+  platform, so the rule would never have fired. **What remains:** the employer is SHORT
+  for every day of a drain (about board / 150: nine days on the largest board today,
+  1,409 postings, eighteen at its largest, 2,730), and a posting that really closed
+  during a drain is closed only when the drain ends; a posting whose title or location
+  changed with its key is still created as new and its old record closed at the end;
+  a sitemap source with more than 150 matched pages that never become postings is SHORT
+  every day (D26). A first reading (seeding) has no budget and never defers, so it never
+  pays this price. SILENT no longer counts a short day (D16).
+- **Found in review of the above, and fixed the same day (built, not deployed):** a poll
+  that returned no items was recorded `empty` before `incomplete` was read
+  (`run.poll`), and `empty` does not stop `close_missing` when a sibling source of the
+  employer answers `ok`. Reachable on two real paths: a Workday board declaring a total
+  of 2 (or 1) and serving none, a shortfall within `_tolerable`, whose note says
+  nothing is closed from this poll; and an Ashby board whose every entry is keyless or
+  unlisted, with at least one of each. Both would let the sibling close the board's
+  postings. `incomplete` is now read first, so such a poll is `partial` (SHORT, with
+  0 postings and the adapter's note), and an item-less answer the adapter does not
+  call incomplete stays `empty`, closing beside an `ok` sibling as before. A first
+  poll of this kind records nothing, so the source stays seeding, as an `empty` one
+  did; and an item-less `partial` counts as an answer for SILENT (D16), which it is.
+
+### D28 — R4, field drift: numbers taken by a rule, a weak body calibration, one blind spot, a cost that grows **open, found 2026-12-08**
+
+R4 (`boundary.py:334-361`) notes when new postings lack a field the source always sent.
+
+- **The thresholds are 5 and 1 (`boundary.py:84-85`), taken by the plan's rule - the
+  smallest pair that fires on no past poll - and not from an edge in the data**: nothing
+  fired in any of the twenty cells, so there was no edge to read. With a minimum of 1,
+  one new posting lacking a field the last five had makes a note. Both numbers are the
+  operator's to raise. No real drift has ever been seen, so the rule has never fired on
+  real data. They stay as calibrated, the operator's choice of 2026-12-08, to be revisited
+  if they prove noisy in production.
+- **The body calibration is weak.** It was simulated on 381 of the 1,268 polls; the
+  others include adverts that failed to load at first sight and were re-read later,
+  which is the likeliest way a body goes missing.
+- **A blind spot.** On SmartRecruiters the text always carries labels beside the title
+  (`smartrecruiters.py:157`), so a missing advert is never judged missing; a test pins
+  it.
+- **Cost.** One query per poll over the `sighting` table, with no index and no schema
+  change (`boundary.py:377-405`): 14.6 s for a whole run on a copy with 40 sources and
+  724,076 sightings, and it grows with the table. The operator saw the figure and chose to
+  build it as planned, on every poll.
+- **Two ways to skip the read are provably identical in result and not built:** when
+  fewer fresh items come than the minimum, and when every field is present on some fresh
+  item.
+- **`has_body` would credit a title-only text with a body** when the posting has a
+  location (`boundary.py:269-276`: the text is compared with title and location joined,
+  so a text of the title alone differs from it). No adapter produces a title-only text.
+
+### D29 — Capture and replay: cookies are not replayed, the R3 verdict is not stored, and an unexpected error writes its full message **open, found 2026-12-08**
+
+- **Cookie state is not replayed.** A recorded `Set-Cookie` value is replaced at record
+  time and the placeholder is not a well-formed cookie (`capture.py:26-40`). Harmless
+  while no adapter reads a cookie; an adapter that does cannot be proven by replay until
+  this changes.
+- **A capture does not store the R3 verdict.** It stores the adapter's result and the
+  refusal, if any (`capture.py:272-290`); R3 is computed again at replay from the
+  recorded known keys. So a capture says nothing of what the runner decided at the time.
+- **`run.poll`'s generic `except` writes the full exception message** into
+  `source_poll.error` (`run.py:257-262`), which can carry a path. Pre-existing, not
+  introduced by this work; the guard's own messages quote keys cut to 60 characters
+  (`boundary.py:88`) for the same reason.
+
+### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
+
+`vedetta/web/app.py:263-294`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:288`), outside `run.poll`, so nothing from
+`boundary.check` applies to what it shows: a key collapse reads as a longer list of
+titles, and a keyless response reads as a short one. It already records nothing and
+discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
+reads the titles, which is its purpose, so this is a limit and not a fault; it is listed
+because the guard's coverage is otherwise "every poll".
+
 ---
+
+### D31 — Eightfold: what the first adapter leaves open **open, found 2026-12-08, built, not deployed**
+
+Written from one set of read-only measurements of one board; run against it once since,
+on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
+
+- **The run lock did not last a first reading: closed 2026-12-09, built, not
+  deployed.** The lock is now stale 30 minutes after its last refresh, not its start
+  (`runlock.py:107-119`); every request a run sends refreshes it, at most once a
+  minute (`run.py:191`, `base.py:315-316`, `runlock.py:221-227`),
+  so no silent stretch can reach 30 minutes but one request hanging that long. The
+  holder is known by a random token, not a pid; a new lock is linked into place whole,
+  a refresh or a take-over replaces it whole, and a take-over is claimed by a marker
+  named after the bytes judged stale and created exclusively, so of two contenders
+  exactly one wins (`:166-190`). A holder that finds the lock no longer its own
+  stops at its next request (`LockLost`, `:80`): the run is marked failed with
+  the reason, its finished polls stay, no digest is composed for it, the command exits
+  4 (`run.py:946-967`). Release removes the lock only if it is still ours
+  (`runlock.py:251-271`), read before it is moved aside, so a lock already taken
+  over is never away for a moment in which a third run could start (`:256`). A
+  holder silent past the stale window that finds the lock gone stops rather than put
+  it back: a run that took it over may have finished meanwhile (`:236`). A take-over
+  marker, and a temporary or moved-aside file, older than the stale window is swept
+  before every acquire judges (`:193-209`, `:313`), by the file's own time: a
+  contender that died after claiming its marker otherwise refused every later start
+  for good. A FRESH marker of a dead claimant still costs up to 30 minutes of refused
+  starts, then is cleared. `relabel` and `backfill-text` refresh the lock per posting
+  (`run.py:847`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
+  if it is lost; `vedetta run` names the stopped run and `vedetta digest --run N`,
+  which rebuilds it (`run.py:966`). A lock of the version before is judged by its
+  start, as it was. Tests: `tests/test_runlock.py`. What it was: `runlock.STALE_AFTER` was 30
+  minutes counted from the lock's `started_at`, never refreshed. A
+  first reading of the measured board took 80 minutes on the trial of 2026-12-09 (about
+  2,390 requests 1.5 s apart),
+  so a second run started after 30 minutes takes the lock over and the two interleave.
+  Both poll every source - the Eightfold board read whole twice at once, since it has no
+  sighting until the first reading returns - and the first run, ending, deletes the lock
+  the second holds, so a third could start unlocked. A first reading started by hand 30
+  to 80 minutes before the daily run, or a Run now more than 30 minutes into one the
+  daily run began, does exactly this. The heartbeat is not at risk: progress is
+  reported per listing page and per advert, and written at least every 20 calls
+  (`progress.py:28-35`), well inside its 10 minutes.
+- **The re-read command does not cover it.** `reread.PLATFORMS` is Workday and
+  SmartRecruiters (`reread.py:146`): a posting whose detail failed keeps its listing
+  text (title and places) for good. A rule that reads the advert's body never fires on
+  it, so its labels rest on title and place alone. `_read_entry` already returns the
+  detail's status, as Workday's does, so adding it is a listing join and a platform
+  name.
+- **A refused detail costs two requests.** The once-more after a bare 429 applies to
+  every request, not only the first, because where a connection is reopened cannot be
+  seen from here. On a board refusing every detail that is two requests and a 6 s wait
+  per new posting, up to the budget, before the poll ends.
+- **The pace is the one measured, not the one needed.** 1.5 s passed five times in a
+  row; nothing faster was tried. The trial of 2026-12-09 answered whether it holds: a
+  first reading of 267 listing requests and 2,120 details at that pace, 80 minutes,
+  met one refusal, the expected first; the daily poll after it, 267 and 6, the same.
+- **Two views, measured 2026-12-08: decided and built the same day.** Seven listing
+  requests of one client, 3 s apart, read `count` N, N, N, N+4, N, N+4, N+4: the board
+  serves two views of the same list, one with four more postings at the top. A rule
+  that made a poll SHORT whenever `count` moved, built first, would have fired on every
+  poll; it was removed. Built instead, by the operator's decision: an overlapping walk
+  anchored on ids (`adding-an-adapter.md`, "If the platform is `eightfold`"), SHORT only
+  when a page cannot be linked to what was read. What stays open: views eight or more
+  apart can exhaust MAX_REQUESTS - at 2,080 postings, in the reviewer's simulation, 32
+  random walks in 100 at k 8-12
+  and 93 at k 13-20, all SHORT; the walk relies on one thing it cannot check: the views
+  share their order (a posting re-dated to the top mid-walk can be missed). That they
+  differ only at the top was assumed too, and the trial of 2026-12-09 showed it false:
+  the "views" are the board's answers lagging minutes behind a change, wherever the
+  change is - three postings taken down in the middle of the list were still served by
+  15 of 266 answers. An `ok` poll still misses no open posting that was listed before the
+  change, under any lag, which only keeps a taken-down posting a day or leaves a new one for the next poll
+  (`adding-an-adapter.md`, "What a lag can cost an `ok` poll"). A third, that a posting on the richer view only is collected only when that
+  view answers start 0, is mostly closed: the top is asked again, up to eight times, at the end
+  of a walk that never read it on the fullest view, and a poll that still has not, with
+  a posting on record unseen, is SHORT - which happens on any day a posting on record
+  was taken down, so on most days: in the reviewer's stand-in walks at k 4, with the
+  richer view answering 30 of 100 requests, 24 polls in 100 with three re-asks and 3 to
+  4 in 100 with eight (at half the requests, 6 and 0); with views more than a page
+  apart, every such day. The count is how the fuller view is recognised, so k postings
+  taken down during the walk make it look like the top already read, and its own
+  postings then go unasked.
+  A run of positions without an id no longer holds the walk (it made it run to the cap);
+  a full page past every declared `count` is said. And k was measured twice: 4 added at
+  the top (2026-12-08), 3 taken down mid-list early in a walk
+  (2026-12-09). In the second poll of the trial every answer but one carried a `count`
+  one higher than that one.
+- **The top re-read can be spent on a stale answer: open, not built.** The rule fires
+  when some answer carried a larger `count` than every answer read at start 0. With the
+  board lagging after a removal, that larger `count` can come from a stale answer still
+  holding the postings just taken down, not from a fuller current one. When the eight
+  re-asks never meet a stale answer, the postings on record not seen are exactly the
+  taken-down ones, and the poll is SHORT: that day's closures, the right ones included,
+  wait a day. In stand-in walks with stale answers only deep in the walk, 22 of
+  the 23 that met one ended so; with the rhythm measured, none. How often the board does it is unmeasured:
+  two polls, neither hit it.
+- **The rate of change, for the record (2026-12-09):** 6 postings added and 5 taken
+  down in about 90 minutes between the two polls of the trial; 3 taken down early in the
+  first walk.
+- **A detail that answers 200 is not a listed posting.** Of the 5 postings the second
+  poll of the trial closed, each was gone from the listing as served - its two
+  neighbours in the first poll's listing adjacent in a page of the second's - and asked
+  directly, 4 answered 404 and 1 still answered 200: a posting taken off the listing
+  whose page is still served. The listing, not the detail, says whether a posting is
+  open on this platform. On the first reading 2 of 2,120 details answered 404 - postings
+  probably gone between listing and detail - and were kept with their listing text.
+- **The daily NOTE line: closed 2026-12-08.** The operator decided the expected first
+  refusal is not reported when the re-ask is answered 200 (`Adapter._worth_saying`); the
+  capture keeps both exchanges, and every other retry is still noted.
+- **A repeated id that differs** (title, places or address) is said in a note and makes
+  the poll SHORT, the first copy kept (`_said_clashes` in `eightfold.py`); nothing
+  measured shows whether the board ever does it.
+- **Undecided by the measurements**, and read conservatively: the location filter
+  (unused, measured unreliable); `standardizedLocations` (unused, the one seen read
+  "Multiple Locations"); the detail's own `location` and `publicUrl` (unused, so a
+  posting reads the same with or without its detail); `department` (kept in `raw`
+  only); whether `count` is the same on every page (checked on every page); whether an
+  `id` can be anything but an integer (a non-empty string is taken as it is; every one
+  of the 2,120 the first reading saw was a 16-digit integer).
 
 ## Deliberately not doing
 

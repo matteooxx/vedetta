@@ -77,7 +77,7 @@ def test_workday_past_the_budget_a_new_posting_is_left_out_and_declared(monkeypa
     assert "detail budget of 2" in note
     assert f"{PUBLIC}{_key(2)}" in note and f"{PUBLIC}{_key(3)}" in note
     assert "and 1 more" in note
-    assert adapter.incomplete is False
+    assert adapter.incomplete is True, "a deferral sets incomplete"
 
 
 def test_workday_the_deferred_posting_is_read_on_a_later_poll(monkeypatch):
@@ -96,7 +96,7 @@ def test_workday_the_deferred_posting_is_read_on_a_later_poll(monkeypatch):
     assert second.notes[0].startswith(
         "1 advert was not read and not recorded on this poll")
     assert f"{PUBLIC}{_key(4)}" in second.notes[0]
-    assert second.incomplete is False
+    assert second.incomplete is True, "a deferral sets incomplete"
 
     known = read | {i.platform_key for i in fresh}
     third, items = _fetch(monkeypatch, _entries(5), known_keys=known, detail_budget=2)

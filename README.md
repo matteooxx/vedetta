@@ -73,16 +73,21 @@ job boards.
 vedetta init             # create the database, load the watchlist
 vedetta run --stdout     # poll and print instead of sending
 vedetta run              # poll and send the digest
+vedetta run --record DIR # as run, also writing one capture per source to DIR (outside the repo, on a copy)
+vedetta replay DIR       # the current adapters on those captures: no network, no database (--guard: the runner's checks)
 vedetta check            # read-only integrity report
 vedetta relabel          # re-apply rules and profile to postings already stored
 vedetta outbox           # digests queued but not yet delivered
 vedetta digest --list    # runs that found postings and reported none
 vedetta dedupe           # postings stored twice, reported before anything changes
+vedetta backfill-text    # store the text of postings collected before it was kept (Greenhouse; --apply writes)
+vedetta reread-text      # re-read the advert of postings stored with only their listing row (Workday, SmartRecruiters; --apply writes)
 ```
 
 The first run after a watchlist change **seeds silently**: it records what already
 exists and sends nothing, so adding an employer never produces an email with several
-hundred items in it.
+hundred items in it. To add a source, or to repair one that broke, follow
+`docs/sources-runbook.md`.
 
 ## The interface
 
@@ -174,13 +179,13 @@ rather than per employer.
 
 | Status | Platform |
 | --- | --- |
-| Implemented | Greenhouse, SmartRecruiters, Workday, Ashby, sitemap + schema.org `JobPosting` |
+| Implemented | Greenhouse, SmartRecruiters, Workday, Ashby, Eightfold, sitemap + schema.org `JobPosting` |
 | Designed, not yet written | Lever |
 
 Greenhouse, SmartRecruiters, Workday and the sitemap path reach 36 confirmed sources
 across 40 employers on the author's own watchlist — 21 on Greenhouse, 6 through the
-sitemap path, 5 on SmartRecruiters, 4 on Workday. The Ashby adapter is written and
-has no confirmed source yet.
+sitemap path, 5 on SmartRecruiters, 4 on Workday. The Ashby and Eightfold adapters are
+written and have no confirmed source yet.
 
 The sitemap path deserves a note: many careers sites publish `sitemap.xml` listing
 every job URL, and their detail pages carry schema.org `JobPosting` markup because

@@ -14,12 +14,12 @@ case* (`docs/decisions/ADR-0013-generic-and-publishable.md:24`), with the table 
 
 | What | Where | Read at |
 | --- | --- | --- |
-| Level words that accept or reject (`accept_level`, `reject_level`) | `profile.yaml` | `vedetta/profile.py:263-273`; shipped example `config/profile.example.yaml:30-34` |
-| Skills you have / want to watch | `profile.yaml` `skills.have`, `skills.watch` | `configstore.py:142` |
-| Locations | `profile.yaml` `locations.*` | `configstore.py:139-141` |
+| Level words that accept or reject (`accept_level`, `reject_level`) | `profile.yaml` | `vedetta/profile.py:93-94`, `:273-288`; shipped example `config/profile.example.yaml:30-34` |
+| Skills you have / want to watch | `profile.yaml` `skills.have`, `skills.watch` | `configstore.py:144` |
+| Locations | `profile.yaml` `locations.*` | `configstore.py:141-143` |
 | Role clusters and gates | `rules.yaml`, rules with `kind: cluster` / `gate` | e.g. `tests/fixtures/nontech/rules.yaml:7-28` |
-| Whether a cluster match is required | `profile.yaml` `tracks.require_match` | `configstore.py:143` |
-| The years number | `rules.yaml` `profile.max_years_experience`, read by the years gate | `configstore.py:147`, `labels/engine.py:69`, `:133-135` |
+| Whether a cluster match is required | `profile.yaml` `tracks.require_match` | `configstore.py:145` |
+| The years number | `rules.yaml` `profile.max_years_experience`, read by the years gate | `configstore.py:149`, `labels/engine.py:94`, `:192-194` |
 
 The mechanism stays in code: the rule engine, the adapters, reconciliation, run
 accounting. `tests/test_nontech_fixture.py` runs a synthetic nursing, retail and catering
@@ -34,33 +34,33 @@ does **not** prove those rules would be any good for a nurse or a chef
 ## 2. Verdicts are a cache: changing the rules is not enough
 
 A posting is judged once, when first seen, with the configuration of that moment
-(`run.py:473-489`), and the labels are stored. Edit `rules.yaml` or `profile.yaml` and
+(`run.py:640-647`), and the labels are stored. Edit `rules.yaml` or `profile.yaml` and
 postings already collected keep their old verdicts until you run:
 
 ```
 vedetta relabel
 ```
 
-`relabel` judges every stored posting again (`run.py:580-587`); the command is
-`cli.py:8`, installed as `vedetta` (`pyproject.toml:20-21`). It takes the run lock, so it
-refuses while a run is in progress (`cli.py:226-235`). Triage decisions are never touched
-(`run.py:589`; test `tests/test_relabel.py:269`). The interface has a button for it
-(`web/app.py:475`).
+`relabel` judges every stored posting again (`run.py:746`, `relabel`; loop `:846-894`); the command is
+`cli.py:14`, installed as `vedetta` (`pyproject.toml:20-21`). It takes the run lock, so it
+refuses while a run is in progress (`cli.py:278-287`). Triage decisions are never touched
+(`run.py:755`; test `tests/test_relabel.py:274`). The interface has a button for it
+(`web/app.py:486-499`).
 
 What changed with P4:
 
 - A posting with a row in `posting_text` is judged again, whole, on the text first sight
-  read (`run.py:626-633`). **`relabel` is idempotent**: with the configuration unchanged,
-  a second pass changes nothing (`tests/test_relabel.py:455-466`).
+  read (`run.py:850-854`). **`relabel` is idempotent**: with the configuration unchanged,
+  a second pass changes nothing (`tests/test_relabel.py:467`).
 - A posting with **no** stored text (collected before the table existed, or from a
   platform whose `raw` has no body) used to lose every label its body had given. It no
-  longer does: rule B, *what cannot be recomputed is not deleted* (`run.py:591-606`,
-  `tests/test_relabel.py:469-494`). `relabel` prints how many were judged this way
-  (`cli.py:240-241`).
+  longer does: rule B, *what cannot be recomputed is not deleted* (`run.py:855-894`,
+  `tests/test_relabel.py:481`). `relabel` prints how many were judged this way
+  (`cli.py:298-303`).
 - **The limit of rule B for a new sector:** it keeps labels the posting *already had*
-  (`run.py:635-639`). A rule you add today does not reach the body of a posting that has
-  no stored text; it is judged on the title (`run.py:641`). `vedetta backfill-text`
-  (`cli.py:245-273`; reports only, `--apply` writes) rebuilds the text for Greenhouse
+  (`run.py:856-889`). A rule you add today does not reach the body of a posting that has
+  no stored text; it is judged on the title (`run.py:890-893`). `vedetta backfill-text`
+  (`cli.py:316`; reports only, `--apply` writes) rebuilds the text for Greenhouse
   postings alone (the opening docstring of `vedetta/backfill.py`, and the loop in
   `backfill` that counts each posting as `with_text`, `without_text` or `unreadable`).
 
@@ -72,21 +72,21 @@ kept_label or first_sight"`: 13 passed).
 
 ## 3. Known limits, measured
 
-`tests/test_nontech_fixture.py` ends with five `xfail` tests, **deliberately not strict**:
+`tests/test_nontech_fixture.py` ends with four `xfail` tests, **deliberately not strict**:
 each is a place where the first real non-tech user will hit a wall, a measurement and not
-a to-do list; when one starts passing it shows as XPASS (`:8-11`, `:201-202`). I ran the
-file: 14 passed, 5 xfailed.
+a to-do list; when one starts passing it shows as XPASS (`:8-11`, `:202-204`). I ran the
+file: 15 passed, 4 xfailed.
 
-1. **Level ranges** (`:204-212`). `level_verdict` looks for each listed word or phrase as
+1. **Level ranges** (`:206-214`). `level_verdict` looks for each listed word or phrase as
    whole text inside the title, so `band 6` is not found in "Band 5-7", and a profile that
    accepts band 6 does not see an advert open to bands 5-7. (With `band 5` listed,
    "Band 5-7" is accepted, by chance: the lower end matches.)
-2. **A level declared outside the title** (`:215-224`). `level_verdict` reads the title
+2. **A level declared outside the title** (`:217-226`). `level_verdict` reads the title
    only; the Greenhouse adapter puts title, location and description in the text, and a
    structured field such as metadata `Level: Band 6` stays in `raw`, which nobody reads.
    In health care the level is often only there.
-3. **Department and contract type** (`:233-246`, two tests: `department`,
-   `contract-type`). A rule reads only `title`, `body` or `all` (`labels/engine.py:94-102`)
+3. **Department and contract type** (`:235-249`, two tests: `department`,
+   `contract-type`). A rule reads only `title`, `body` or `all` (`labels/engine.py:60`, `:69`)
    and `apply()` receives only title and text, so a rule with `field: department` never
    fires on a department held in `raw`. In non-tech sectors it is often the best signal.
 4. ~~**An unknown `field` is not an error**~~ — **fixed on 2026-11-17** (`5609799`).

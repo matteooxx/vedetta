@@ -101,12 +101,14 @@ def test_a_source_that_answered_today_is_not_silent_however_long_before(conn):
     assert run_mod.silent_sources(conn) == []
 
 
-def test_only_an_ok_breaks_the_count(conn):
-    """The rule as measured: the last N polls hold no `ok`. A short listing or an
-    empty board in the stretch does not reset it."""
-    runs = _history(conn, ["ok", "error", "partial", "empty"] + ["error"] * (N - 3))
+def test_an_ok_or_a_partial_breaks_the_count_an_empty_does_not(conn):
+    """Since D27 (operator, 2026-12-08) a `partial` is an answer: a source that
+    answers, even short, is not silent, so the count stops at it as at an `ok`, and
+    `last_ok_run` is that run. An empty board in the stretch does not reset it - as
+    before, it is counted with the errors."""
+    runs = _history(conn, ["ok", "partial", "empty"] + ["error"] * (N - 1))
     found = run_mod.silent_sources(conn)
-    assert [(s["runs"], s["last_ok_run"]) for s in found] == [(N, runs[0])]
+    assert [(s["runs"], s["last_ok_run"]) for s in found] == [(N, runs[1])]
 
 
 def test_the_reason_is_the_most_recent_one_on_record(conn):
@@ -281,7 +283,7 @@ def test_the_digest_prints_silence_apart_from_todays_failure():
     assert "FAILED  Example (workday)" in lines
     assert not [line for line in lines if line.startswith("FAILED  Acme")]
     assert "SILENT  Acme (workday)" in lines
-    assert "no ok poll for 24 runs in a row, last ok in run 63" in lines
+    assert "no ok or short poll for 24 runs in a row, last in run 63" in lines
     assert "last reason: HTTP 429" in lines
     # Every configured source still accounted for, once.
     assert "1 ok, 0 returned nothing, 1 failed, 1 silent, 3 configured" in lines
@@ -337,7 +339,7 @@ def test_the_digest_names_no_cause():
 def test_a_source_that_never_answered_says_so():
     lines = _lines(render.render_text(_report(
         [_poll(1, "Acme")], silent=[_silent(1, "Acme", runs=12, last_ok=None)])))
-    assert "no ok poll for 12 runs in a row, no ok on record" in lines
+    assert "no ok or short poll for 12 runs in a row, none on record" in lines
 
 
 def test_a_sibling_on_the_same_platform_is_not_carried_along():
@@ -397,6 +399,18 @@ def client(tmp_path, monkeypatch, offline_config):
          run_mod.silent_sources(connection, threshold=N - 1)
          if s["employer"] == "Near Corp"] == [("Near Corp", N - 1)],
         "the second route is N-1 runs without an ok")
+    # A third, that has never answered: its row says so instead of naming a run.
+    connection.execute(
+        "INSERT INTO employer (key, display_name) VALUES ('never-corp', 'Never Corp')")
+    never = connection.execute(
+        "INSERT INTO source (employer_id, platform, identifier, verified_on) "
+        "SELECT id, 'greenhouse', 'nevercorp', '2026-10-08' FROM employer "
+        "WHERE key='never-corp'").lastrowid
+    for run_id in runs:
+        connection.execute(
+            "INSERT INTO source_poll (run_id, source_id, outcome, error) "
+            "VALUES (?,?,'error','HTTP 503')", (run_id, never))
+    connection.commit()
     connection.close()
 
     application = app_module.create_app()
@@ -416,7 +430,12 @@ def test_the_dashboard_lists_it_in_the_same_words(client):
     assert f'<td class="small">run {runs[0]}</td>' in section
     assert f'<td class="small muted">HTTP 429 in run {runs[-1]}</td>' in section
     assert f'<td class="mono">{N}</td>' in section
-    assert f"No ok poll for {N} runs in a row or more" in section
+    assert f"No ok or short poll for {N} runs in a row or more" in section
+    assert "<th>Last ok or short</th>" in section
+    never = section.split("<td>Never Corp</td>", 1)
+    _precondition(len(never) == 2, "the source that never answered is listed")
+    assert never[1].split("</tr>", 1)[0].count(
+        '<td class="small">none on record</td>') == 1
     assert "not a diagnosis" in section
     assert "block" not in section.lower()
     assert "Near Corp" not in section, "one run short of the threshold is not silent"
@@ -465,3 +484,49 @@ def test_a_rebuilt_subject_keeps_every_failure_loud():
     report["polls"] = [{k: v for k, v in p.items() if k != "source_id"}
                        for p in report["polls"]]
     assert render.subject(report) == "Vedetta: nothing new, 2 sources failing"
+
+
+# --- a short answer is an answer (D27) -----------------------------------------------
+#
+# A board read over many days, budget by budget, is `partial` on each of them; the
+# largest detail-reading board measured holds 1,409 postings and has held 2,730, so
+# nine or more short days in a row are reachable. None of them is silence.
+
+
+def test_nine_short_days_then_an_error_is_failed_not_silent(conn, tmp_path,
+                                                            monkeypatch):
+    """Counting only `ok` as an answer, this error would be the tenth run without one
+    and print SILENT, for a source that answered every day before it."""
+    monkeypatch.setitem(run_mod.ADAPTERS, "mute", _Refusing)
+    _history(conn, ["partial"] * (N - 1))
+    report = run_mod.execute_in(conn, _config(tmp_path),
+                                run_mod.start_run(conn, "manual", False))
+    assert report["silent"] == []
+    lines = _lines(render.render_text(report))
+    assert "FAILED  Acme (mute)" in lines
+    assert not [line for line in lines if line.startswith("SILENT")]
+
+
+def test_ten_errors_in_a_row_after_a_short_day_are_still_silent(conn, tmp_path,
+                                                                 monkeypatch):
+    """The other side: what breaks the count is an answer, not any outcome. Ten
+    errors after a short day are ten runs without one."""
+    monkeypatch.setitem(run_mod.ADAPTERS, "mute", _Refusing)
+    runs = _history(conn, ["partial"] + ["error"] * (N - 1))
+    report = run_mod.execute_in(conn, _config(tmp_path),
+                                run_mod.start_run(conn, "manual", False))
+    assert [(s["runs"], s["last_ok_run"]) for s in report["silent"]] == [(N, runs[0])]
+    lines = _lines(render.render_text(report))
+    assert "SILENT  Acme (mute)" in lines
+    assert f"no ok or short poll for {N} runs in a row, last in run {runs[0]}" in lines
+
+
+def test_a_short_day_among_errors_restarts_the_count(conn, tmp_path, monkeypatch):
+    """Silent for N runs, then one short answer, then errors again: counted from the
+    short day, so N - 1 runs, and today's error is FAILED."""
+    monkeypatch.setitem(run_mod.ADAPTERS, "mute", _Refusing)
+    _history(conn, ["error"] * N + ["partial"] + ["error"] * (N - 2))
+    report = run_mod.execute_in(conn, _config(tmp_path),
+                                run_mod.start_run(conn, "manual", False))
+    assert report["silent"] == []
+    assert "FAILED  Acme (mute)" in _lines(render.render_text(report))
