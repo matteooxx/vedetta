@@ -1352,6 +1352,12 @@ rehearsal on a copy: the two Ashby sources' `verified_on`, the Eightfold source'
 `domain` and `verified_on`, and the vanished board disabled with its successor added.
 The first run with the Eightfold source makes its first reading, expected to take about 80 minutes, as on the trial.
 
+The final check ADR-0020 asked for is done: the captures of 2026-12-08, replayed with the
+deployed code under the guard, predicted run 90's outcome for 34 of its 35 sources. The
+35th is a Workday source that answers some polls and refuses others with a bot challenge:
+refused in run 89, it answered the capture taken later on 2026-12-08 and refused run 90; a
+capture of it at 02:31 UTC on 2026-12-09 holds the same refusal.
+
 Earlier entries that say "built, not deployed" are left as they were written; the
 living documents (`state.md`, the backlog's status markers, ADR-0019 and ADR-0020, the
 Eightfold section of `adding-an-adapter.md`, the README) now say deployed 2026-12-09.

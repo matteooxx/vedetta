@@ -163,9 +163,15 @@ and replayed the same day, 35 of 35 identical).
   (`vedetta/web/app.py:288`), outside `run.poll`, so the guard does not cover it.
 - **A new adapter is covered the moment it is registered**, and needs two edits in the
   tests on purpose (`docs/adding-an-adapter.md`, section 10).
-- **Deployed on 2026-12-09.** A second real run, on a different day, is the final check: its
-  outcomes per source must match what `replay --guard` predicted. Run 90, the first
-  scheduled run on the deployed code, has not yet been compared.
+- **Deployed on 2026-12-09.** A second real run, on a different day, was the final check: its
+  outcomes per source were to match what `replay --guard` predicted. Done on 2026-12-09: the
+  captures of 2026-12-08, replayed with the deployed code, predicted the outcome of run 90,
+  the first scheduled run on it, for 34 of its 35 sources; the guard refused none and recorded
+  none partial. The 35th, a Workday source, answers some polls and refuses others with a bot
+  challenge: refused in run 89, it answered the capture taken later on 2026-12-08 and was
+  refused again in run 90. The site's answer differed, not the code's reading of it: a capture
+  of the same source at 02:31 UTC on 2026-12-09 holds that refusal (a 429 marked as a
+  challenge), and the deployed code reads it as the same error.
 
 ## What is not precluded: collecting from another machine
 
