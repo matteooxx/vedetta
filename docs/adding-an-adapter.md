@@ -391,20 +391,21 @@ through the runner, register a stub with `monkeypatch.setitem(run_mod.ADAPTERS, 
 
 ## If the platform is `eightfold`
 
-The adapter is written (`vedetta/adapters/eightfold.py`), registered, and **not
-deployed**. It was run against the real board once, on a copy of the data with
+The adapter is written (`vedetta/adapters/eightfold.py`), registered, and **deployed
+on 2026-12-09**. It was run against the real board once, on a copy of the data with
 `--stdout` and `--record` (2026-12-09, changelog): two polls, both `ok`, the capture
 replayed offline identical. What it knows of the platform is that trial and one earlier
 set of read-only measurements; where they were silent it reads conservatively.
 
-The production watchlist holds one `platform: eightfold` source, enabled, with
-`verified_on` null (the operator's check of production; not visible in this repository).
-Before it can be polled, the operator adds to that entry:
+The production watchlist holds one `platform: eightfold` source, enabled. Before it
+could be polled, the operator added to that entry, on 2026-12-09 after a rehearsal on a
+copy (not visible in this repository):
 
 1. **`domain`**, the employer's own domain as the board knows it - a bare host with at
    least one dot, no scheme, path or port. Without it the poll is an error naming the
    key (`eightfold.py:501-506`) and no request is sent; the board itself answers 422.
-   Done on the trial copy, where the board answered with it; still to do in production.
+   Done on the trial copy, where the board answered with it; applied in production on
+   2026-12-09.
 2. **`identifier`** must be the tenant alone, the `<tenant>` of `<tenant>.eightfold.ai`
    (`eightfold.py:494-498`). The address is built from it and from nothing else:
    `endpoint` is not read, so it may stay as the board's `/careers` page for the human.
@@ -414,8 +415,8 @@ Before it can be polled, the operator adds to that entry:
    before the next save.
 4. **`verified_on`**, after a trial on a copy of the data with `--stdout` (runbook
    section 2.3) shows real postings. The trial is done (2026-12-09): 2,120 postings
-   read, every one with title, place, date and address. Setting `domain` and then
-   `verified_on` on the production entry is what is left.
+   read, every one with title, place, date and address. Both, `domain` and then
+   `verified_on`, were applied on the production entry on 2026-12-09.
 5. **The first reading** lasted 80 minutes on the trial (267 listing requests and
    2,120 details). The run lock holds through it: every
    request the run sends refreshes it, and it is taken over only after 30 minutes with

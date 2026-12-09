@@ -1328,3 +1328,36 @@ steps - `domain`, then `verified_on`, in production - the measured cost, the wal
 reliance and the table), backlog D31, the runbook's two Eightfold rows, `state.md`. The
 adapter's comments brought in line with the trial; no behaviour changed.
 Suite 1223 passed, 4 skipped, 4 xfailed, unchanged.
+
+## 2026-12-09 — deployed: D19, D15 with per-source identification, and the adapter boundary branch
+
+Deployed on 2026-12-09 between 02:13 and 02:28 UTC, in three stages, each with the
+suite run inside the new image before the interface was recreated: D19 (`4b42bfb`, 730
+passed), D15 with per-source identification, ADR-0019 (`76e1f10`, 861 passed),
+then the adapter boundary branch (`c18f2bf`, 1226 passed, 1 skipped, 4 xfailed). No
+schema change. A snapshot and the previous image were kept before each stage.
+
+The new run lock's file operations - hard link, atomic replace, exclusive create - were
+checked on the production volume, in a scratch folder, with the production image under
+the runner's restrictions: all behave; a second holder is refused, and nothing is left
+after release.
+
+The first scheduled run on the new code, run 90 at 05:00 UTC on 2026-12-09, finished
+cleanly in 2 minutes and its digest was delivered: 30 polls ok, 5 errors - the source
+whose board vanished with a 404, and the four Workday sources refused by a bot
+challenge, as in run 89 - 177 postings created, 231 closed, and no lock left behind.
+
+The watchlist entries waiting on these adapters were applied on 2026-12-09, after a
+rehearsal on a copy: the two Ashby sources' `verified_on`, the Eightfold source's
+`domain` and `verified_on`, and the vanished board disabled with its successor added.
+The first run with the Eightfold source makes its first reading, expected to take about 80 minutes, as on the trial.
+
+The final check ADR-0020 asked for is done: the captures of 2026-12-08, replayed with the
+deployed code under the guard, predicted run 90's outcome for 34 of its 35 sources. The
+35th is a Workday source that answers some polls and refuses others with a bot challenge:
+refused in run 89, it answered the capture taken later on 2026-12-08 and refused run 90; a
+capture of it at 02:31 UTC on 2026-12-09 holds the same refusal.
+
+Earlier entries that say "built, not deployed" are left as they were written; the
+living documents (`state.md`, the backlog's status markers, ADR-0019 and ADR-0020, the
+Eightfold section of `adding-an-adapter.md`, the README) now say deployed 2026-12-09.

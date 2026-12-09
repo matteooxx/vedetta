@@ -184,8 +184,9 @@ rather than per employer.
 
 Greenhouse, SmartRecruiters, Workday and the sitemap path reach 36 confirmed sources
 across 40 employers on the author's own watchlist — 21 on Greenhouse, 6 through the
-sitemap path, 5 on SmartRecruiters, 4 on Workday. The Ashby and Eightfold adapters are
-written and have no confirmed source yet.
+sitemap path, 5 on SmartRecruiters, 4 on Workday. The Ashby and Eightfold adapters were
+deployed on 2026-12-09, and the watchlist entries of their sources applied the same
+day.
 
 The sitemap path deserves a note: many careers sites publish `sitemap.xml` listing
 every job URL, and their detail pages carry schema.org `JobPosting` markup because
