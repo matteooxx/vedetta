@@ -2135,7 +2135,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
 
 ---
 
-### D32 — `/health`: a first check that hangs blocks every probe, and a replaced file keeps the old ok **open, found 2026-12-10, not built**
+### D32 — `/health`: a first check that hangs blocks every probe, and a replaced file keeps the old ok **found 2026-12-10; the first point open, not built; the second closed 2026-12-10, built, not deployed**
 
 Found in review of the reused integrity check (`vedetta/web/health.py`, changelog
 2026-12-10).
@@ -2146,12 +2146,76 @@ Found in review of the reused integrity check (`vedetta/web/health.py`, changelo
   (`vedetta/web/__main__.py`), so a first check that never finishes takes the whole
   interface with it. The code before had the same exposure: every request ran the check
   and waited. An option: a bounded wait that answers not ok, with a reason, when the
-  first check has not finished.
+  first check has not finished. The same wait, and the same exposure, when the file at
+  the path is replaced while a background refresh of the old one runs: the probe waits
+  for that refresh to end, then checks the new file (shown on a test database with the
+  change of identity injected: a 4 s refresh in progress, a 3.9 s wait).
 - **A database file replaced by another keeps the old ok for up to `REUSE_FOR`.** The
   result is kept per path, so a file swapped for a different database - a restore, say -
   is reported with the old file's integrity for up to 15 minutes; an emptied or deleted
   file is still caught on every request. Keying the result on the file's identity (its
-  inode and device) would refresh it at once.
+  inode and device) would refresh it at once. **Closed 2026-12-10, built, not
+  deployed:** the reused result now carries the identity of the file it was taken from,
+  and a different file at the same path is checked at once, the probe waiting for it
+  (changelog 2026-12-10, "`/health` opens nothing on the database file"). A file
+  overwritten in place keeps its identity and is caught by the next check.
+
+### D33 — An API and a command line complete enough for agents to operate everything **idea, recorded 2026-12-10 at the operator's request; not designed, not built**
+
+The operator's request of 2026-12-10: for a future implementation, a council could design
+a system of API and command line through which agents can control everything, should that
+be wanted.
+
+- **Where it starts from.** The command line has ten commands (`init`, `run`, `relabel`,
+  `outbox`, `digest`, `dedupe`, `backfill-text`, `reread-text`, `replay`, `check`) and prints text
+  for a person. The interface serves pages and one machine-readable answer, `/health`.
+  Neither says, in a form a program can rely on, how a run went source by source, which
+  sources are failing and since when, or what a change to the watchlist would do before
+  it is made.
+- **What that cost in practice.** Operating the deploys and the first runs of 2026-12-09
+  and 2026-12-10 took a new throwaway script for each question: the outcomes of a run,
+  the state of the new sources, an edit of the watchlist through `configstore.patch`,
+  the timing of `/health`. Each read the database read-only or called internal functions;
+  none is a contract.
+- **What "everything" would have to cover, to be decided:** reading (runs, polls, sources,
+  postings, outbox, health), acting (start a run on a copy or for real, edit a
+  configuration file with validation and a dry run, queue a digest again), and the
+  boundaries - what an agent may never do without a person (deliver mail, deploy, touch
+  production data), how a caller is identified, and where the surface is reachable.
+- **Why a council and not a patch.** A wrong design here is expensive: it is a control
+  surface over data that is private and over actions that cannot be taken back. It also
+  meets a row of "Deliberately not doing" below, authentication on the interface, which
+  holds only while the interface is reachable through the tailnet alone.
+
+Not started. The first step is a brief for the council, not code.
+
+---
+
+### D34 — An open of the database can still stall for about 5 s **open, found 2026-12-10, not built**
+
+Measured on 2026-12-10 (changelog of that date, "`/health` opens nothing on the
+database file"): on production's file system, the first query of a fresh connection to
+the database stalls for up to about 5 s, a few times in a hundred opens; a plain file
+truncated after being written through a mapping stalls the same way, without SQLite. An
+inference, not measured: the first connection truncates the `-shm` file, and the
+truncate waits for the file system's periodic flush, 5 s by default.
+
+`/health` no longer opens the database on the request path, but these still can meet
+the stall: the integrity check itself, every 15 minutes in the background; the first
+request after the interface starts, which waits for it; `vedetta check`; every probe
+while the last check failed, since a failure is never reused; and a page whose
+read-write open follows that 15-minutely read-only one. Before, every probe could.
+
+Options not taken:
+- **A read-only connection held open for the interface's life.** Measured: with one
+  held, no open stalled (0 of 233). Its price, measured too: a writer that closes while
+  it is held leaves its WAL in place, not checkpointed, and closing the held connection
+  does not clear it either; it also keeps a descriptor on a file that may be replaced.
+- **Moving the database's read-only openers to one long-lived connection**, so that
+  each page does not open its own: the same price, and a change to every reader.
+
+Neither was taken while the remaining stalls are off the probe's path, but for the first
+request after a start; revisit if a page or a run is seen to wait on one.
 
 ## Deliberately not doing
 
