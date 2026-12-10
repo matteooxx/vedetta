@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-09 (twenty-sixth revision — the deployment of 2026-12-09: production runs `c18f2bf`; the other paragraphs about production keep the date they were true, 2026-10-09)
+**Last updated:** 2026-12-10 (twenty-seventh revision — the two `/health` deployments of 2026-12-10: production runs `53a015a`; the other paragraphs about production keep the date they were true, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -8,11 +8,15 @@
 is published** at `github.com/matteooxx/vedetta` under MIT. It is now in operation,
 and the work ahead is breadth (more adapters) and tuning (the rule file), not design.
 
-**In production since 2026-12-09:** `c18f2bf`, deployed in three stages - D19, then
-D15 with per-source identification, then the adapter boundary branch - with no schema
-change (changelog, 2026-12-09). Every change in the list below is deployed, and so is the run lock
-that lasts a long run, which came after it; the first scheduled run on it finished
-cleanly.
+**In production since 2026-12-10:** `53a015a`. On 2026-12-09, `c18f2bf` was deployed in
+three stages - D19, then D15 with per-source identification, then the adapter boundary
+branch - with no schema change (changelog, 2026-12-09). Every change in the list below
+is deployed, and so is the run lock that lasts a long run, which came after it; the
+first scheduled run on it finished cleanly. On 2026-12-10 the two `/health` changes
+followed: the integrity check reused for 15 minutes with its age in the answer,
+deployed between 10:26 and 10:31 UTC, then nothing opened on the database file on the
+request path, `53a015a`, deployed between 12:18 and 12:22 UTC with a snapshot and a
+rollback image taken first (changelog, 2026-12-10). D32's first point and D34 stay open.
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 

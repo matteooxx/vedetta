@@ -1477,3 +1477,32 @@ background; the first request after a start; `vedetta check`; every probe while 
 check failed, since a failure is never reused; and a page whose read-write open follows
 that 15-minutely read-only one. Before, every probe could (D34). Suite 1240 to 1246
 passed, 4 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-10 — deployed: `/health` reuses its integrity check, then opens nothing on the database file
+
+The reused integrity check (the entry "`/health` answers at once, and says how old its
+integrity check is") was merged and deployed on 2026-12-10 between 10:26 and 10:31 UTC.
+What was measured after that deploy is in the entry "`/health` opens nothing on the
+database file", which it led to.
+
+"`/health` opens nothing on the database file" was merged as `53a015a` and deployed on
+2026-12-10 between 12:18 and 12:22 UTC, by the same staged procedure as the deployment
+of 2026-12-09: a file system snapshot and a rollback image taken first; the suite run
+inside the new image, 1249 passed, 1 skipped, 4 xfailed (the image runs three tests the
+PC skips); the interface recreated on the new image; `/health` ok; `vedetta check` ok.
+
+Measured after it, in production, read-only: 400 calls to `/health` 0.25 s apart over
+two minutes, none over 0.3 s, the slowest 0.08 s, every answer ok, and the container's
+probe healthy with 0 failing. Around the next background refresh, 240 calls 0.25 s
+apart: none over 0.3 s, the slowest 0.10 s, the check's age going from 884 s to 55 s at
+the end of the window - the refresh ran - and the probe healthy with 0 failing. The same
+window before this change, measured the same way on the same day: 4 of 240 over 0.3 s,
+the slowest 5.13 s.
+
+Still open, unchanged by the deploy: D32's first point, a check that hangs blocking every
+probe that waits for it, and D34, an open of the database that can still stall for
+about 5 s - no longer on every probe, but in the places that entry lists.
+
+Earlier entries that say "built, not deployed" are left as they were written; the
+living documents (`state.md` and the backlog's status markers) now say deployed
+2026-12-10.

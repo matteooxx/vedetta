@@ -2135,7 +2135,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
 
 ---
 
-### D32 — `/health`: a first check that hangs blocks every probe, and a replaced file keeps the old ok **found 2026-12-10; the first point open, not built; the second closed 2026-12-10, built, not deployed**
+### D32 — `/health`: a first check that hangs blocks every probe, and a replaced file keeps the old ok **found 2026-12-10; the first point open, not built; the second closed 2026-12-10, deployed 2026-12-10**
 
 Found in review of the reused integrity check (`vedetta/web/health.py`, changelog
 2026-12-10).
@@ -2154,8 +2154,8 @@ Found in review of the reused integrity check (`vedetta/web/health.py`, changelo
   result is kept per path, so a file swapped for a different database - a restore, say -
   is reported with the old file's integrity for up to 15 minutes; an emptied or deleted
   file is still caught on every request. Keying the result on the file's identity (its
-  inode and device) would refresh it at once. **Closed 2026-12-10, built, not
-  deployed:** the reused result now carries the identity of the file it was taken from,
+  inode and device) would refresh it at once. **Closed 2026-12-10, deployed
+  2026-12-10:** the reused result now carries the identity of the file it was taken from,
   and a different file at the same path is checked at once, the probe waiting for it
   (changelog 2026-12-10, "`/health` opens nothing on the database file"). A file
   overwritten in place keeps its identity and is caught by the next check.
