@@ -45,7 +45,7 @@ vedetta relabel
 `cli.py:14`, installed as `vedetta` (`pyproject.toml:20-21`). It takes the run lock, so it
 refuses while a run is in progress (`cli.py:278-287`). Triage decisions are never touched
 (`run.py:755`; test `tests/test_relabel.py:274`). The interface has a button for it
-(`web/app.py:486-499`).
+(`web/app.py:487-500`).
 
 What changed with P4:
 

@@ -160,7 +160,7 @@ and replayed the same day, 35 of 35 identical).
   cannot see either. SmartRecruiters losing its advert body is also invisible, because
   its text always carries labels beside the title.
 - **The Sample button in the web interface calls `fetch` directly**
-  (`vedetta/web/app.py:288`), outside `run.poll`, so the guard does not cover it.
+  (`vedetta/web/app.py:289`), outside `run.poll`, so the guard does not cover it.
 - **A new adapter is covered the moment it is registered**, and needs two edits in the
   tests on purpose (`docs/adding-an-adapter.md`, section 10).
 - **Deployed on 2026-12-09.** A second real run, on a different day, was the final check: its

@@ -1361,3 +1361,35 @@ capture of it at 02:31 UTC on 2026-12-09 holds the same refusal.
 Earlier entries that say "built, not deployed" are left as they were written; the
 living documents (`state.md`, the backlog's status markers, ADR-0019 and ADR-0020, the
 Eightfold section of `adding-an-adapter.md`, the README) now say deployed 2026-12-09.
+
+## 2026-12-10 — `/health` answers at once, and says how old its integrity check is: built, not deployed
+
+Measured on production on 2026-12-10, read-only. `/health` ran `PRAGMA quick_check` over
+the whole database on every request: 4.04 s on a file of 428 MB (387 MB the day before;
+a first reading had added about 2,600 postings), while the object count beside it took
+0.00 s. Five calls took 6.2, 5.8, 4.09, 4.09 and 4.07 s. The container's own probe,
+every 30 s with a 4 s limit, had failed 295 times in a row, so the container was marked
+unhealthy while the interface worked and `/health` said ok; the host's probe, every 5
+minutes with an 8 s limit, had single failures, before the deploy too. The file grows
+every day, and every 30 s the whole of it was read for a probe.
+
+Now (`vedetta/web/health.py`): the file's existence and size and the object count are
+checked on every request, the outbox as before; the full integrity check runs at most
+once per 15 minutes (`REUSE_FOR`) per database and its result is reused, with its age
+in a new key, `quick_check_age_s`. Past the window, the probe that notices starts one
+refresh in the background and answers with the previous result at once. At most one
+check runs at a time: a probe arriving meanwhile gets the previous result without
+waiting. A failed check, or one that raised, is never reused - it is not ok at once and
+the next probe checks again - and a result not refreshed for an hour (`STALE_LIMIT`)
+while its refresh is still running - one that hangs - is not ok, with a reason that says
+the integrity check is stale; with none running, the probe checks again. The first
+request after the interface starts runs the check and waits for it: about 4 s at today's
+size, inside the host's 8 s limit, so a deploy raises no alarm and no `ok` is ever one
+nobody checked. With the file not yet in memory that first check is slower - 14 s on a
+trial machine for a file of this size - and the probe that waits for it can fail once;
+the check still finishes and the next probe is answered from it, and the host alerts
+only after two failures in a row. The keys `ok`, `objects`, `quick_check` and
+`outbox`, and the 200/503 status, mean what they did. A file that is not a database now
+answers 503 with the reason `unreadable: ...`, where `db.check` raised and the route
+answered 500. `vedetta check` on the command line is unchanged: `db.check`, whole, every
+time. Suite 1223 to 1240 passed, 4 skipped, 4 xfailed. Not deployed.
