@@ -30,6 +30,7 @@ from ..digest import outbox
 from .. import triage as triage_mod
 from .. import db as db_mod
 from .. import run as run_mod
+from . import health as health_mod
 from ..runlock import LockLost, RunInProgress, acquire
 
 ROOT = Path(os.environ.get("VEDETTA_ROOT", "."))
@@ -596,7 +597,9 @@ def create_app() -> Flask:
         file nobody reads on a day when nothing appears to be wrong.
         """
         cfg = load_config()
-        status = db_mod.check(cfg.db_path)
+        # The integrity check is reused for a bounded time, its age in the answer:
+        # run whole on every request, it took seconds per probe (`health.py`).
+        status = health_mod.status(cfg.db_path)
         status["outbox"] = state = outbox_state(cfg.db_path)
         if state.get("stale"):
             status["ok"] = False

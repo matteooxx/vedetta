@@ -111,11 +111,11 @@ which a human looked at real postings from the source and confirmed they belong 
 employer - not a formality, because identifiers can resolve to the wrong company. Set it
 only after step 2.4 below, and say what you checked in `verified_note`. The Sources page
 of the web interface has a Sample button that fetches a few live postings so a human can
-read titles (`web/app.py:263-294`); it calls `fetch` outside `run.poll`, so the guard does
+read titles (`web/app.py:264-295`); it calls `fetch` outside `run.poll`, so the guard does
 not apply to it (backlog D30), and it is no substitute for the trial below.
 
 A source can also be added in the web interface: `/config/watchlist` is an editor for the
-same file, which validates before it saves (`web/app.py:334-381`,
+same file, which validates before it saves (`web/app.py:335-382`,
 `configstore.py:47`). Either way the file is the single source of truth, and the database
 is synced from it at the start of every `vedetta init` and `vedetta run`
 (`cli.py:47`, `cli.py:88`).

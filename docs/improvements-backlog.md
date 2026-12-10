@@ -1158,7 +1158,7 @@ rather than a second defect. `active_sources` requires `enabled = 1 AND verified
 NULL` (`run.py:58-64`), so an unverified source is never polled: it produces no error line
 and no empty poll. It does not therefore go quiet. The employer now has no source that is
 both enabled and verified, so `unwatched` lists it (`run.py:68-84`), and that list reaches
-both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:190`,
+both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:196`,
 `templates/dashboard.html:59`). Its docstring states the rule this satisfies: *an employer
 we cannot watch must appear as 'unwatched', never as 'nothing new'.*
 
@@ -2004,8 +2004,8 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
 
 ### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
 
-`vedetta/web/app.py:263-294`: the route builds the adapter and calls
-`adapter_cls().fetch(source)` (`app.py:288`), outside `run.poll`, so nothing from
+`vedetta/web/app.py:264-295`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:289`), outside `run.poll`, so nothing from
 `boundary.check` applies to what it shows: a key collapse reads as a longer list of
 titles, and a keyless response reads as a short one. It already records nothing and
 discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
@@ -2132,6 +2132,26 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   only); whether `count` is the same on every page (checked on every page); whether an
   `id` can be anything but an integer (a non-empty string is taken as it is; every one
   of the 2,120 the first reading saw was a 16-digit integer).
+
+---
+
+### D32 — `/health`: a first check that hangs blocks every probe, and a replaced file keeps the old ok **open, found 2026-12-10, not built**
+
+Found in review of the reused integrity check (`vedetta/web/health.py`, changelog
+2026-12-10).
+
+- **A first check that hangs blocks every probe without limit.** With no result yet -
+  the first request after the interface starts - a probe that arrives while the check
+  runs waits for it, with no bound. The server has four threads
+  (`vedetta/web/__main__.py`), so a first check that never finishes takes the whole
+  interface with it. The code before had the same exposure: every request ran the check
+  and waited. An option: a bounded wait that answers not ok, with a reason, when the
+  first check has not finished.
+- **A database file replaced by another keeps the old ok for up to `REUSE_FOR`.** The
+  result is kept per path, so a file swapped for a different database - a restore, say -
+  is reported with the old file's integrity for up to 15 minutes; an emptied or deleted
+  file is still caught on every request. Keying the result on the file's identity (its
+  inode and device) would refresh it at once.
 
 ## Deliberately not doing
 
