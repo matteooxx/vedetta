@@ -120,7 +120,7 @@ the EU directive is not live on any European portal yet.
 
 
 `improvements-backlog.md` holds the proposed improvements in priority order (the B and C
-series, and the D series found since, to D32). Six adapters are written — Greenhouse,
+series, and the D series found since, to D34). Six adapters are written — Greenhouse,
 sitemap, SmartRecruiters, Workday, Ashby and Eightfold - all six in production as of 2026-12-09. As of 2026-10-09, four of them were in use,
 covering 36 confirmed sources across 39 employers; the current count is not in the
 repository. As of that date, next were **B2b** (country-less schema.org

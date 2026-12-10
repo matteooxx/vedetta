@@ -1393,3 +1393,87 @@ only after two failures in a row. The keys `ok`, `objects`, `quick_check` and
 answers 503 with the reason `unreadable: ...`, where `db.check` raised and the route
 answered 500. `vedetta check` on the command line is unchanged: `db.check`, whole, every
 time. Suite 1223 to 1240 passed, 4 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-10 — `/health` opens nothing on the database file: built, not deployed
+
+The previous entry's change was deployed on 2026-12-10 between 10:26 and 10:31 UTC.
+Measured after it: six calls to `/health` took 0.05 s each; the container's own probe
+was healthy with 0 failing; a background refresh was seen at 15 minutes, the answer's
+age going from 893 s to 10 s.
+
+But roughly one `/health` in sixty still took 2 to 5 s. Found read-only or on a copy:
+
+1. Inside the interface's container the slow part was only the per-request object
+   count, `SELECT count(*) FROM sqlite_master` on a read-only connection: up to 4.99 s,
+   about once every 10 s of repeated calls. Loading the configuration, the `stat`, the
+   outbox listing: never. The time is spent in the first query; the connect itself
+   returns at once.
+2. On a coherent copy on the same file system, in a separate container with nothing
+   else touching the file: the same, 4 of 133 opens, 5.07 s. A lower `timeout=` on the
+   connection changes nothing (4 of 136, 4.98 s). On the trial machine's Docker volume,
+   another file system: 0 of 232.
+3. Without SQLite at all - a plain file opened, truncated to 3 bytes, extended, mapped,
+   written through the map and closed, in a loop - `ftruncate` stalls 5.02 s, 4 of 118.
+   Extending, writing and closing never do.
+4. With one read-only connection held open for the whole loop: 0 of 233.
+5. Read-only and read-write opens alternated: the read-write ones stall too (2 of 101,
+   4.78 s). One read-only open every 10 s followed by dense read-write opens: 0 of 265.
+6. Holding a read-only connection open has a price: a writer that closes while it is
+   held leaves its WAL in place, not checkpointed (20,632 bytes after a one-row write),
+   and closing the held connection does not clear it either; a writer that closes last
+   removes both `-wal` and `-shm`.
+
+An inference, not measured: the first connection to a WAL database truncates its `-shm`
+file, and on this file system a truncate of a file recently written through a mapping
+can wait for the next periodic flush, whose default interval there is 5 s.
+
+The first design kept a cheap check of the file's contents on every request: its first
+16 bytes, SQLite's header, read with a plain `open`. Review found it unsafe before
+anything was built. POSIX locks belong to the process, not to the descriptor: closing
+any descriptor on the file releases every lock the process holds on it, including those
+of the SQLite connections the interface's other threads have open, and SQLite's own
+documentation lists this among the ways to corrupt a database. Measured on Linux with
+SQLite 3.46.1, the version in production: with one connection holding a WAL database, a
+writer in another process that inserts a row and closes leaves the `-wal` in place; after
+one plain open and close of the file in the holding process, the writer removes the
+`-wal` while that connection still holds the database - twice each way. On Windows the
+same steps change nothing, so the suite run there cannot see it.
+
+Now (`vedetta/web/health.py`): the request path opens nothing on the database file -
+no SQLite connection and no descriptor. Each request reads only the file's `stat`: it
+exists, it is not empty, and it is the same file, the same device and inode, as the one
+the reused result was taken from. The object count moved into the reused check, on the
+check's own read-only connection, beside `PRAGMA quick_check`; SQLite reads the header
+there, so a file that is not a database makes the check raise. So `objects` is now as
+old as `quick_check_age_s`. A check that counted no objects is not ok and never reused,
+as a failed one; a different file at the same path - a restore that renames a new file
+into place, say - is a first request: the probe checks it and waits. A file deleted and
+created again can receive the inode number just freed - file systems can reuse one,
+whether production's does was not measured - and is then taken for the same file and
+caught by the next check instead. The answers say what they said: `missing or empty`
+for a missing or empty file; `unreadable: DatabaseError: file is not a database` for a
+file that is not one, the wording of before, now from the check; `the integrity check
+raised ...` when `quick_check` itself raises. The module's docstring says why nothing
+there may ever open the file with a plain `open`. The keys and the 200/503 status are
+unchanged; `db.check`, `vedetta check` and `app.py` are untouched.
+
+Measured on 2026-12-10 after it was built, on the coherent copy on the production file
+system, in two separate containers with nothing else touching the file, 60 s of
+`health.status` calls 0.15 s apart. The deployed code: 209 calls after the first, 7
+over 0.3 s, the slowest 5.07 s, 209 connections opened after the first call. This
+change: 400 calls after the first, none over 0.3 s, the slowest under a millisecond, no
+connection opened after the first call. In both the first call ran the whole check in
+about 4 s, and every answer was ok.
+
+Not chosen: a read-only connection held open for the interface's life. It removes the
+stall (measure 4), but it stops every writer's checkpoint on close while the interface
+runs (measure 6), and it keeps a descriptor on a file that may be replaced.
+
+What this gives up: a file overwritten in place, keeping its inode, with something that
+is not a sound database, is caught by the next check, up to 15 minutes later - the window
+every other corruption already had; an emptied or deleted file is still caught on every
+request. What can still meet the stall: the check itself, every 15 minutes in the
+background; the first request after a start; `vedetta check`; every probe while the last
+check failed, since a failure is never reused; and a page whose read-write open follows
+that 15-minutely read-only one. Before, every probe could (D34). Suite 1240 to 1246
+passed, 4 skipped, 4 xfailed. Not deployed.

@@ -2,9 +2,12 @@
 (`vedetta/web/health.py`).
 
 Time is injected through `health._clock`, the background refresh through
-`health._start`, and the check itself through `health._quick_check`; nothing sleeps."""
+`health._start`, and `PRAGMA quick_check` through `health._quick_check` (called with the
+check's own read-only connection, which also counts the objects); nothing sleeps."""
 from __future__ import annotations
 
+import builtins
+import io
 import json
 import os
 import sqlite3
@@ -50,7 +53,7 @@ def checks(monkeypatch):
         calls = 0
         answer: object = "ok"
 
-        def __call__(self, path):
+        def __call__(self, conn):
             self.calls += 1
             if isinstance(self.answer, Exception):
                 raise self.answer
@@ -379,3 +382,149 @@ def test_a_refresh_that_cannot_start_leaves_no_lock_held(tmp_path, clock, checks
     with pytest.raises(RuntimeError):
         health.status(db)
     assert not health._entry(db).running.locked()
+
+
+# --- w11: nothing opened on the database file by a probe, and the file's identity ---
+
+
+def _opens_on(monkeypatch, db):
+    """Every SQLite connection, and every plain open of the database file or its
+    `-wal`/`-shm`, made from here on: intercepted, so it fails on any platform, not
+    only where the dropped locks would show."""
+    seen = []
+    target = os.path.normcase(os.path.abspath(db))
+
+    def watch(kind, real):
+        def wrapper(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)):
+                name = os.path.normcase(os.path.abspath(os.fspath(file)))
+                if name.startswith(target):
+                    seen.append((kind, name))
+            return real(file, *args, **kwargs)
+        return wrapper
+
+    real_connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect",
+                        lambda *a, **k: (seen.append(("sqlite3.connect", a[:1])),
+                                         real_connect(*a, **k))[1])
+    monkeypatch.setattr(builtins, "open", watch("open", builtins.open))
+    monkeypatch.setattr(io, "open", watch("io.open", io.open))
+    monkeypatch.setattr(os, "open", watch("os.open", os.open))
+    return seen
+
+
+def test_a_probe_inside_the_window_opens_nothing_on_the_database_file(
+        web, clock, monkeypatch):
+    """No SQLite connection and no descriptor: a read-only open stalled for seconds,
+    and closing a plain descriptor drops the process's locks on the file."""
+    status, first = web.get()                 # the first probe checks, and may open
+    assert (status, first["ok"]) == (200, True) and first["objects"] > 0
+    seen = _opens_on(monkeypatch, web.db_path)
+    for _ in range(3):
+        clock.now += 60
+        status, answer = web.get()
+        assert (status, answer["ok"], answer["objects"]) == (200, True, first["objects"])
+    assert seen == [], f"the request path opened {seen}"
+
+
+def _replace(db, content_from):
+    """Put another file at `db`'s path, as a restore would: a new inode."""
+    os.replace(content_from, db)
+
+
+def test_a_file_replaced_by_one_that_is_not_a_database_is_not_ok_on_the_next_probe(
+        tmp_path, clock, refreshes):
+    db = _db(tmp_path)
+    assert health.status(db)["ok"]
+    junk = tmp_path.joinpath("junk")
+    junk.write_bytes(b"not a database at all " * 200)
+    _replace(db, junk)
+    clock.now += 1                            # well inside the reuse window
+    answer = health.status(db)
+    assert answer == {"ok": False,
+                      "reason": "unreadable: DatabaseError: file is not a database"}
+
+
+def test_a_file_replaced_by_another_database_is_checked_at_once_with_its_own_count(
+        tmp_path, clock, checks, refreshes):
+    db = _db(tmp_path)
+    first = health.status(db)
+    assert first["ok"] and first["objects"] > 1
+    other = tmp_path.joinpath("other.db")
+    conn = sqlite3.connect(other)
+    conn.execute("CREATE TABLE only_one (x)")
+    conn.commit()
+    conn.close()
+    _replace(db, other)
+    clock.now += 1
+    answer = health.status(db)
+    assert (answer["ok"], answer["objects"], answer["quick_check_age_s"]) == (True, 1, 0)
+    assert checks.calls == 2 and refreshes == [], "checked in the request, and waited"
+
+
+def test_a_database_with_no_objects_is_not_ok_and_is_checked_again_by_the_next_probe(
+        tmp_path, clock, checks, refreshes):
+    db = tmp_path.joinpath("zero.db")
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA user_version=1")
+    conn.commit()
+    conn.close()
+    assert health.status(db)["ok"] is False
+    clock.now += 1
+    answer = health.status(db)
+    assert (answer["ok"], answer["objects"]) == (False, 0)
+    assert checks.calls == 2, "a result with no objects is never reused"
+
+
+def test_a_probe_waiting_on_a_check_of_the_old_file_checks_its_own(
+        tmp_path, monkeypatch, clock):
+    """A probe that waited for a running check takes its result only if it is of the
+    same file; one taken from the file that was there before is not its answer."""
+    db = _db(tmp_path)
+    st = os.stat(db)
+    here = (st.st_dev, st.st_ino)
+    release = threading.Event()
+    started = threading.Event()
+    calls = []
+
+    def examine(path):
+        calls.append(path)
+        if len(calls) == 1:                   # the check of the file there before
+            started.set()
+            assert release.wait(10), "never released"
+            return health.Result("ok", 99, None, False, clock(), (-1, -1))
+        return health.Result("ok", 7, None, False, clock(), here)
+    monkeypatch.setattr(health, "_examine", examine)
+    first, _ = _in_thread(lambda: health.status(db))
+    assert started.wait(10)
+    second, got = _in_thread(lambda: health.status(db))
+    second.join(0.3)
+    assert second.is_alive(), "with no result for this file, it waits"
+    release.set()
+    first.join(10)
+    second.join(10)
+    assert len(calls) == 2 and got["v"]["objects"] == 7
+
+
+def test_a_file_replaced_between_its_identity_and_its_connection_is_checked_again(
+        tmp_path, monkeypatch, clock, checks, refreshes):
+    """The check reads the file's identity before it connects: a file replaced in
+    between leaves a result labelled with the old identity, so the next probe checks
+    again rather than reuse a result taken under the wrong name."""
+    db = _db(tmp_path)
+    other = tmp_path.joinpath("other.db")
+    conn = sqlite3.connect(other)
+    conn.execute("CREATE TABLE only_one (x)")
+    conn.commit()
+    conn.close()
+    real_connect = sqlite3.connect
+
+    def swap_then_connect(*args, **kwargs):
+        if other.exists():
+            _replace(db, other)               # a restore lands right now
+        return real_connect(*args, **kwargs)
+    monkeypatch.setattr(sqlite3, "connect", swap_then_connect)
+    assert health.status(db)["objects"] == 1  # the check read the file now there
+    clock.now += 1
+    health.status(db)
+    assert checks.calls == 2, "a result taken across a replacement is not reused"
