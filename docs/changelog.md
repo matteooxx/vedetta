@@ -1506,3 +1506,42 @@ about 5 s - no longer on every probe, but in the places that entry lists.
 Earlier entries that say "built, not deployed" are left as they were written; the
 living documents (`state.md` and the backlog's status markers) now say deployed
 2026-12-10.
+
+## 2026-12-10 — D33, an interface through which agents operate Vedetta: designed, not built
+
+A council designed D33 on 2026-12-10: two plans, an attack on each, an arbitration that
+fixed one of them with fifteen decisions, the operator's answers to the nine questions the
+arbiter left open, and a final plan that passed review. **Nothing is built; the work stops
+at the plan.** The outcome is recorded in the backlog's D33.
+
+The form chosen is a versioned JSON command group, `vedetta api v1 <verb>`, inside the
+application's image, reached only through a gate on the host run as the forced command of
+an SSH key, one per agent. Agents read freely and try anything on a copy in which
+production is not mounted; real actions are proposed as a frozen, hashed command and run
+only when a person confirms them in a terminal on the host. Routes in the web interface
+were rejected: it has no authentication and its actions work for whoever reaches it
+(`vedetta/web/app.py:399-425`, `487-500`, `335-376`), and a deploy recreates it.
+
+One decision is the operator's against the arbiter's: networked trials on a copy are free
+for any address, within caps, with no exclusion of private addresses. The price, as the
+arbiter stated it: an agent can make the host fetch addresses it chose, the home network
+included, and a free trial bypasses the rule that enrolling a source is a human act; the
+caps and the record of every call bound it.
+
+The first entry criterion is that a forced-command key and a per-account sudo rule survive
+an upgrade of the host's operating system. It was read on the host on 2026-12-10,
+read-only, and against the host system's documentation, and is provisional until an
+actual upgrade is observed. The account's SSH keys and sudo rules are fields of the host's
+own account configuration, and the keys file on disk matched them exactly (measured); the
+home directory and the system configuration directory both live in the part of the system
+an upgrade replaces (measured), so what survives is what that configuration regenerates,
+not what is written by hand (inferred from the two measurements). A per-account sudo rule
+limited to named commands is a supported setting of it (documented), so it is expected to
+survive; a hand-written sudo file is not (documented, and in users' reports). Whether a
+forced-command option on a key is accepted and kept is **not established**: no key on the
+host carried options on 2026-12-10 (measured), and the documentation does not say; it
+needs a trial on the host by the person, then an observed upgrade. Until then the
+criterion is open, and if it fails the form has to be planned again. Ten points stay
+open, each to be decided at the step that depends on it. The plan is working material
+and is kept outside the repository; its first step writes the public contract, an ADR
+and a document of the interface. No code, test or deployment changed.

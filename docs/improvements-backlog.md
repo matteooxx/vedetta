@@ -2160,11 +2160,13 @@ Found in review of the reused integrity check (`vedetta/web/health.py`, changelo
   (changelog 2026-12-10, "`/health` opens nothing on the database file"). A file
   overwritten in place keeps its identity and is caught by the next check.
 
-### D33 — An API and a command line complete enough for agents to operate everything **idea, recorded 2026-12-10 at the operator's request; not designed, not built**
+### D33 — An API and a command line complete enough for agents to operate everything **designed by a council on 2026-12-10, not built; the work stops at the plan**
 
 The operator's request of 2026-12-10: for a future implementation, a council could design
 a system of API and command line through which agents can control everything, should that
-be wanted.
+be wanted. A council designed it the same day: two plans, an attack on each, an
+arbitration (verdict: fix one plan with fifteen decisions), the operator's answers to what
+the arbiter left open, and a final plan that passed review. Nothing is built.
 
 - **Where it starts from.** The command line has ten commands (`init`, `run`, `relabel`,
   `outbox`, `digest`, `dedupe`, `backfill-text`, `reread-text`, `replay`, `check`) and prints text
@@ -2177,17 +2179,94 @@ be wanted.
   the state of the new sources, an edit of the watchlist through `configstore.patch`,
   the timing of `/health`. Each read the database read-only or called internal functions;
   none is a contract.
-- **What "everything" would have to cover, to be decided:** reading (runs, polls, sources,
-  postings, outbox, health), acting (start a run on a copy or for real, edit a
-  configuration file with validation and a dry run, queue a digest again), and the
-  boundaries - what an agent may never do without a person (deliver mail, deploy, touch
-  production data), how a caller is identified, and where the surface is reachable.
 - **Why a council and not a patch.** A wrong design here is expensive: it is a control
   surface over data that is private and over actions that cannot be taken back. It also
-  meets a row of "Deliberately not doing" below, authentication on the interface, which
-  holds only while the interface is reachable through the tailnet alone.
+  meets a row of "Deliberately not doing" below, authentication on the interface.
+- **A fact the arbiter verified in the code, which holds at commit `db3d615`.** The
+  interface has no
+  authentication, and its actions work for whoever reaches it: nothing is checked before
+  a run is started (`vedetta/web/app.py:399-425`), a relabel (`app.py:487-500`) or a
+  configuration save (`app.py:335-376`). That is why the "Deliberately not doing" row on
+  authentication holds only while the private network is the only way in, and why the
+  design below does not put the agents' surface in the interface. The row still says what
+  is true and is unchanged.
+- **What the operator decided.** From the brief: the perimeter is the application and its
+  operations (reads; configuration, runs, trials on a copy, digests, maintenance; deploy,
+  rollback, snapshots, copies of the data, publication of a branch), and the boundary is
+  free reads, anything tried on a copy, and a person's confirmation, enforced by the
+  design and not merely asked for, for whatever changes production or leaves the
+  installation. Then nine answers to what the arbiter left open:
+  1. agents will run in an environment of their own, with their own identity on the
+     private network, able to reach only the host's SSH port;
+  2. the host's Python meets the gate's requirement; which account is "the person" is
+     fixed when the phase of real actions is built;
+  3. a person confirms in a terminal on the host;
+  4. confirming a real run also covers queueing its digest;
+  5. **networked trials on a copy are free for any address, within caps, with no
+     exclusion of private addresses.** This is the operator's decision, against the
+     arbiter's, which would have kept them free only for sources production already
+     polls. Its price, as the arbiter stated it: an agent can make the host fetch
+     addresses it chose, the home network included, and a free trial bypasses the rule
+     that enrolling a source is a human act. What bounds it is the caps and the record of
+     every call;
+  6. deleting an agent's own copy needs a confirmation;
+  7. the numbers the code does not hold - proposal lifetime, the scheduled start and the
+     window before it, caps on copies and trials, the minimum interval between reads - are
+     parameters of the installation, outside the repository, fixed by the operator at each
+     phase;
+  8. the installation's own operation scripts can be changed to take a plan mode, a result
+     file and a stage file; the deploy script already detects a run by container name and
+     by the run lock; a branch reaches the server as a bundle and is pushed from there;
+  9. no read-only SQL verb.
+- **The form chosen, and the one rejected.** Chosen: a versioned JSON command group,
+  `vedetta api v1 <verb>`, running inside the application's image, reached only through a
+  gate on the host that runs as the forced command of an SSH key, one key per agent, so a
+  caller's name comes from the host's own file; agents read and try freely, and only
+  propose real actions, as a frozen and hashed command that runs only when a person
+  confirms it on the host; every call goes to a chained, root-owned record. Rejected:
+  routes in the web interface, because the interface has no authentication and its
+  actions already work for anyone who reaches it; because it has no path to the host for
+  operations; and because a deploy recreates it, so the contract would vanish in the middle
+  of the deploy it reports on.
+- **Four phases.** (1) The read contract: every question the throwaway scripts answered,
+  as a verb with a stable answer. (2) Copies and trials: a copy is a container in which
+  production is not mounted, and a networked trial holds production's run lock. (3)
+  Confirmation and real actions on the application. (4) Operations: snapshot, image,
+  deploy, rollback, publication, through the installation's own scripts.
+- **Entry criteria, in order.** First (E1), that an SSH key with a forced command and a
+  per-account sudo rule survive an upgrade of the host's operating system. Read on the
+  host on 2026-12-10, read-only, and against the host system's documentation; provisional
+  until an actual upgrade is observed:
+  - the account's SSH keys and its sudo rules are fields of the host's own account
+    configuration, and the keys file on disk matched those fields exactly (measured).
+    Both the home directory and the system configuration directory live in the part of
+    the system an upgrade replaces (measured), so what survives is what the host's
+    configuration regenerates, not what is written by hand (inferred from the two
+    measurements);
+  - a per-account sudo rule limited to named commands is a supported setting of that
+    account configuration (documented), so it is expected to survive; a hand-written sudo
+    file is not (documented, and in users' reports);
+  - whether a forced-command option on a key is accepted by that configuration and kept
+    is **not established**: no key on the host carried options on 2026-12-10 (measured),
+    and the
+    documentation does not say. It needs a trial on the host by the person, then an
+    observed upgrade.
 
-Not started. The first step is a brief for the council, not code.
+  Until then E1 is open, and the arbiter's condition stands: if it fails, the form has to
+  be planned again. Then the agents' separate environment, checked from the
+  agent's side, before any phase that enforces anything. Then the parameters each phase
+  needs, fixed by the operator. Then the account that counts as the person, fixed before
+  the first real-action verb.
+- **Still open.** Ten points, each to be decided at the step that depends on it: how the
+  first entry criterion is verified; whether taking a snapshot needs a confirmation; six
+  behaviours of the gate (whether a read that meets another waits or is refused, what a
+  broken record chain does, where two limits are set, what happens with no deploy stage
+  file, which container options real actions get, a lock-holder killed near the scheduled
+  start); how the in-image configuration save learns that its target is production; and
+  which file holds the watchlist preview flags.
+- **Where the plan is.** The final plan is working material and is kept outside the
+  repository. Its first step is what writes the public contract: an ADR and a document
+  of the interface.
 
 ---
 
