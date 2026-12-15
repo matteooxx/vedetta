@@ -1,0 +1,362 @@
+# The agent interface: `vedetta api v1`
+
+**Date:** 2026-12-15. **Status:** the contract decided for Phase 1. **Nothing in this
+document is built yet.** It is step 1 of Phase 1. Steps 2 to 6 (listed in ADR-0021,
+Phase 1) build what it describes, and their tests must hold it. Then come the person's
+measurements and the installation on the host (7a, 8, 7b) and a parity check (9). The
+decision and its reasons are in
+[`decisions/ADR-0021-agent-interface-behind-a-host-gate.md`](decisions/ADR-0021-agent-interface-behind-a-host-gate.md).
+
+The form of section 1 rests on the entry criterion E1 (a forced-command key and a
+per-account sudo rule surviving an upgrade of the host's operating system), which is not
+confirmed; if it fails, ADR-0021 and this document are revised.
+
+"The plan", in this document, is the design plan, which is working material kept outside
+the repository (ADR-0021, Context). Where the plan leaves something open, this document
+says so and does not choose. Section 12 lists those points. File and line references are
+as at `ed02dd0`. Every example uses invented names and `.invalid` hosts: this repository
+is public (ADR-0013).
+
+## 1. How an agent reaches it
+
+An agent calls the gate over SSH, with its own key, and passes a version and a verb:
+
+```sh
+ssh <gate account>@vedetta-host.invalid v1 runs --limit 5
+```
+
+- **The gate** is `ops/vedetta_ops.py`, installed on the host. sshd runs it as the forced
+  command of `<gate account>`, an account with no password. Each agent's key is one line
+  in that account's authorized keys:
+
+  ```text
+  restrict,command="<shim> <agent-name>" ssh-ed25519 AAAA... <comment>
+  ```
+
+  The shim (`ops/gate-shim`) runs
+  `exec sudo -n <installed gate> --caller "$1" -- "$SSH_ORIGINAL_COMMAND"`. The agent's
+  text reaches the gate as one argument.
+- **The caller's name** is `<agent-name>` from that line, read from the host's own file.
+  Nothing the agent sends can set or change it. Another agent has another key, and so
+  another name.
+- `restrict` removes the terminal and forwarding. The account has no password and no other
+  key. sudo resets the environment, so nothing the client set reaches the gate.
+- **The gate never invokes a shell.** It splits the agent's text into tokens, accepts only
+  its grammar, and builds argument lists. It refuses a call that carries `;`, `$(`,
+  `--root` or `../`, a call with oversized stdin, and a call with no version.
+- **Only caller verbs are accepted.** The gate also uses some in-image verbs itself:
+  `hold-lock` and `copy-make` (Phase 2). Those, a direct production `config-save` (reachable
+  only through `propose`, Phase 3), a direct `copy-drop` and `confirm` all answer
+  `unknown_verb` to a caller.
+- **Permissions are per caller**, in the installation's manifest. The classes are `read`,
+  `copy` and `propose`. In Phase 1 only `read` has verbs.
+
+Nothing new listens anywhere: no port, no route, no service. The web interface is
+unchanged, and none of these verbs uses it, except `health`, which reads it.
+
+## 2. Versions
+
+- **The version is the first token of every call**: `v1 runs`. A call with no version, or
+  with one the gate does not serve, is refused with `unsupported_version`, exit 2.
+- **Within a version, changes are additive only.** A key, a verb or an error code may be
+  added. None is removed or renamed, and no type changes.
+- **Clients treat an error `code` they do not know as a failure.**
+- **A breaking change is served as `v2` beside `v1` for at least one deploy.** It is
+  announced in the changelog. Keys due for removal are first listed in a `deprecated`
+  field.
+- **The shape is guarded by tests.** There is one golden JSON file per verb, produced from
+  an invented fixture database (step 4). A removed or renamed key, or a changed type, fails
+  a test.
+
+## 3. The envelope
+
+Every answer is one JSON document on stdout:
+
+```json
+{"api": 1, "verb": "runs", "caller": "<agent-name>", "target": {"kind": "prod"},
+ "ok": true, "data": {"...": "..."}, "error": null, "contract": true,
+ "truncated": false, "seq": 0, "elapsed_ms": 0, "at": "<ISO-8601 UTC>",
+ "gate_version": "<gate version>", "image_id": "<image id>"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `api` | The contract version the answer follows: `1` |
+| `verb` | The verb called |
+| `caller` | The caller's name, from the authorized-keys line of the key used (section 1) |
+| `target` | What the answer is about. Section 5 |
+| `ok` | `true` when the call succeeded |
+| `data` | The verb's answer. Section 6 says what each verb answers |
+| `error` | `null` when `ok`, otherwise `{code, message, detail, retry}`. Section 4 |
+| `contract` | Whether the answer's shape is the contract's. The only verb ever designed to answer `false` was a read-only SQL verb, which is left out. Every verb here answers `true` |
+| `truncated` | `true` when the answer was cut at the size cap (section 7) |
+| `seq` | The ledger's sequence number for this call. It is the request id every answer carries, and the key to the call's record in the ledger (section 9) |
+| `elapsed_ms` | How long the call took. A stall on opening the database shows here (section 8) |
+| `at` | A UTC ISO-8601 timestamp |
+| `gate_version` | The version of the installed gate that answered |
+| `image_id` | The ID of the image the call's container ran. Containers are selected by ID, never by tag |
+
+## 4. Errors and exit codes
+
+`error = {code, message, detail, retry}`. `code` comes from this closed list:
+
+| Code | Where the plan uses it | Exit | `retry` |
+| --- | --- | --- | --- |
+| `bad_request` | On production, `config-save` without `--expected` (Phase 3) | | |
+| `unknown_verb` | A verb outside the caller grammar: `hold-lock`, `copy-make`, a direct production `config-save`, a direct `copy-drop`, `confirm` | | |
+| `unsupported_version` | No version, or one this gate does not serve | 2 | |
+| `forbidden` | Proposing `copy-drop` on another caller's copy (Phase 3) | | |
+| `not_found` | (name only) | | |
+| `database_missing` | The database file does not exist. Nothing is created | | |
+| `database_unreadable` | The file is not a readable database | | |
+| `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:99-102`) | 3 | `after_lock` |
+| `lock_lost` | The run lock was lost during an action (Phase 3). The exit status is not fixed: see section 12 | | |
+| `interface_down` | (name only). An interface that does not answer is reported inside `health`'s answer, not as this error (section 6) | | |
+| `config_invalid` | A configuration text that does not validate; the file is untouched (Phase 3) | | |
+| `config_conflict` | The file changed since the digest the caller gave; the file is untouched (Phase 3) | | |
+| `confirmation_required` | (name only) | | |
+| `confirmation_expired` | A proposal reached its lifetime without a confirmation (Phase 3) | | |
+| `precondition_changed` | A value bound into a proposal differs at confirmation (Phase 3) | | |
+| `deploy_incomplete` | The deploy script's stage file says a deploy is not finished. Possible only once the installation's deploy script keeps that file (Phase 4) | | |
+| `busy` | Named only as one possible answer when a read meets another in flight, which is open (section 12, item 1) | 3 | |
+| `cap_reached` | (name only). The caps are per caller, from Phase 2 | | |
+| `operation_failed` | An operation's script failed or wrote no result (Phase 4) | | |
+| `internal` | (name only) | | |
+
+`retry` is one of `never`, `after_lock`, `after_deploy`, `later`.
+
+The exit codes are 0 ok, 1 failed, 2 refused by the contract, and 3 busy or lock held.
+The 3 mirrors the command line's own 3 for a held lock (`cli.py:99-102`).
+
+An empty cell means the plan does not tie that code to an exit code or a `retry` value.
+"(name only)" means the plan lists the code without describing when it is used. Step 2
+builds the mapping and step 6 the gate's refusals, and this table is completed then
+(section 12).
+
+## 5. Targets
+
+- **A caller never passes a path.** A target is `prod` or `copy:<id>`, where `<id>`
+  matches `^[a-z0-9-]{1,40}$`. The gate maps targets to directories on the host from its
+  own manifest.
+- **Every answer names its target**: `{"kind": "prod"}`, or, from Phase 2,
+  `{"kind": "copy", "id": ..., "made_at": ..., "prod_run_at_copy": ...}`.
+- **In Phase 1 every read is of production.** Copies arrive in Phase 2. A Phase 1 call
+  names no target (`v1 runs`).
+
+## 6. The Phase 1 verbs
+
+All of them are reads, and reads are free: any caller with the `read` class may call any
+of them. None changes anything.
+
+### Answered inside the image (step 4)
+
+Each call runs `vedetta api v1 <verb>` in a short-lived container (section 8).
+
+| Call | Answers |
+| --- | --- |
+| `runs [--limit N] [--before ID]` | For each run: its state, shown `interrupted` when a run has shown no sign of life for 10 minutes (`progress.py:30`); its trigger; whether it was seeding; its digest state (sent, queued, seeded by design, never reported, nothing to report); its polls counted by outcome; its first-seen and workable counts |
+| `run ID` | The run's progress snapshot and every poll of the run: source, employer, platform, outcome, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
+| `sources` | Each source with `verified_on`, `enabled`, health, parameters, whether this build has its adapter, its last poll and its silent stretch; and the employers no source watches |
+| `source ID [--polls N]` | One source's poll history |
+| `postings [selection] [--limit N] [--before ID]` | Postings selected by the web interface's selection fields, with a cursor. A posting's `raw` is never returned |
+| `posting ID [--text]` | One posting: labels, places, skills, triage and its events, sightings, where its text came from. The text itself only with `--text` |
+| `outbox` | The queued digests and their ages |
+| `outbox-show RUN` | One queued digest |
+| `digest-preview RUN` | The run's digest rebuilt, as `vedetta digest --run N --stdout` prints it. Nothing is queued |
+| `config NAME [--example]` | `NAME` is one of `profile`, `watchlist`, `rules`, `settings` (`configstore.EDITABLE`). The file's text, its digest, and whether it is the shipped example |
+| `config-check NAME` | Takes a candidate text on stdin. Answers whether it would save and its predicted effect on open postings. Nothing is saved |
+| `dedupe-report` | What `vedetta dedupe --apply` would change |
+| `backfill-report` | What `vedetta backfill-text --apply` would change |
+| `check` | The database integrity check, run whole. Slow by nature: about 4 s on production on 2026-12-10 (changelog) |
+
+### Answered by the gate itself (step 6)
+
+These start no container.
+
+| Call | Answers |
+| --- | --- |
+| `lock` | Production's run lock: its holder, its age, and `stale: true` once it is old enough to be taken over (30 minutes, `runlock.py:45`) |
+| `health` | The web interface's `/health`, fetched over the host's loopback, and how long it took in ms. Also the size of the database's `-wal`, read with `stat` only. An interface that does not answer is reported as `interface: {reachable: false, error}` |
+| `ledger` | The caller's own records in the ledger |
+
+The keys of each verb's `data` are fixed by the golden files of step 4 (and the gate's
+tests of step 6). This document records them then. Until then it says what each verb
+answers, not under which keys.
+
+## 7. Formats and limits
+
+- Timestamps are UTC ISO-8601. Ids are integers.
+- Pagination uses a cursor: `--before ID` returns what comes before that id.
+- Answers are capped in size. A cut answer carries `truncated: true`. Where the cap is set
+  is open (section 12).
+- **Concurrency.** One call in flight per caller. A minimum interval between reads per
+  caller. At most **one database read in flight across the whole host**, whatever the
+  caller. That last limit exists because alternating read-only and read-write opens made
+  the read-write ones stall too, and the interface opens read-write on every page
+  (changelog, 2026-12-10). Whether a read that meets another one waits or is refused
+  `busy`, and whether the interval is also applied across the host, is open.
+- **Timeout.** The gate's read timeout is set well above the measured stall of about 5 s.
+  Where it is set is open.
+
+## 8. What makes a read unable to write production
+
+A database read is a short-lived process in its own container, with one database
+connection. No read runs in the interface's process, and nothing builds or keeps a second
+copy of the database. Bulk reading belongs on a copy (Phase 2).
+
+1. **The connection.** Only SQLite opens the file, with `mode=ro`, and the connection sets
+   `PRAGMA query_only`. `db.connect` is not used on the read path: it creates the
+   directory and the file and migrates the schema (`db.py:313-322`). A missing database is
+   `database_missing`, and nothing is created. A write through the connection fails, and
+   step 2 tests that.
+2. **The container.** Every read container runs with `--network none`, `--read-only`,
+   `--cap-drop ALL`, uid 1000, the image selected by ID, and the configuration mounted
+   read-only. Step 6 tests each of these.
+3. **No plain open.** Nothing on the read path opens the database, its `-wal` or its `-shm`
+   other than through SQLite. Closing any descriptor on the file drops every SQLite lock
+   the process holds on it (`vedetta/web/health.py`, module docstring). The `health` verb
+   reads the `-wal`'s size with `stat`. An open-watcher built like the one in
+   `tests/test_health.py` enforces this on every platform. It is not skipped anywhere.
+4. **Not the mount.** Whether the runtime directory can be mounted read-only is measured in
+   step 7a, before the installation. The expectation is that it cannot, which is an
+   inference and not a measurement: a writer that closes last removes `-wal` and `-shm`,
+   so a reader is often the first connection and must create `-shm`. If 7a rules the
+   read-only mount out, the runtime is mounted read-write. **"A read cannot write
+   production" then rests on `mode=ro`, `PRAGMA query_only` and `--network none`, not on
+   the mount.**
+
+**The stall is paid, visibly.** A read may meet the stall measured on 2026-12-10 on its
+first query: about 5 s, in 4 of 133 opens on a coherent copy on the production file
+system (changelog). `elapsed_ms` shows it.
+
+**No container the gate starts has a name containing `vedetta-run`.** The scheduled
+wrapper exits 0 with only a log line when a container of that name is up
+(`run-vedetta.sh:98-102`), which would be a silent missed day. With no such name, a clash
+meets the run lock instead, which fails loudly. Step 6 tests this as a property over every
+verb the gate knows.
+
+**What Phase 1 does not claim.** Phases 1 and 2 enforce nothing against an agent that
+holds the person's credentials. They may ship before the agent's separate environment
+exists (ADR-0021, E2). Until then the ledger is complete only for calls that go through
+the gate.
+
+## 9. The ledger
+
+- **Format.** Append-only JSON Lines, one file per month, in a directory owned by root
+  with mode 700. It is outside every container's mounts and outside the database.
+- **Every call is recorded**, refused calls included, with: `seq`, `at`, `caller`, the
+  entry point, the version, the verb, the target, the validated arguments,
+  `payload_sha256`, the outcome code and `elapsed_ms`.
+- **Chained.** Each record carries the hash of the previous one, so a damaged or reordered
+  record can be detected. Whether a chain that does not verify makes the gate refuse calls
+  is open.
+- **Fails closed.** If the ledger cannot be written, every call is refused.
+- **Agents read it** through `ledger`, and only their own records.
+- **It is not in the database.** That keeps the schema unchanged. The price is two records
+  to correlate, which from Phase 3 the run trigger `agent:<id>` and the lock owner
+  `cli:agent:<id>` link.
+
+## 10. The repository and the installation
+
+**In this repository** (generic, with invented names and `.invalid` hosts):
+
+- `vedetta/api/`, inside the image;
+- `ops/vedetta_ops.py`, the gate. From Phase 3 it is also the person's entry point and the
+  job supervisor. Standard library only, run on the host's Python 3.11 or later. It is not
+  in the image, since only `vedetta*` is packaged (`pyproject.toml:28-29`). This follows
+  the precedent of `run-vedetta.sh`;
+- `ops/gate-shim` and `ops/manifest.example.json`;
+- this document and ADR-0021.
+
+The plan also puts in the repository an installation section giving the authorized-keys
+and sudo lines with invented names. It is not part of this step and is not written yet.
+
+**In the installation, outside the repository:**
+
+- the manifest: the roots, the copies and captures areas, the production image tag, the
+  interface's loopback address, the scheduled start and the window before it, the persons,
+  the agents, the caps, the proposal lifetime, the map from operation to script, and the
+  protected branches;
+- the keys and the sudo rules;
+- the installed gate, owned by root. A deploy never updates it. The person reinstalls it
+  by hand after reviewing a change under `ops/`;
+- the ledger, and the copies and captures areas;
+- the deploy, rollback, snapshot, image-build and publish scripts, and the publication
+  audit's deny-list;
+- the network's access rules.
+
+**The Phase 1 parameters of the manifest**, named here with no value:
+
+- the production root;
+- the production image tag;
+- the interface's loopback address, for `health`;
+- the agents, each with its key, its name and its classes;
+- the minimum interval between reads per caller, fixed after step 7b measures the latency
+  through the installed gate.
+
+The gate refuses to start on a manifest whose copies area and production root overlap.
+Whether the read timeout and the answer-size cap are parameters here or constants in the
+code is open.
+
+## 11. What later phases add
+
+Nothing in this section is built, nor part of Phase 1. It is listed so that the contract
+leaves room for it. Each addition is a new verb, a new error use or a new target kind
+within `v1`, which section 2 allows.
+
+- **Phase 2, copies and trials.** Targets `copy:<id>`. `copy-create`, or
+  `copy-create --fresh` with a watchlist on stdin. On the caller's own copies: `config-save`,
+  `init`, `relabel`, `dedupe-apply`, `backfill-apply`, `digest-preview`, and
+  `replay SET [--guard]`. Networked trials on a copy: `run [--record] [--seed]` and
+  `reread [--apply] [--limit N]`. Each is free within the caller's daily cap and runs
+  while a separate container holds production's run lock as `agent:<caller>:copy:<id>`.
+  Every copy `run` and digest carries `--stdout`. The gate-side read `copies`.
+- **Phase 3, confirmation.** `propose <verb> ...` freezes an action and hashes it. A person
+  confirms it in a terminal on the host, through an entry point the gate's account cannot
+  reach. The caller grammar never has `confirm`. The gate-side read `status ID`.
+  `copy-drop` is proposed, never called directly.
+- **Phase 4, operations.** `snapshot`, `image-build`, `deploy`, `rollback` and `publish`,
+  through the installation's scripts. The gate-side reads `deployed` and `snapshots`. The
+  contract those scripts obey is written into this document when Phase 4 is built.
+
+## 12. Not fixed yet
+
+Each point is decided at the step that depends on it. Until then this document does not
+choose.
+
+1. **A read that meets another one in flight** across the host: does it wait (up to the
+   read timeout) or get refused `busy`? Is the minimum interval between reads also applied
+   across the host? Needed by step 6.
+2. **The read timeout and the answer-size cap:** code constants or manifest parameters?
+   Needed by step 6.
+3. **A ledger chain that does not verify:** does the gate refuse calls? (An unwritable
+   ledger refuses them either way.) Needed by step 6.
+4. **The mapping from code to exit status and `retry`** beyond the cells filled in section
+   4, and which code each refusal of the gate's grammar answers (a hostile token, oversized
+   stdin). Also open: which code the second call of the same caller receives, and which a
+   call made before the minimum interval has passed. Set by steps 2 and 6, then recorded
+   in section 4.
+5. **The exit status of `lock_lost`.** The plan's exit codes stop at 3, but it also gives
+   exit 4 with `lock_lost` for a lock lost during an action. That 4 is the command line's
+   own (`cli.py:103-113`). Whether the gate passes it on is not stated. No Phase 1 verb can
+   lose the lock. Needed before Phase 3.
+6. **`interface_down`.** It is in the list, but no verb is described as answering it. An
+   interface that does not answer shows inside `health`'s answer.
+7. **`image_id` on the gate-side verbs** (`lock`, `health`, `ledger`), which start no
+   container.
+8. **Who fills which field of the envelope.** `seq` (the ledger's), `caller` (the keys
+   file's) and `gate_version` can only come from the gate. The plan does not say what the
+   in-image command puts in them, nor how the gate combines its own fields with the
+   container's answer. Needed by steps 2 and 6.
+9. **The answer to a call refused because the ledger cannot be written.** No `seq` exists
+   for it.
+10. **How a call names a target** once copies exist, and whether a call that names none
+    still means `prod`. Needed by Phase 2.
+11. **The size limit on stdin** for verbs that read it (`config-check`, later
+    `config-save` and `copy-create --fresh`).
+12. **The keys of each verb's `data`, the selection fields of `postings`, and the default
+    and largest `--limit`.** Fixed by step 4's golden files, then recorded in section 6.
+13. **Where the `deprecated` field sits** in an answer. No key is deprecated in `v1`, which
+    is not built.
+
+The plan's other open points concern later phases or the host, and are listed in ADR-0021.
