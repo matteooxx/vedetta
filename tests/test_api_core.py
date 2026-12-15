@@ -236,13 +236,16 @@ def test_a_code_outside_the_list_is_refused():
 
 
 def test_what_the_contract_leaves_open_is_refused_not_guessed():
-    """`not_found` has no exit status and no retry in section 4: section 12, item 4.
+    """`forbidden` has no exit status and no retry in section 4: section 12, item 4.
     Building its answer or its exit must fail until the contract says."""
-    error = core.ApiError("not_found", "no such thing")
+    rows = re.findall(r"^\| `forbidden` \|[^|]*\|([^|]*)\|([^|]*)\|$",
+                      _section(_contract(), 4), re.MULTILINE)
+    assert rows == [(" ", " ")], "the code this test uses is no longer open: pick another"
+    error = core.ApiError("forbidden", "no such thing")
     assert error.retry is None
     with pytest.raises(core.NotFixed):
         error.as_dict()
     with pytest.raises(core.NotFixed):
-        core.exit_status("not_found")
+        core.exit_status("forbidden")
     assert core.exit_status(None) == 0
     assert core.exit_status("unsupported_version") == 2

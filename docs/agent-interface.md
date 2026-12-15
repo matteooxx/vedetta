@@ -1,10 +1,11 @@
 # The agent interface: `vedetta api v1`
 
-**Date:** 2026-12-15. **Status:** the contract decided for Phase 1. **Nothing in this
-document is built yet.** It is step 1 of Phase 1. Steps 2 to 6 (listed in ADR-0021,
-Phase 1) build what it describes, and their tests must hold it. Then come the person's
-measurements and the installation on the host (7a, 8, 7b) and a parity check (9). The
-decision and its reasons are in
+**Date:** 2026-12-15. **Status:** the contract decided for Phase 1. **Part of it is being
+built in the repository, steps 2 to 4 (the core, the extractions and the read verbs, the
+last still in progress), and none of it is installed or deployed.** It is step 1 of
+Phase 1. Steps 2 to 6 (listed in ADR-0021, Phase 1) build what it describes, and their
+tests must hold it. Then come the person's measurements and the installation on the
+host (7a, 8, 7b) and a parity check (9). The decision and its reasons are in
 [`decisions/ADR-0021-agent-interface-behind-a-host-gate.md`](decisions/ADR-0021-agent-interface-behind-a-host-gate.md).
 
 The form of section 1 rests on the entry criterion E1 (a forced-command key and a
@@ -102,11 +103,11 @@ Every answer is one JSON document on stdout:
 
 | Code | Where the plan uses it | Exit | `retry` |
 | --- | --- | --- | --- |
-| `bad_request` | On production, `config-save` without `--expected` (Phase 3) | | |
-| `unknown_verb` | A verb outside the caller grammar: `hold-lock`, `copy-make`, a direct production `config-save`, a direct `copy-drop`, `confirm` | | |
+| `bad_request` | On production, `config-save` without `--expected` (Phase 3). Also an argument outside what a verb accepts (section 6) | 2 | `never` |
+| `unknown_verb` | A verb outside the caller grammar: `hold-lock`, `copy-make`, a direct production `config-save`, a direct `copy-drop`, `confirm` | 2 | `never` |
 | `unsupported_version` | No version, or one this gate does not serve | 2 | |
 | `forbidden` | Proposing `copy-drop` on another caller's copy (Phase 3) | | |
-| `not_found` | (name only) | | |
+| `not_found` | (name only) in the plan. An id that does not exist, for `run`, `source` and `posting` (section 6) | 1 | `never` |
 | `database_missing` | The database file does not exist. Nothing is created | 1 | `never` |
 | `database_unreadable` | The file is not a readable database | 1 | `never` |
 | `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:100-103`) | 3 | `after_lock` |
@@ -121,7 +122,7 @@ Every answer is one JSON document on stdout:
 | `busy` | Named only as one possible answer when a read meets another in flight, which is open (section 12, item 1) | 3 | |
 | `cap_reached` | (name only). The caps are per caller, from Phase 2 | | |
 | `operation_failed` | An operation's script failed or wrote no result (Phase 4) | | |
-| `internal` | (name only) | | |
+| `internal` | (name only) | 1 | `never` |
 
 `retry` is one of `never`, `after_lock`, `after_deploy`, `later`.
 
@@ -154,7 +155,7 @@ Each call runs `vedetta api v1 <verb>` in a short-lived container (section 8).
 
 | Call | Answers |
 | --- | --- |
-| `runs [--limit N] [--before ID]` | For each run: its state, shown `interrupted` when a run has shown no sign of life for 10 minutes (`progress.py:30`); its trigger; whether it was seeding; its digest state (sent, queued, seeded by design, never reported, nothing to report); its polls counted by outcome; its first-seen and workable counts |
+| `runs [--limit N] [--before ID]` | For each run: its state, shown `interrupted` when a run has shown no sign of life for 10 minutes (`progress.py:30`); its trigger; whether it was seeding; its digest state, one of `sent`, `queued`, `seeded`, `never_reported`, `nothing_to_report` (below); its polls counted by outcome; its first-seen and workable counts |
 | `run ID` | The run's progress snapshot and every poll of the run: source, employer, platform, outcome, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
 | `sources` | Each source with `verified_on`, `enabled`, health, parameters, whether this build has its adapter, its last poll and its silent stretch; and the employers no source watches |
 | `source ID [--polls N]` | One source's poll history |
@@ -180,8 +181,78 @@ These start no container.
 | `ledger` | The caller's own records in the ledger |
 
 The keys of each verb's `data` are fixed by the golden files of step 4 (and the gate's
-tests of step 6). This document records them then. Until then it says what each verb
-answers, not under which keys.
+tests of step 6). This document records them as each verb is built, below. For a verb
+not built yet it says what the verb answers, not under which keys.
+
+### The keys of `data`
+
+Step 4 is built in two halves. The first half answers `runs`, `run`, `sources`, `source`,
+`postings` and `posting` (`vedetta/api/reads.py`). Their golden files are in
+`tests/api_golden/`, and `tests/test_api_reads.py` checks this table against them. The
+keys of the other verbs are recorded when those verbs are built.
+
+Each cell gives the keys of `data`, then the keys of each entry of a list, or of an object,
+that `data` holds.
+
+| Verb | Keys |
+| --- | --- |
+| `runs` | `data`: `runs`, `next_before`; `runs`: `id`, `started_at`, `finished_at`, `state`, `trigger`, `seeding`, `error`, `digest`, `polls`, `first_seen`, `workable` |
+| `run` | `data`: `snapshot`, `polls`; `snapshot`: `run_id`, `state`, `started_at`, `finished_at`, `heartbeat_at`, `trigger`, `error`, `sources_total`, `sources_done`, `outcomes`, `current`, `events`, `seconds`; `polls`: `source_id`, `employer`, `platform`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
+| `sources` | `data`: `sources`, `unwatched`, `silent_after`; `sources`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `unwatched`: `display_name`, `careers_url` |
+| `source` | `data`: `source`, `polls`; `source`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `polls`: `run_id`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
+| `postings` | `data`: `selection`, `postings`, `total`, `next_before`; `selection`: `scope`, `state`, `q`, `employer`, `place`, `label`, `triage`, `skill`, `mode`, `age`, `unseen`; `postings`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing` |
+| `posting` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`; `posting`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing`; `triage`: `state`, `note`, `decided_at`; `triage_events`: `state`, `note`, `at`, `source`; `sightings`: `run_id`, `source_id`, `platform`, `platform_key`; `text_origin`: `origin`, `stored_at`, `length` |
+| `posting --text` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`, `text` |
+
+What the keys hold, where the table does not say:
+
+- **Paging.** `--limit`, and `--polls` of `source`: default 50, largest 200. 200 is the page
+  the web interface asks `facets.page` for. A value outside 1 to 200 is `bad_request`.
+  `runs` and `postings` answer newest first, by id. `--before ID` answers the entries
+  with an id lower than `ID`. `next_before` is the id to pass for the next page, and
+  `null` on the last page.
+- **Flags** stored as 0 or 1 are answered `true` or `false`: `seeding`, `enabled`,
+  `employer_enabled`, `workable`, `is_remote`, `is_hybrid`, `unseen`, and `is_pipeline`,
+  which may also be `null`.
+- **`runs`.** `state` is `progress.snapshot`'s, so a `running` run with no sign of life
+  for 10 minutes reads `interrupted`. `digest` is the state from
+  `vedetta/digest/status.py`, answered as a stable identifier, not as the label
+  `vedetta digest --list` prints: the digest states are `sent`, `queued`, `seeded`,
+  `never_reported` and `nothing_to_report` (operator, 2026-12-15). It is given for a
+  finished run, and `null` for any other run, because the classification covers
+  finished runs only. `polls` counts the run's polls
+  by outcome, always with `ok`, `partial`, `empty` and `error`, zero included.
+  `first_seen` and `workable` count the postings the run saw first.
+- **`run ID`.** `snapshot` is `progress.snapshot` as it stands: `outcomes` holds only
+  the outcomes that occurred, and `events` holds the run's last 12 events. `polls` lists
+  every poll of the run, `error` and `partial` ones included, in the order the run made
+  them.
+- **`sources`.** It lists every source, by id. `has_adapter` is `false` when this build
+  has no adapter for the source's platform. `polled` is `true` for a source every run
+  polls: enabled, with its employer enabled, and verified. `silence` is `null` for a
+  source not polled. Otherwise it is `{runs, last_ok_run, error, note, silent}`, from
+  `run.silent_sources`, with `silent` `true` once `runs` reaches `silent_after`.
+  `last_poll` is `{run_id, outcome, http_status, item_count, duration_ms, error, note}`,
+  or `null` for a source never polled. `params` holds the stored parameters, `{}` when
+  there are none. `unwatched` is `run.unwatched`: the enabled employers with no enabled,
+  verified source.
+- **`source ID [--polls N]`.** `polls` is the source's latest polls, newest first.
+- **`postings`.** The selection fields are `scope`, `state`, `q`, `employer`, `place`,
+  `label`, `triage`, `skill`, `mode`, `age` and `unseen`, those of the web interface
+  (`facets.Selection`). With none given, the selection is the interface's default:
+  `scope` `workable`, `state` `open`. `scope` is one of `workable`, `excluded`, `all`.
+  `state` is one of `open`, `closed`, `all`. `mode` takes `remote`, `hybrid`, `onsite`.
+  `age` takes `24h`, `3d`, `7d`, `30d`. `triage` takes a stage or `none`. A field or a
+  value outside these is `bad_request`, never read as no filter. `selection` echoes the
+  selection applied. `total` counts the whole selection, whatever the cursor. `labels`
+  entries are `{kind, severity, value, explain, produced_by, rule_id}`.
+- **`posting ID [--text]`.** `posting` has the shape of an entry of `postings`, whatever
+  the selection. `text_origin` is `null` when no text is stored. `text` is present only
+  with `--text`, and is `null` when no text is stored.
+- **`raw`**, a posting's adapter payload, is in no answer. The posting's columns are
+  read by name, never with `p.*`.
+- **An id that does not exist** (`run`, `source`, `posting`) answers `not_found`: exit 1,
+  `retry` `never` (section 4).
 
 ## 7. Formats and limits
 
@@ -356,9 +427,13 @@ choose.
     still means `prod`. Needed by Phase 2.
 11. **The size limit on stdin** for verbs that read it (`config-check`, later
     `config-save` and `copy-create --fresh`).
-12. **The keys of each verb's `data`, the selection fields of `postings`, and the default
-    and largest `--limit`.** Fixed by step 4's golden files, then recorded in section 6.
+12. **The keys of `data` for the verbs not built yet:** `outbox`, `outbox-show`,
+    `digest-preview`, `config`, `config-check`, `dedupe-report`, `backfill-report`,
+    `check` (the second half of step 4), and the gate's `lock`, `health`, `ledger` (step
+    6). Fixed by their golden files and tests, then recorded in section 6. Section 6 now
+    records the keys of `runs`, `run`, `sources`, `source`, `postings` and `posting`, the
+    selection fields of `postings`, and the default and largest `--limit`.
 13. **Where the `deprecated` field sits** in an answer. No key is deprecated in `v1`, which
-    is not built.
+    is still being built.
 
 The plan's other open points concern later phases or the host, and are listed in ADR-0021.

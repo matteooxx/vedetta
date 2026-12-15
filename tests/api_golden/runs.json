@@ -1,0 +1,221 @@
+{
+  "next_before": null,
+  "runs": [
+    {
+      "digest": null,
+      "error": null,
+      "finished_at": null,
+      "first_seen": 1,
+      "id": 12,
+      "polls": {
+        "empty": 0,
+        "error": 0,
+        "ok": 1,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-12T06:00:00+00:00",
+      "state": "interrupted",
+      "trigger": "cron",
+      "workable": 1
+    },
+    {
+      "digest": null,
+      "error": "the run stopped: example failure",
+      "finished_at": "2026-12-11T06:10:00+00:00",
+      "first_seen": 0,
+      "id": 11,
+      "polls": {
+        "empty": 0,
+        "error": 2,
+        "ok": 1,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-11T06:00:00+00:00",
+      "state": "failed",
+      "trigger": "cron",
+      "workable": 0
+    },
+    {
+      "digest": "nothing_to_report",
+      "error": null,
+      "finished_at": "2026-12-10T06:10:00+00:00",
+      "first_seen": 0,
+      "id": 10,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-10T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 0
+    },
+    {
+      "digest": "nothing_to_report",
+      "error": null,
+      "finished_at": "2026-12-09T06:10:00+00:00",
+      "first_seen": 0,
+      "id": 9,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-09T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 0
+    },
+    {
+      "digest": "nothing_to_report",
+      "error": null,
+      "finished_at": "2026-12-08T06:10:00+00:00",
+      "first_seen": 0,
+      "id": 8,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-08T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 0
+    },
+    {
+      "digest": "nothing_to_report",
+      "error": null,
+      "finished_at": "2026-12-07T06:10:00+00:00",
+      "first_seen": 0,
+      "id": 7,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-07T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 0
+    },
+    {
+      "digest": "nothing_to_report",
+      "error": null,
+      "finished_at": "2026-12-06T06:10:00+00:00",
+      "first_seen": 0,
+      "id": 6,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-06T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 0
+    },
+    {
+      "digest": "nothing_to_report",
+      "error": null,
+      "finished_at": "2026-12-05T06:10:00+00:00",
+      "first_seen": 0,
+      "id": 5,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-05T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 0
+    },
+    {
+      "digest": "never_reported",
+      "error": null,
+      "finished_at": "2026-12-04T06:10:00+00:00",
+      "first_seen": 3,
+      "id": 4,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 1,
+        "partial": 1
+      },
+      "seeding": false,
+      "started_at": "2026-12-04T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 2
+    },
+    {
+      "digest": "queued",
+      "error": null,
+      "finished_at": "2026-12-03T06:10:00+00:00",
+      "first_seen": 1,
+      "id": 3,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-03T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "manual",
+      "workable": 1
+    },
+    {
+      "digest": "sent",
+      "error": null,
+      "finished_at": "2026-12-02T06:10:00+00:00",
+      "first_seen": 1,
+      "id": 2,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": false,
+      "started_at": "2026-12-02T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 1
+    },
+    {
+      "digest": "seeded",
+      "error": null,
+      "finished_at": "2026-12-01T06:10:00+00:00",
+      "first_seen": 2,
+      "id": 1,
+      "polls": {
+        "empty": 0,
+        "error": 1,
+        "ok": 2,
+        "partial": 0
+      },
+      "seeding": true,
+      "started_at": "2026-12-01T06:00:00+00:00",
+      "state": "finished",
+      "trigger": "cron",
+      "workable": 2
+    }
+  ]
+}

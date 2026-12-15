@@ -69,18 +69,27 @@ EXIT_REFUSED = 2
 EXIT_BUSY = 3
 
 # Only the cells section 4 fills. A code absent here has no exit status or `retry`
-# value yet: section 12, item 4.
+# value yet: section 12, item 4. `bad_request`, `unknown_verb`, `not_found` and
+# `internal` were filled by the operator on 2026-12-15.
 EXIT_FOR_CODE = {
+    "bad_request": EXIT_REFUSED,
+    "unknown_verb": EXIT_REFUSED,
     "unsupported_version": EXIT_REFUSED,
+    "not_found": EXIT_FAILED,
     "database_missing": EXIT_FAILED,
     "database_unreadable": EXIT_FAILED,
     "run_in_progress": EXIT_BUSY,
     "busy": EXIT_BUSY,
+    "internal": EXIT_FAILED,
 }
 RETRY_FOR_CODE = {
+    "bad_request": "never",
+    "unknown_verb": "never",
+    "not_found": "never",
     "database_missing": "never",
     "database_unreadable": "never",
     "run_in_progress": "after_lock",
+    "internal": "never",
 }
 
 # Section 3, in its order.

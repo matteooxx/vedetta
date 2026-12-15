@@ -1,11 +1,11 @@
 # ADR-0021 — Agents operate Vedetta through a versioned JSON command group behind a gate on the host; the first phase is the read contract
 
 **Date:** 2026-12-15
-**Status:** Accepted. **Nothing is built.** This record and
-[`../agent-interface.md`](../agent-interface.md) are step 1 of Phase 1. Steps 2 to 6 (code
-and tests) follow, then the person's measurements and installation on the host (7a, 8,
-7b) and a parity check (9). Conditional on the first entry criterion, E1, which is not
-confirmed (below).
+**Status:** Accepted. **Being built in the repository (steps 2 to 4); not installed.**
+This record and [`../agent-interface.md`](../agent-interface.md) are step 1 of Phase 1.
+Steps 2 to 6 (code and tests) follow, then the person's measurements and installation on
+the host (7a, 8, 7b) and a parity check (9). Conditional on the first entry criterion,
+E1, which is not confirmed (below).
 **Operator instruction (2026-12-10):** an API and a command line through which agents can
 operate everything - reads, actions on the application, and operations (deploy, rollback,
 snapshots, copies, publication of a branch). Reads are free and anything may be tried on a

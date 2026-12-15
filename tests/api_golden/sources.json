@@ -1,0 +1,189 @@
+{
+  "silent_after": 10,
+  "sources": [
+    {
+      "discovered_by": "config",
+      "employer": "Example Corp",
+      "employer_enabled": true,
+      "employer_key": "example-corp",
+      "enabled": true,
+      "endpoint": null,
+      "evidence": null,
+      "has_adapter": true,
+      "health": "ok",
+      "id": 1,
+      "identifier": "examplecorp",
+      "job_url_exclude": null,
+      "job_url_pattern": null,
+      "last_poll": {
+        "duration_ms": 450,
+        "error": null,
+        "http_status": 200,
+        "item_count": 3,
+        "note": null,
+        "outcome": "ok",
+        "run_id": 12
+      },
+      "params": {},
+      "platform": "greenhouse",
+      "polled": true,
+      "silence": {
+        "error": null,
+        "last_ok_run": 12,
+        "note": null,
+        "runs": 0,
+        "silent": false
+      },
+      "verified_note": null,
+      "verified_on": "2026-11-01"
+    },
+    {
+      "discovered_by": "config",
+      "employer": "Fictional Labs",
+      "employer_enabled": true,
+      "employer_key": "fictional-labs",
+      "enabled": true,
+      "endpoint": null,
+      "evidence": null,
+      "has_adapter": false,
+      "health": "failing",
+      "id": 2,
+      "identifier": "fictional",
+      "job_url_exclude": null,
+      "job_url_pattern": null,
+      "last_poll": {
+        "duration_ms": 0,
+        "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+        "http_status": null,
+        "item_count": null,
+        "note": null,
+        "outcome": "error",
+        "run_id": 11
+      },
+      "params": {
+        "board": "main"
+      },
+      "platform": "example-ats",
+      "polled": true,
+      "silence": {
+        "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+        "last_ok_run": null,
+        "note": null,
+        "runs": 11,
+        "silent": true
+      },
+      "verified_note": null,
+      "verified_on": "2026-11-02"
+    },
+    {
+      "discovered_by": "config",
+      "employer": "Fictional Labs",
+      "employer_enabled": true,
+      "employer_key": "fictional-labs",
+      "enabled": true,
+      "endpoint": "https://fictional-labs.invalid/wday",
+      "evidence": null,
+      "has_adapter": true,
+      "health": "ok",
+      "id": 3,
+      "identifier": "fictionallabs",
+      "job_url_exclude": null,
+      "job_url_pattern": null,
+      "last_poll": {
+        "duration_ms": 1211,
+        "error": null,
+        "http_status": 200,
+        "item_count": 4,
+        "note": null,
+        "outcome": "ok",
+        "run_id": 11
+      },
+      "params": {
+        "site": "External"
+      },
+      "platform": "workday",
+      "polled": true,
+      "silence": {
+        "error": null,
+        "last_ok_run": 11,
+        "note": null,
+        "runs": 0,
+        "silent": false
+      },
+      "verified_note": null,
+      "verified_on": "2026-11-03"
+    },
+    {
+      "discovered_by": "config",
+      "employer": "Nowhere Works",
+      "employer_enabled": true,
+      "employer_key": "nowhere-works",
+      "enabled": true,
+      "endpoint": null,
+      "evidence": null,
+      "has_adapter": true,
+      "health": "unknown",
+      "id": 4,
+      "identifier": "nowhere",
+      "job_url_exclude": null,
+      "job_url_pattern": null,
+      "last_poll": null,
+      "params": {},
+      "platform": "ashby",
+      "polled": false,
+      "silence": null,
+      "verified_note": null,
+      "verified_on": null
+    },
+    {
+      "discovered_by": "config",
+      "employer": "Example Corp",
+      "employer_enabled": true,
+      "employer_key": "example-corp",
+      "enabled": false,
+      "endpoint": null,
+      "evidence": null,
+      "has_adapter": true,
+      "health": "ok",
+      "id": 5,
+      "identifier": "ExampleCorp",
+      "job_url_exclude": null,
+      "job_url_pattern": null,
+      "last_poll": null,
+      "params": {},
+      "platform": "smartrecruiters",
+      "polled": false,
+      "silence": null,
+      "verified_note": null,
+      "verified_on": "2026-11-04"
+    },
+    {
+      "discovered_by": "config",
+      "employer": "Dormant Co",
+      "employer_enabled": false,
+      "employer_key": "dormant-co",
+      "enabled": true,
+      "endpoint": null,
+      "evidence": null,
+      "has_adapter": true,
+      "health": "ok",
+      "id": 6,
+      "identifier": "dormant",
+      "job_url_exclude": null,
+      "job_url_pattern": null,
+      "last_poll": null,
+      "params": {},
+      "platform": "greenhouse",
+      "polled": false,
+      "silence": null,
+      "verified_note": null,
+      "verified_on": "2026-11-05"
+    }
+  ],
+  "unwatched": [
+    {
+      "careers_url": "https://nowhere-works.invalid/jobs",
+      "display_name": "Nowhere Works"
+    }
+  ]
+}

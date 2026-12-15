@@ -1,0 +1,141 @@
+{
+  "polls": [
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 11
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 10
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 9
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 8
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 7
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 6
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 5
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 4
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 3
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 2
+    },
+    {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 1
+    }
+  ],
+  "source": {
+    "discovered_by": "config",
+    "employer": "Fictional Labs",
+    "employer_enabled": true,
+    "employer_key": "fictional-labs",
+    "enabled": true,
+    "endpoint": null,
+    "evidence": null,
+    "has_adapter": false,
+    "health": "failing",
+    "id": 2,
+    "identifier": "fictional",
+    "job_url_exclude": null,
+    "job_url_pattern": null,
+    "last_poll": {
+      "duration_ms": 0,
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "http_status": null,
+      "item_count": null,
+      "note": null,
+      "outcome": "error",
+      "run_id": 11
+    },
+    "params": {
+      "board": "main"
+    },
+    "platform": "example-ats",
+    "polled": true,
+    "silence": {
+      "error": "this build has no adapter for 'example-ats' - the source is fine, the running image is out of date",
+      "last_ok_run": null,
+      "note": null,
+      "runs": 11,
+      "silent": true
+    },
+    "verified_note": null,
+    "verified_on": "2026-11-02"
+  }
+}

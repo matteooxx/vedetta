@@ -1,0 +1,100 @@
+{
+  "posting": {
+    "blocked_by": null,
+    "closed_run": null,
+    "dup_of": null,
+    "employer": "Fictional Labs",
+    "employer_id": 2,
+    "employer_key": "fictional-labs",
+    "first_seen_run": 4,
+    "id": 3,
+    "is_hybrid": false,
+    "is_pipeline": null,
+    "is_remote": false,
+    "labels": [
+      {
+        "explain": "Open to the EU",
+        "kind": "fit",
+        "produced_by": "rules",
+        "rule_id": "remote-eu",
+        "severity": "info",
+        "value": "EU"
+      },
+      {
+        "explain": "Remote work accepted",
+        "kind": "fit",
+        "produced_by": "rules",
+        "rule_id": "a-remote",
+        "severity": "positive",
+        "value": null
+      },
+      {
+        "explain": "Years within the profile",
+        "kind": "fit",
+        "produced_by": "rules",
+        "rule_id": "years-ok",
+        "severity": "positive",
+        "value": null
+      }
+    ],
+    "last_seen_run": 11,
+    "location": "Galway, Ireland",
+    "places": [
+      "Galway",
+      "Ireland"
+    ],
+    "published_at": "2026-12-03",
+    "runs_unseen": 1,
+    "skills_have": [
+      "aws",
+      "python"
+    ],
+    "skills_missing": [
+      "go"
+    ],
+    "title": "Backend Developer",
+    "triage": "applied",
+    "unseen": false,
+    "url": "https://jobs.example.invalid/3",
+    "workable": true
+  },
+  "sightings": [
+    {
+      "platform": "workday",
+      "platform_key": "job-3",
+      "run_id": 4,
+      "source_id": 3
+    },
+    {
+      "platform": "workday",
+      "platform_key": "job-3",
+      "run_id": 11,
+      "source_id": 3
+    }
+  ],
+  "text": "Backend Developer at Fictional Labs. Python wanted.",
+  "text_origin": {
+    "length": 51,
+    "origin": "first-sight",
+    "stored_at": "2026-12-04T06:05:00+00:00"
+  },
+  "triage": {
+    "decided_at": "2026-12-06T10:00:00+00:00",
+    "note": "sent through the form",
+    "state": "applied"
+  },
+  "triage_events": [
+    {
+      "at": "2026-12-05T09:00:00+00:00",
+      "note": null,
+      "source": "human",
+      "state": "interested"
+    },
+    {
+      "at": "2026-12-06T10:00:00+00:00",
+      "note": "sent through the form",
+      "source": "human",
+      "state": "applied"
+    }
+  ]
+}
