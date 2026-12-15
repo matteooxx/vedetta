@@ -1,0 +1,24 @@
+{
+  "already_stored": 1,
+  "by_platform": {
+    "greenhouse": {
+      "unreadable": 1,
+      "with_text": 1,
+      "without_text": 0
+    },
+    "unknown": {
+      "unreadable": 0,
+      "with_text": 0,
+      "without_text": 9
+    },
+    "workday": {
+      "unreadable": 0,
+      "with_text": 0,
+      "without_text": 1
+    }
+  },
+  "read": 12,
+  "unreadable": 1,
+  "with_text": 1,
+  "without_text": 10
+}

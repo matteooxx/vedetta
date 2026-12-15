@@ -1,0 +1,22 @@
+{
+  "effect": {
+    "added": [
+      "cluster-quality"
+    ],
+    "changed": [],
+    "hits": [
+      {
+        "explain": "quality engineering",
+        "id": "cluster-quality",
+        "n": 1,
+        "state": "new"
+      }
+    ],
+    "kind": "rules",
+    "postings": 12,
+    "removed": []
+  },
+  "error": null,
+  "name": "rules",
+  "would_save": true
+}

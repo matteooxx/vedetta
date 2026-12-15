@@ -1,8 +1,9 @@
 # The agent interface: `vedetta api v1`
 
-**Date:** 2026-12-15. **Status:** the contract decided for Phase 1. **Part of it is being
-built in the repository, steps 2 to 4 (the core, the extractions and the read verbs, the
-last still in progress), and none of it is installed or deployed.** It is step 1 of
+**Date:** 2026-12-15. **Status:** the contract decided for Phase 1. **Part of it is built in
+the repository, steps 2 to 4 (the core, the extractions and the read verbs), and none of
+it is installed or deployed. The read verbs are not yet reachable from the command line
+(step 5).** It is step 1 of
 Phase 1. Steps 2 to 6 (listed in ADR-0021, Phase 1) build what it describes, and their
 tests must hold it. Then come the person's measurements and the installation on the
 host (7a, 8, 7b) and a parity check (9). The decision and its reasons are in
@@ -186,13 +187,15 @@ not built yet it says what the verb answers, not under which keys.
 
 ### The keys of `data`
 
-Step 4 is built in two halves. The first half answers `runs`, `run`, `sources`, `source`,
-`postings` and `posting` (`vedetta/api/reads.py`). Their golden files are in
-`tests/api_golden/`, and `tests/test_api_reads.py` checks this table against them. The
-keys of the other verbs are recorded when those verbs are built.
+Step 4 is built in two halves, both in `vedetta/api/reads.py`. The first half answers
+`runs`, `run`, `sources`, `source`, `postings` and `posting`. The second answers
+`outbox`, `outbox-show`, `digest-preview`, `config`, `config-check`, `dedupe-report`,
+`backfill-report` and `check`. Their golden files are in `tests/api_golden/`, and
+`tests/test_api_reads.py` checks this table against them.
 
 Each cell gives the keys of `data`, then the keys of each entry of a list, or of an object,
-that `data` holds.
+that `data` holds; `effect.lost` names the entries of `lost` inside `effect`. A row with a
+file's name after `config-check` is that file's `effect`.
 
 | Verb | Keys |
 | --- | --- |
@@ -203,6 +206,16 @@ that `data` holds.
 | `postings` | `data`: `selection`, `postings`, `total`, `next_before`; `selection`: `scope`, `state`, `q`, `employer`, `place`, `label`, `triage`, `skill`, `mode`, `age`, `unseen`; `postings`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing` |
 | `posting` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`; `posting`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing`; `triage`: `state`, `note`, `decided_at`; `triage_events`: `state`, `note`, `at`, `source`; `sightings`: `run_id`, `source_id`, `platform`, `platform_key`; `text_origin`: `origin`, `stored_at`, `length` |
 | `posting --text` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`, `text` |
+| `outbox` | `data`: `readable`, `error`, `queued`, `oldest_queued_hours`, `stale_after_hours`, `stale`, `runs`; `runs`: `run`, `queued_hours` |
+| `outbox-show` | `data`: `run_id`, `subject`, `body` |
+| `digest-preview` | `data`: `run_id`, `subject`, `body` |
+| `config` | `data`: `name`, `text`, `digest`, `is_example` |
+| `config-check` | `data`: `name`, `would_save`, `error`, `effect` |
+| `config-check profile` | `data`: `name`, `would_save`, `error`, `effect`; `effect`: `kind`, `postings`, `before`, `after`, `moves`, `lost`, `lost_total`, `gained`, `gained_total`; `effect.lost`: `title`, `location`, `was`, `was_why`, `now`, `now_why`; `effect.gained`: `title`, `location`, `was`, `was_why`, `now`, `now_why` |
+| `config-check settings` | `data`: `name`, `would_save`, `error`, `effect`; `effect`: `kind`, `changes`; `effect.changes`: `key`, `was`, `now` |
+| `dedupe-report` | `data`: `pairs`, `closed_run`; `pairs`: `keep_id`, `keep_url`, `drop_id`, `drop_url`, `title`, `employer`, `locales` |
+| `backfill-report` | `data`: `read`, `with_text`, `without_text`, `unreadable`, `already_stored`, `by_platform` |
+| `check` | `data`: `ok`, `objects`, `quick_check` |
 
 What the keys hold, where the table does not say:
 
@@ -251,6 +264,67 @@ What the keys hold, where the table does not say:
   with `--text`, and is `null` when no text is stored.
 - **`raw`**, a posting's adapter payload, is in no answer. The posting's columns are
   read by name, never with `p.*`.
+- **`outbox`.** The figures the web interface's `/health` reports (`outbox_state`), with
+  every key present whatever the outbox's state. `runs` lists each queued digest, oldest
+  run first, with `queued_hours`, its age by the file's time; `oldest_queued_hours` is the
+  largest, `null` when nothing is queued. `stale` is `true` once that age reaches
+  `stale_after_hours`. An outbox that cannot be listed answers `readable: false`, the
+  reason in `error`, `queued` and `runs` `null`, and `stale: true`, as `/health` does. The
+  database is not opened, but its file is looked at first, with `stat` only (the check
+  the read-only open makes before opening): when it does not exist the answer is
+  `database_missing`, and nothing is created. So a runtime directory that is missing or
+  mapped to the wrong place is never answered as a healthy, empty outbox. This is the
+  orchestrator's choice, 2026-12-15. An existing database with nothing queued answers
+  `queued: 0`.
+- **`outbox-show RUN`.** The queued digest's `subject` and `body`, as
+  `vedetta outbox --show RUN` prints them. A run with nothing queued, existing or not,
+  answers `not_found`. The database is not opened; a missing one answers
+  `database_missing`, as for `outbox`, even when a digest is queued beside where it
+  should be.
+- **`digest-preview RUN`.** `subject`, a blank line, then `body` is exactly what
+  `vedetta digest --run RUN --stdout` prints. The digest is rebuilt from the database and
+  the configuration as they stand; nothing is queued, sent or marked. A run that does not
+  exist answers `not_found`.
+- **`config NAME [--example]`.** `NAME` outside `profile`, `watchlist`, `rules`,
+  `settings` is `bad_request`. `text` is the live file's, or the shipped example's when
+  there is no live file, and then `is_example` is `true`. With `--example` it is the
+  shipped example's whatever exists. `digest` is the one the web interface shows and a
+  save is checked against. The database is not opened.
+- **`config-check NAME`.** `would_save` is whether the candidate passes the checks of the
+  save path; with no digest to compare against, that is all the save refuses. When it is
+  `false`, `error` gives the reason, as the web interface shows it, and `effect` is
+  `null`. Otherwise `error` is `null` and `effect` is the web interface's Check, by file:
+  for `profile`, `{kind, postings, before, after, moves, lost, lost_total, gained, gained_total}`;
+  for `rules`, `{kind, postings, added, removed, changed, hits}`, each hit
+  `{id, n, explain, state}`; for `settings`, `{kind, changes}`, each change
+  `{key, was, now}`; for `watchlist`, `{kind}`. In `profile`, `before` and `after` count
+  the open postings by location verdict, `moves` is a list of `[move, count]` pairs, and
+  `lost` and `gained` are at most 8 examples, `lost_total` and `gained_total` the counts.
+  Each entry of `lost` and `gained` is `{title, location, was, was_why, now, now_why}`:
+  the posting's title and location, its verdict under the saved profile (`was`) and
+  under the candidate (`now`), and what decided each (`was_why`, `now_why`, `null` when
+  nothing did). In `settings`, `key` is a key path such as `digest.subject_prefix`, and
+  `was` and `now` are its value in the saved file and in the candidate (`null` where it
+  is absent); only keys holding a single value are compared.
+  In `rules`, `n` counts the open postings whose title the new or changed rule matches.
+  Nothing is saved. The database is opened only for `profile` and `rules`. `config`, and
+  `config-check` for `settings` and `watchlist`, do not depend on the database: they
+  neither open it nor look at its file, so a missing database does not stop them.
+- **`dedupe-report`.** `pairs` is every pair `vedetta dedupe --apply` would fold: `drop_id`
+  would be linked to `keep_id` and closed against `closed_run`, the latest run. With no
+  run, `closed_run` is `null` and `--apply` refuses. Nothing is deleted by `--apply`
+  either.
+- **`backfill-report`.** The report of `vedetta backfill-text`, without `--apply`:
+  `with_text` is the number of texts `--apply` would store. `by_platform` maps each
+  platform (`unknown` when no sighting names one) to `{with_text, without_text, unreadable}`.
+- **`check`.** `ok` is `true` when the database holds objects (`objects`, counted in
+  `sqlite_master`) and `PRAGMA quick_check` answers `ok` (`quick_check`, its first line).
+  These are `vedetta check`'s queries and answer. A database that fails the check is
+  still an answer, `ok: true` in the envelope and `ok: false` in `data`. `check` does not
+  call `db.check`, which opens `file:{path}?mode=ro` and so mistakes a `?` or `#` in the
+  path for the URI's own; it opens through the same read-only open as every other read.
+  An empty (0-byte) file answers `ok: false, objects: 0`, where `vedetta check` answers
+  with a `reason`.
 - **An id that does not exist** (`run`, `source`, `posting`) answers `not_found`: exit 1,
   `retry` `never` (section 4).
 
@@ -427,12 +501,10 @@ choose.
     still means `prod`. Needed by Phase 2.
 11. **The size limit on stdin** for verbs that read it (`config-check`, later
     `config-save` and `copy-create --fresh`).
-12. **The keys of `data` for the verbs not built yet:** `outbox`, `outbox-show`,
-    `digest-preview`, `config`, `config-check`, `dedupe-report`, `backfill-report`,
-    `check` (the second half of step 4), and the gate's `lock`, `health`, `ledger` (step
-    6). Fixed by their golden files and tests, then recorded in section 6. Section 6 now
-    records the keys of `runs`, `run`, `sources`, `source`, `postings` and `posting`, the
-    selection fields of `postings`, and the default and largest `--limit`.
+12. **The keys of `data` for the verbs not built yet:** the gate's `lock`, `health`,
+    `ledger` (step 6). Fixed by their tests, then recorded in section 6. Section 6 now
+    records the keys of every verb of step 4, the selection fields of `postings`, and the
+    default and largest `--limit`.
 13. **Where the `deprecated` field sits** in an answer. No key is deprecated in `v1`, which
     is still being built.
 

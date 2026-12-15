@@ -1,0 +1,6 @@
+{
+  "digest": "3b5e383ccf50a92a",
+  "is_example": false,
+  "name": "watchlist",
+  "text": "# A fictional watchlist for the tests of the agent interface.\nemployers:\n  - key: example-corp\n    display_name: Example Corp\n    careers_url: https://example-corp.invalid/careers\n    sources:\n      - platform: greenhouse\n        identifier: examplecorp\n        verified_on: 2026-11-01\n"
+}

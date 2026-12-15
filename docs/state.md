@@ -97,7 +97,7 @@ posting IDs and publication dates, so no headless browser is needed. Evidence in
 | 0017 | Published under MIT with the documents; pushed from the server by a deploy key; nothing publishes automatically |
 | 0019 | Per-source identification: honest User-Agent by default, a browser string only where a source names it, always on the record. Built and deployed 2026-12-09; enabled on no source |
 | 0020 | No second translation layer: `RawPosting` is the layer; a loud boundary and record-and-replay are built instead. Built; deployed 2026-12-09 |
-| 0021 | Agents operate Vedetta through `vedetta api v1`, a versioned JSON command group reached only through a gate on the host; Phase 1 is the read contract (`agent-interface.md`). Accepted 2026-12-15; nothing built; conditional on E1, not confirmed |
+| 0021 | Agents operate Vedetta through `vedetta api v1`, a versioned JSON command group reached only through a gate on the host; Phase 1 is the read contract (`agent-interface.md`). Accepted 2026-12-15; being built in the repository, not installed; conditional on E1, not confirmed |
 
 ## What is proposed but not yet decided
 

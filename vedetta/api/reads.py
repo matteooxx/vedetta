@@ -1,15 +1,21 @@
-"""The read verbs of `vedetta api v1` answered inside the image, first half:
-`runs`, `run`, `sources`, `source`, `postings`, `posting`
-(docs/agent-interface.md, section 6; ADR-0021).
+"""The read verbs of `vedetta api v1` answered inside the image
+(docs/agent-interface.md, section 6; ADR-0021). First half: `runs`, `run`,
+`sources`, `source`, `postings`, `posting`. Second half: `outbox`, `outbox-show`,
+`digest-preview`, `config`, `config-check`, `dedupe-report`, `backfill-report`,
+`check` (their own section, further down, says what each is built on).
 
-Each function takes the database's path and returns the `data` of the contract's
-envelope; the envelope itself is built by the caller (`core.envelope`). The keys of
-each `data` are recorded in the contract's section 6, and `tests/api_golden/` holds
-them: a removed or renamed key, or a changed type, fails a test.
+Each function takes the database's path, and the configuration directory where it
+reads the configuration, and returns the `data` of the contract's envelope; the
+envelope itself is built by the caller (`core.envelope`). The keys of each `data`
+are recorded in the contract's section 6, and `tests/api_golden/` holds them: a
+removed or renamed key, or a changed type, fails a test.
 
-**Read-only, and only through `core.open_ro`.** Every function opens the database
-once, with `core.open_ro`, and closes it before returning. Nothing here calls
-`db.connect` or opens a database file otherwise. The existing functions reused here
+**Read-only, and only through `core.open_ro`.** Every function that reads the
+database opens it once, with `core.open_ro`, and closes it before returning;
+`outbox`, `outbox_show` and `config` do not open it (the first two look at its file
+with `stat` alone, `_require_database`), and `config_check` opens it only for the
+files whose prediction reads it. Nothing here calls `db.connect` or opens a
+database file otherwise. The existing functions reused here
 take that read-only connection and only read: `progress.snapshot`, `run.silent_sources`,
 `run.unwatched`, `db.source_dict`, `triage.history`, `digest.status.classify`, and the
 selection clauses of `facets`. `digest.status.queued_runs` reads the outbox directory's
@@ -18,7 +24,9 @@ files, never the database.
 **`raw` is never answered.** A posting is read with an explicit column list, never
 `p.*`, so the adapter's payload is not even fetched: `facets.page` selects `p.*`, which
 is why `postings` builds its own query from the same selection clauses and adds the
-cursor that `facets.page` lacks.
+cursor that `facets.page` lacks. Two reused functions of the second half do fetch it
+and answer none of it: `rebuild.report_for` selects `p.*` and keeps named fields, and
+`backfill.backfill` reads `raw` to count what it could rebuild.
 
 **Not found and a bad argument.** A run, source or posting id that does not exist
 raises `ApiError("not_found")`; an argument outside what a verb accepts raises
@@ -30,13 +38,22 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+from .. import backfill as backfill_mod
+from .. import config as config_mod
+from .. import configstore
 from .. import db as db_mod
+from .. import dedupe as dedupe_mod
 from .. import facets
+from .. import predict as predict_mod
 from .. import progress
 from .. import run as run_mod
 from .. import triage as triage_mod
 from ..adapters import ADAPTERS  # the registry object itself, never a copy
+from ..digest import dispatch as dispatch_mod
+from ..digest import outbox as outbox_mod
+from ..digest import rebuild as rebuild_mod
 from ..digest import status as digest_status
+from ..profile import Profile
 from . import core
 
 # `--limit` of `runs` and `postings`, and `--polls` of `source`: the default when the
@@ -437,5 +454,208 @@ def posting(db_path, posting_id, *, text: bool = False) -> dict:
     return answer
 
 
+# ===================================================================== second half
+#
+# `outbox`, `outbox-show`, `digest-preview`, `config`, `config-check`,
+# `dedupe-report`, `backfill-report`, `check`. Each reuses the function the command
+# line or the web interface already answers with, and none of them writes the
+# database, the configuration directory, the outbox or anything else, or reaches
+# the network:
+#
+# - `outbox.outbox_state` and `outbox.pending` list and read the outbox's files.
+#   They never open the database, so `outbox` and `outbox-show` do not either; they
+#   only look at its file with `stat` first (`_require_database`).
+# - `rebuild.report_for` only selects; `dispatch.compose` only renders. What
+#   `vedetta digest --run N` does after them, `dispatch.dispatch`, is the part that
+#   queues, sends and marks a digest sent, and it is not called here.
+# - `configstore.read` reads one file of the four in `configstore.EDITABLE`.
+# - `configstore.validate` parses and checks the candidate text, and `predict` reads
+#   the open postings: together the body of the web interface's Check
+#   (`_check_config`, inside `web.app.create_app`), which is a closure opening the
+#   database with `db.connect`, so it is reproduced here with `core.open_ro` rather
+#   than called. `configstore.save` is never called.
+# - `dedupe.find` only selects; `dedupe.apply` is what writes.
+# - `backfill.backfill(conn, apply=False)` only selects. It calls `runlock.tick`,
+#   which refreshes the run lock only in a process holding one, and nothing here
+#   takes the lock.
+# - `check` runs `db.check`'s two queries through `core.open_ro`. `db.check` itself
+#   is not called: it opens `file:{path}?mode=ro`, which a path holding `?` or `#`
+#   cuts short, opening (and creating) another file. `core.open_ro` escapes the path.
+
+# The digest of a configuration file is `configstore`'s, the one the web interface
+# shows and a later `config-save --expected` is checked against.
+CONFIG_NAMES = configstore.EDITABLE
+
+
+def _config_name(name) -> str:
+    if not isinstance(name, str) or name not in CONFIG_NAMES:
+        raise _bad(f"NAME must be one of {', '.join(CONFIG_NAMES)}")
+    return name
+
+
+def _load_config(config_dir):
+    """The configuration as the command line loads it (`config.load`), from
+    `config_dir`. Its own `database` setting is not used: the database is the one
+    the caller names, so the root given here places nothing."""
+    config_dir = Path(config_dir)
+    return config_mod.load(config_dir.parent, str(config_dir))
+
+
+# ------------------------------------------------------------------------ outbox
+
+def _require_database(db_path) -> None:
+    """`database_missing` when the database file does not exist, looked at with
+    `stat` alone (`core._missing`, the check `core.open_ro` makes first): nothing is
+    opened or created. The outbox lives beside the database, so a runtime directory
+    that is missing or mapped to the wrong place would otherwise read as a healthy,
+    empty outbox (orchestrator's choice, 2026-12-15)."""
+    if core._missing(Path(db_path)):
+        raise core.ApiError("database_missing", "the database file does not exist")
+
+
+def outbox(db_path) -> dict:
+    """The queued digests and their ages: `outbox.outbox_state`, the figures the
+    web interface's /health reports, with every key present whether or not the
+    outbox could be listed. The database is not opened, only looked at with `stat`:
+    a missing one is `database_missing`."""
+    _require_database(db_path)
+    state = outbox_mod.outbox_state(db_path)
+    readable = bool(state["readable"])
+    return {
+        "readable": readable,
+        "error": None if readable else state.get("error"),
+        "queued": state.get("queued") if readable else None,
+        "oldest_queued_hours": state.get("oldest_queued_hours"),
+        "stale_after_hours": outbox_mod.STALE_AFTER_HOURS,
+        "stale": bool(state["stale"]),
+        "runs": state.get("runs") if readable else None,
+    }
+
+
+def outbox_show(db_path, run_id) -> dict:
+    """One queued digest, as `vedetta outbox --show RUN` prints it: its subject and
+    body. A run with nothing queued, existing or not, is `not_found`. The database
+    is not opened, only looked at with `stat`: a missing one is `database_missing`."""
+    run_id = _required_id(run_id, "RUN")
+    _require_database(db_path)
+    for item in outbox_mod.pending(db_path):
+        if item.run_id == run_id:
+            return {"run_id": item.run_id, "subject": item.subject, "body": item.body}
+    raise core.ApiError("not_found", f"no queued digest for run {run_id}")
+
+
+def digest_preview(db_path, config_dir, run_id) -> dict:
+    """The run's digest rebuilt, as `vedetta digest --run N --stdout` prints it:
+    `subject`, a blank line, then `body`. Nothing is queued, sent or marked."""
+    run_id = _required_id(run_id, "RUN")
+    cfg = _load_config(config_dir)
+    conn = _open(db_path)
+    try:
+        try:
+            report = rebuild_mod.report_for(conn, cfg, run_id)
+        except LookupError:
+            raise core.ApiError("not_found", f"no run {run_id}") from None
+    finally:
+        conn.close()
+    subject, body = dispatch_mod.compose(report, cfg)
+    return {"run_id": run_id, "subject": subject, "body": body}
+
+
+# ------------------------------------------------------------------------ config
+
+def config(config_dir, name, *, example: bool = False) -> dict:
+    """One configuration file: its text, its digest, and whether it is the shipped
+    example (`configstore.read`). With `example`, the shipped example beside it,
+    whether or not a live file exists. The database is not opened."""
+    name = _config_name(name)
+    if not isinstance(example, bool):
+        raise _bad("--example is a flag")
+    found = configstore.read(Path(config_dir), name, prefer_example=example)
+    return {"name": found.name, "text": found.text, "digest": found.digest,
+            "is_example": found.is_example}
+
+
+def config_check(db_path, config_dir, name, text) -> dict:
+    """Whether `text` would save as the file `name`, and what it would do to the
+    open postings: the web interface's Check. Nothing is saved.
+
+    `would_save` is `configstore.validate`'s verdict, which is the whole of what
+    the save path refuses when no digest is given to compare against. `error` is
+    its reason when it refuses, and `effect` is then null: the web interface
+    predicts nothing for a text that would not save. Otherwise `effect` is
+    `predict`'s, by file. The database is opened only when the prediction reads
+    it, for `profile` and `rules`."""
+    name = _config_name(name)
+    if not isinstance(text, str):
+        raise _bad("the candidate text must be text")
+    try:
+        candidate = configstore.validate(name, text)
+    except configstore.ConfigError as exc:
+        return {"name": name, "would_save": False, "error": str(exc), "effect": None}
+    cfg = _load_config(config_dir)
+    if name in ("profile", "rules"):
+        conn = _open(db_path)
+        try:
+            if name == "profile":
+                effect = predict_mod.profile_effect(conn, cfg.profile,
+                                                    Profile.from_dict(candidate))
+            else:
+                effect = predict_mod.rules_effect(conn, cfg.rules, candidate)
+        finally:
+            conn.close()
+    elif name == "settings":
+        effect = predict_mod.settings_effect(cfg.settings, candidate)
+    else:
+        effect = {"kind": name}
+    return {"name": name, "would_save": True, "error": None, "effect": effect}
+
+
+# ------------------------------------------------------- what --apply would change
+
+def dedupe_report(db_path) -> dict:
+    """What `vedetta dedupe --apply` would change: every pair `dedupe.find` makes,
+    and `closed_run`, the run each folded posting would be closed against (the
+    latest run; null when there is none, and `--apply` then refuses)."""
+    conn = _open(db_path)
+    try:
+        pairs = dedupe_mod.find(conn)
+        latest = conn.execute("SELECT max(id) FROM run").fetchone()[0]
+    finally:
+        conn.close()
+    return {"pairs": [dataclasses.asdict(pair) for pair in pairs],
+            "closed_run": latest}
+
+
+def backfill_report(db_path) -> dict:
+    """What `vedetta backfill-text --apply` would change: `backfill.backfill`'s
+    report, made with `apply=False`. `with_text` is the number of texts it would
+    store."""
+    conn = _open(db_path)
+    try:
+        report = backfill_mod.backfill(conn, apply=False)
+    finally:
+        conn.close()
+    return dataclasses.asdict(report)
+
+
+# ------------------------------------------------------------------------- check
+
+def check(db_path) -> dict:
+    """The database integrity check, run whole: `db.check`'s queries and answer,
+    through `core.open_ro` (see above for why not `db.check` itself). Slow on a
+    large database: `PRAGMA quick_check` reads every page."""
+    conn = _open(db_path)
+    try:
+        objects = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+        quick = conn.execute("PRAGMA quick_check").fetchone()[0]
+    finally:
+        conn.close()
+    return {"ok": objects > 0 and quick == "ok", "objects": objects,
+            "quick_check": quick}
+
+
 __all__ = ["runs", "run", "sources", "source", "postings", "posting",
-           "DEFAULT_LIMIT", "MAX_LIMIT", "SELECTION_FIELDS", "DIGEST_STATES"]
+           "outbox", "outbox_show", "digest_preview", "config", "config_check",
+           "dedupe_report", "backfill_report", "check",
+           "DEFAULT_LIMIT", "MAX_LIMIT", "SELECTION_FIELDS", "DIGEST_STATES",
+           "CONFIG_NAMES"]
