@@ -2160,13 +2160,19 @@ Found in review of the reused integrity check (`vedetta/web/health.py`, changelo
   (changelog 2026-12-10, "`/health` opens nothing on the database file"). A file
   overwritten in place keeps its identity and is caught by the next check.
 
-### D33 — An API and a command line complete enough for agents to operate everything **designed by a council on 2026-12-10, not built; the work stops at the plan**
+### D33 — An API and a command line complete enough for agents to operate everything **designed by a council on 2026-12-10; Phase 1 steps 1-5 built in the repository on 2026-12-15, not installed**
 
 The operator's request of 2026-12-10: for a future implementation, a council could design
 a system of API and command line through which agents can control everything, should that
 be wanted. A council designed it the same day: two plans, an attack on each, an
 arbitration (verdict: fix one plan with fifteen decisions), the operator's answers to what
-the arbiter left open, and a final plan that passed review. Nothing is built.
+the arbiter left open, and a final plan that passed review. On 2026-12-15, at the
+operator's go, Phase 1 steps 1-5 were built in the repository: ADR-0021 and
+`docs/agent-interface.md` (the read contract), `vedetta/api/core.py`, the digest-state
+extraction, the fourteen read verbs in `vedetta/api/reads.py`, and the command `vedetta
+api v1`. The gate (step 6), the measurements (7a, 7b), the installation (8) and the
+parity check (9) are not done; nothing is installed or deployed, and entry criterion E1
+is still not confirmed.
 
 - **Where it starts from.** The command line has ten commands (`init`, `run`, `relabel`,
   `outbox`, `digest`, `dedupe`, `backfill-text`, `reread-text`, `replay`, `check`) and prints text

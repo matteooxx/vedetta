@@ -1,9 +1,9 @@
 # The agent interface: `vedetta api v1`
 
 **Date:** 2026-12-15. **Status:** the contract decided for Phase 1. **Part of it is built in
-the repository, steps 2 to 4 (the core, the extractions and the read verbs), and none of
-it is installed or deployed. The read verbs are not yet reachable from the command line
-(step 5).** It is step 1 of
+the repository, steps 2 to 5: the core, the extractions, the read verbs, and the command
+`vedetta api v1`, through which the read verbs are reachable from the command line. None
+of it is installed or deployed.** It is step 1 of
 Phase 1. Steps 2 to 6 (listed in ADR-0021, Phase 1) build what it describes, and their
 tests must hold it. Then come the person's measurements and the installation on the
 host (7a, 8, 7b) and a parity check (9). The decision and its reasons are in
@@ -16,8 +16,8 @@ confirmed; if it fails, ADR-0021 and this document are revised.
 "The plan", in this document, is the design plan, which is working material kept outside
 the repository (ADR-0021, Context). Where the plan leaves something open, this document
 says so and does not choose. Section 12 lists those points. File and line references are
-as at `ed02dd0`. Every example uses invented names and `.invalid` hosts: this repository
-is public (ADR-0013).
+to the code of this branch, with the command `vedetta api v1` (step 5) in it. Every example
+uses invented names and `.invalid` hosts: this repository is public (ADR-0013).
 
 ## 1. How an agent reaches it
 
@@ -98,6 +98,11 @@ Every answer is one JSON document on stdout:
 | `gate_version` | The version of the installed gate that answered |
 | `image_id` | The ID of the image the call's container ran. Containers are selected by ID, never by tag |
 
+Inside the image, `vedetta api v1` fills every field and measures `elapsed_ms` itself,
+but puts `null` in `seq`, `caller`, `gate_version` and `image_id`: the gate replaces
+those four, and may replace `elapsed_ms` with its own total (operator, 2026-12-15).
+`verb` is `null` when the call names no version the command serves, or no verb of it.
+
 ## 4. Errors and exit codes
 
 `error = {code, message, detail, retry}`. `code` comes from this closed list:
@@ -106,12 +111,12 @@ Every answer is one JSON document on stdout:
 | --- | --- | --- | --- |
 | `bad_request` | On production, `config-save` without `--expected` (Phase 3). Also an argument outside what a verb accepts (section 6) | 2 | `never` |
 | `unknown_verb` | A verb outside the caller grammar: `hold-lock`, `copy-make`, a direct production `config-save`, a direct `copy-drop`, `confirm` | 2 | `never` |
-| `unsupported_version` | No version, or one this gate does not serve | 2 | |
+| `unsupported_version` | No version, or one this gate does not serve | 2 | `never` |
 | `forbidden` | Proposing `copy-drop` on another caller's copy (Phase 3) | | |
 | `not_found` | (name only) in the plan. An id that does not exist, for `run`, `source` and `posting` (section 6) | 1 | `never` |
 | `database_missing` | The database file does not exist. Nothing is created | 1 | `never` |
 | `database_unreadable` | The file is not a readable database | 1 | `never` |
-| `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:100-103`) | 3 | `after_lock` |
+| `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:110-113`) | 3 | `after_lock` |
 | `lock_lost` | The run lock was lost during an action (Phase 3). The exit status is not fixed: see section 12 | | |
 | `interface_down` | (name only). An interface that does not answer is reported inside `health`'s answer, not as this error (section 6) | | |
 | `config_invalid` | A configuration text that does not validate; the file is untouched (Phase 3) | | |
@@ -128,7 +133,7 @@ Every answer is one JSON document on stdout:
 `retry` is one of `never`, `after_lock`, `after_deploy`, `later`.
 
 The exit codes are 0 ok, 1 failed, 2 refused by the contract, and 3 busy or lock held.
-The 3 mirrors the command line's own 3 for a held lock (`cli.py:100-103`).
+The 3 mirrors the command line's own 3 for a held lock (`cli.py:110-113`).
 
 An empty cell means the plan does not tie that code to an exit code or a `retry` value.
 "(name only)" means the plan lists the code without describing when it is used. Step 2
@@ -195,7 +200,7 @@ Step 4 is built in two halves, both in `vedetta/api/reads.py`. The first half an
 
 Each cell gives the keys of `data`, then the keys of each entry of a list, or of an object,
 that `data` holds; `effect.lost` names the entries of `lost` inside `effect`. A row with a
-file's name after `config-check` is that file's `effect`.
+file's name after `config-check` adds that file's `effect`.
 
 | Verb | Keys |
 | --- | --- |
@@ -252,7 +257,9 @@ What the keys hold, where the table does not say:
 - **`source ID [--polls N]`.** `polls` is the source's latest polls, newest first.
 - **`postings`.** The selection fields are `scope`, `state`, `q`, `employer`, `place`,
   `label`, `triage`, `skill`, `mode`, `age` and `unseen`, those of the web interface
-  (`facets.Selection`). With none given, the selection is the interface's default:
+  (`facets.Selection`). Each is given as an option of its own name, `--scope all`; a
+  field taking several values is repeated, `--place A --place B`, and `--unseen` takes
+  no value. With none given, the selection is the interface's default:
   `scope` `workable`, `state` `open`. `scope` is one of `workable`, `excluded`, `all`.
   `state` is one of `open`, `closed`, `all`. `mode` takes `remote`, `hybrid`, `onsite`.
   `age` takes `24h`, `3d`, `7d`, `30d`. `triage` takes a stage or `none`. A field or a
@@ -485,16 +492,17 @@ choose.
    in section 4.
 5. **The exit status of `lock_lost`.** The plan's exit codes stop at 3, but it also gives
    exit 4 with `lock_lost` for a lock lost during an action. That 4 is the command line's
-   own (`cli.py:104-114`). Whether the gate passes it on is not stated. No Phase 1 verb can
+   own (`cli.py:114-124`). Whether the gate passes it on is not stated. No Phase 1 verb can
    lose the lock. Needed before Phase 3.
 6. **`interface_down`.** It is in the list, but no verb is described as answering it. An
    interface that does not answer shows inside `health`'s answer.
 7. **`image_id` on the gate-side verbs** (`lock`, `health`, `ledger`), which start no
    container.
-8. **Who fills which field of the envelope.** `seq` (the ledger's), `caller` (the keys
-   file's) and `gate_version` can only come from the gate. The plan does not say what the
-   in-image command puts in them, nor how the gate combines its own fields with the
-   container's answer. Needed by steps 2 and 6.
+8. **Who fills which field of the envelope.** Decided (operator, 2026-12-15), and
+   recorded in section 3: the in-image command puts `null` in `seq`, `caller`,
+   `gate_version` and `image_id` and fills the rest, `elapsed_ms` measured inside it; the
+   gate replaces its four fields and may replace `elapsed_ms` with its own total. The
+   gate's side is built in step 6.
 9. **The answer to a call refused because the ledger cannot be written.** No `seq` exists
    for it.
 10. **How a call names a target** once copies exist, and whether a call that names none

@@ -240,7 +240,7 @@ it already gets.
   never removes a source that is already in the database, so a shorter watchlist on a
   copy of the database does not shorten the run.
 - **Replay:** `vedetta replay DIR`. It runs the **current** adapters on the recorded
-  answers, with no network and no database (`cli.py:491-504`), and says per source
+  answers, with no network and no database (`cli.py:501-514`), and says per source
   `identical`, `differs` (with the lines that differ, and any recorded request the
   adapter no longer asks for) or `not replayable` (`capture.py:343`, `:495-515`). Workday
   turns "Posted 3 days ago" into a date counted from the day it runs, so on a day other
@@ -248,17 +248,17 @@ it already gets.
   says `identical except fields not comparable` (`capture.py:75`, `:498-515`). The exit
   status is 0 only if every source is `identical`.
 - **Guard:** `vedetta replay DIR --guard` also evaluates `boundary.check` on each replayed
-  poll (`cli.py:501-527`): sources it would refuse (R1, R2) and sources it would record
+  poll (`cli.py:511-537`): sources it would refuse (R1, R2) and sources it would record
   `partial` (R3), each on a line of its own; any of them makes the exit status 1. R4
   is reported as not evaluated, because it reads the database
-  (`cli.py:515-518`). A poll the guard refused during `--record` keeps the adapter's own
+  (`cli.py:525-528`). A poll the guard refused during `--record` keeps the adapter's own
   output in its capture, with the refusal beside it, so a later repair can be proven on
   it (`run.py:243-250`, `capture.py:287`).
 - **Where captures live, and that they are never committed.** A capture holds real
   employer data: every request and response of a poll, and what the adapter made of
   them. They are kept on the PC, **outside the repository**. `run --record` refuses a
-  directory inside the project root (`cli.py:75-79`), and one it cannot write to or that
-  already holds captures, before anything is polled (`cli.py:82-85`,
+  directory inside the project root (`cli.py:85-89`), and one it cannot write to or that
+  already holds captures, before anything is polled (`cli.py:92-95`,
   `capture.py:303-336`). That refusal is a convenience, not the protection: under Docker
   the only root the program knows is the container's. The protection is the
   `.gitignore` rule `*.vedetta-capture.json` (`.gitignore:104`), because every file

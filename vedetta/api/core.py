@@ -24,10 +24,10 @@ The contract is `docs/agent-interface.md`; this module holds its sections 3, 4 a
 **What is not fixed here, on purpose.** The contract ties only some error codes to an
 exit status or a `retry` value (its section 4). The others are open (section 12,
 item 4), so `EXIT_FOR_CODE` and `RETRY_FOR_CODE` hold only the filled cells, and
-`exit_status` and `ApiError.as_dict` raise `NotFixed` rather than guess. Who fills
-`seq`, `caller`, `gate_version` and `image_id` inside the image is open too (section
-12, items 7 and 8), so `envelope` takes every one of them from its caller and has no
-default for any.
+`exit_status` and `ApiError.as_dict` raise `NotFixed` rather than guess. `seq`,
+`caller`, `gate_version` and `image_id` are the gate's: inside the image the command
+puts `null` in them (section 12, item 8, operator 2026-12-15), and `envelope` takes
+every one of them from its caller, with no default for any.
 """
 from __future__ import annotations
 
@@ -70,7 +70,8 @@ EXIT_BUSY = 3
 
 # Only the cells section 4 fills. A code absent here has no exit status or `retry`
 # value yet: section 12, item 4. `bad_request`, `unknown_verb`, `not_found` and
-# `internal` were filled by the operator on 2026-12-15.
+# `internal` were filled by the operator on 2026-12-15, and so was the `retry` of
+# `unsupported_version`.
 EXIT_FOR_CODE = {
     "bad_request": EXIT_REFUSED,
     "unknown_verb": EXIT_REFUSED,
@@ -85,6 +86,7 @@ EXIT_FOR_CODE = {
 RETRY_FOR_CODE = {
     "bad_request": "never",
     "unknown_verb": "never",
+    "unsupported_version": "never",
     "not_found": "never",
     "database_missing": "never",
     "database_unreadable": "never",
