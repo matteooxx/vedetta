@@ -281,6 +281,10 @@ class Recorder:
             "captured_on": captured_on,
             "source": source,
             "known_keys": sorted(known_keys) if known_keys is not None else None,
+            # An input of the poll like the two around it (`Adapter.open_keys`).
+            # Absent from captures made before it existed: replayed as not given.
+            "open_keys": (sorted(opened) if (opened := getattr(
+                adapter, "open_keys", None)) is not None else None),
             "detail_budget": detail_budget,
             "exchanges": transport.exchanges,
             "result": result_record(items, adapter, error),
@@ -478,6 +482,8 @@ def _replay_capture(document: dict, name: str, today: str | None) -> ReplayOutco
     adapter = adapter_cls()
     transport = ReplayTransport(document["exchanges"])
     adapter.transport = transport
+    opened = document.get("open_keys")
+    adapter.open_keys = set(opened) if opened is not None else None
     known = document.get("known_keys")
     items, error = None, None
     try:

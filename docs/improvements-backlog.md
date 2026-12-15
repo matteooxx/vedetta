@@ -1800,7 +1800,7 @@ one entry each.
 R1 (`boundary.py:154`) looks only at the items that are not re-sightings. Two things
 therefore still merge with no error and no note. A new opening that reuses a key already
 on record arrives as an item with a title, finds that key through `reconcile`'s first
-rule (`run.py:327-336`) and is read as the old posting. And two postings carrying one
+rule (`run.py:341-350`) and is read as the old posting. And two postings carrying one
 **fallback** key - Workday builds the key from the title when an entry has no path
 (`_key`, `workday.py:361-381`) - with the same title, location and url are the same shape to R1
 (`boundary.py:166-170` compares sets of shapes) and are merged, which is right if they
@@ -1841,7 +1841,7 @@ code change.
 ### D23 — 150 of 2,744 past polls returned more items than sightings were written, and the dropped duplicates are not stored **open, found 2026-12-08**
 
 Measured read-only on a copy of production while building R1. A sighting is unique per
-run, source and key and is written with `INSERT OR IGNORE` (`run.py:418`), so an item
+run, source and key and is written with `INSERT OR IGNORE` (`run.py:432`), so an item
 repeating a key costs nothing and leaves no trace. Whether any of the dropped copies
 differed in content - which is what R1 would call a collision - cannot be known from the
 data. None of the 35 captures of the record run has a repeated key, so today there is
@@ -1865,8 +1865,8 @@ Greenhouse, SmartRecruiters, Ashby and Workday skip a record without its key, co
 one note and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
 `ashby.py:79-88`, `120-135`, `workday.py:87-98`, `126-141`), and raise only when every
 record is keyless. A poll marked
-incomplete is recorded `partial` (`run.py:280`), and `close_missing` closes nothing for an
-employer with a `partial` poll (`run.py:516-517`). So a board that serves one keyless
+incomplete is recorded `partial` (`run.py:294`), and `close_missing` closes nothing for an
+employer with a `partial` poll (`run.py:530-531`). So a board that serves one keyless
 posting on **every** poll reads SHORT every day, and nothing of that employer is closed
 for as long as it lasts.
 
@@ -1995,10 +1995,10 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
   while no adapter reads a cookie; an adapter that does cannot be proven by replay until
   this changes.
 - **A capture does not store the R3 verdict.** It stores the adapter's result and the
-  refusal, if any (`capture.py:272-290`); R3 is computed again at replay from the
+  refusal, if any (`capture.py:272-294`); R3 is computed again at replay from the
   recorded known keys. So a capture says nothing of what the runner decided at the time.
 - **`run.poll`'s generic `except` writes the full exception message** into
-  `source_poll.error` (`run.py:257-262`), which can carry a path. Pre-existing, not
+  `source_poll.error` (`run.py:271-276`), which can carry a path. Pre-existing, not
   introduced by this work; the guard's own messages quote keys cut to 60 characters
   (`boundary.py:88`) for the same reason.
 
@@ -2022,7 +2022,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
 - **The run lock did not last a first reading: closed 2026-12-09, deployed
   2026-12-09.** The lock is now stale 30 minutes after its last refresh, not its start
   (`runlock.py:107-119`); every request a run sends refreshes it, at most once a
-  minute (`run.py:191`, `base.py:315-316`, `runlock.py:221-227`),
+  minute (`run.py:204`, `base.py:323-324`, `runlock.py:221-227`),
   so no silent stretch can reach 30 minutes but one request hanging that long. The
   holder is known by a random token, not a pid; a new lock is linked into place whole,
   a refresh or a take-over replaces it whole, and a take-over is claimed by a marker
@@ -2030,7 +2030,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   exactly one wins (`:166-190`). A holder that finds the lock no longer its own
   stops at its next request (`LockLost`, `:80`): the run is marked failed with
   the reason, its finished polls stay, no digest is composed for it, the command exits
-  4 (`run.py:946-967`). Release removes the lock only if it is still ours
+  4 (`run.py:960-981`). Release removes the lock only if it is still ours
   (`runlock.py:251-271`), read before it is moved aside, so a lock already taken
   over is never away for a moment in which a third run could start (`:256`). A
   holder silent past the stale window that finds the lock gone stops rather than put
@@ -2040,9 +2040,9 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   contender that died after claiming its marker otherwise refused every later start
   for good. A FRESH marker of a dead claimant still costs up to 30 minutes of refused
   starts, then is cleared. `relabel` and `backfill-text` refresh the lock per posting
-  (`run.py:847`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
+  (`run.py:861`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
   if it is lost; `vedetta run` names the stopped run and `vedetta digest --run N`,
-  which rebuilds it (`run.py:966`). A lock of the version before is judged by its
+  which rebuilds it (`run.py:980`). A lock of the version before is judged by its
   start, as it was. Tests: `tests/test_runlock.py`. What it was: `runlock.STALE_AFTER` was 30
   minutes counted from the lock's `started_at`, never refreshed. A
   first reading of the measured board took 80 minutes on the trial of 2026-12-09 (about
@@ -2088,7 +2088,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   (`adding-an-adapter.md`, "What a lag can cost an `ok` poll"). A third, that a posting on the richer view only is collected only when that
   view answers start 0, is mostly closed: the top is asked again, up to eight times, at the end
   of a walk that never read it on the fullest view, and a poll that still has not, with
-  a posting on record unseen, is SHORT - which happens on any day a posting on record
+  an open posting on record unseen, is SHORT - which happens on any day a posting on record
   was taken down, so on most days: in the reviewer's stand-in walks at k 4, with the
   richer view answering 30 of 100 requests, 24 polls in 100 with three re-asks and 3 to
   4 in 100 with eight (at half the requests, 6 and 0); with views more than a page
@@ -2106,9 +2106,18 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   holding the postings just taken down, not from a fuller current one. When the eight
   re-asks never meet a stale answer, the postings on record not seen are exactly the
   taken-down ones, and the poll is SHORT: that day's closures, the right ones included,
-  wait a day. In stand-in walks with stale answers only deep in the walk, 22 of
+  wait for the next whole poll. In stand-in walks with stale answers only deep in the walk, 22 of
   the 23 that met one ended so; with the rhythm measured, none. How often the board does it is unmeasured:
   two polls, neither hit it.
+- **Closed postings counted as unseen: fixed 2026-12-15, not deployed.** The top's check
+  counted every key ever recorded, closed ones included, so after the first closures it
+  could never find none, and over half its number was closed postings (measured in
+  production run 96: 204 of 371 were closed; 167 were open); it now counts only keys with
+  an open posting (`run.open_keys`, `Adapter.open_keys`). Open postings gone from the
+  board are still counted, so this alone is not expected to end the daily SHORT. A SHORT
+  poll closes nothing for that employer, so open postings gone from the board accumulate
+  until the next whole poll (167 in run 96, above the 41 to 113 newly absent in any
+  single day): the count is not a day's.
 - **The rate of change, for the record (2026-12-09):** 6 postings added and 5 taken
   down in about 90 minutes between the two polls of the trial; 3 taken down early in the
   first walk.

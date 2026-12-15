@@ -51,8 +51,8 @@ RECENT = 4
 # How many times the top of the listing is asked again at the end of a walk that
 # never read it on an answer with the largest count (`_list`). With such answers a
 # share p of requests, the chance none is met at the top is (1-p)^(1+TOP_AGAIN) - the
-# walk's first page and the re-asks - and each miss with a posting on record unseen
-# (any closure) makes the poll SHORT: at p 0.3 about 24 polls in 100 with 3, 3 to 4
+# walk's first page and the re-asks - and each miss with an open posting on record
+# unseen (any closure) makes the poll SHORT: at p 0.3 about 24 polls in 100 with 3, 3 to 4
 # with 8, at the cost of under one request on average.
 TOP_AGAIN = 8
 # Listing requests per poll, back-offs included: the 260 of a steady walk of the
@@ -288,7 +288,7 @@ class EightfoldAdapter(Adapter):
         # by an `ok` poll. So the top is asked again, a few times, until an answer
         # carries the largest count. The larger count may instead be a stale copy still
         # holding postings taken down further down: the re-asks then find nothing new,
-        # those postings are the ones on record unseen, and the poll is SHORT for
+        # those postings are the open ones on record unseen, and the poll is SHORT for
         # nothing (backlog D31).
         for _ in range(TOP_AGAIN):
             if max(tops) >= max(counts):
@@ -304,8 +304,19 @@ class EightfoldAdapter(Adapter):
         if max(tops) < max(counts) or max(counts) - min(counts) > PAGE:
             # Still not read - or the fuller view is richer than one page, so its top
             # page does not hold all of what it alone has. Only a posting recorded
-            # earlier and not read now is at stake; with none, the poll is whole.
-            missing = sorted(set(known) - set(seen))
+            # earlier, still open, and not read now is at stake; with none, the poll
+            # is whole. A closed posting is not: an `ok` poll cannot close it again.
+            # Until 2026-12-15 closed ones were counted too (`known`), so after the
+            # first closures the escape could never fire, and over half the number said
+            # was closed postings (measured, production run 96: 204 of 371 were closed;
+            # 167 were open). Open postings gone from the board are still counted, so
+            # this alone is not expected to end the daily SHORT (backlog D31). A SHORT
+            # poll closes nothing for that employer, so open postings gone from the
+            # board accumulate until the next whole poll (167 in run 96, above the 41 to
+            # 113 newly absent in any single day): the count is not a day's. `open_keys`
+            # None, not given: every known key, as before.
+            on_record = known if self.open_keys is None else self.open_keys
+            missing = sorted(set(on_record) - set(seen))
             if missing:
                 self.note(
                     f"the top of the board's fullest view ({max(counts)} postings) "

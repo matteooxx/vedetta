@@ -158,6 +158,19 @@ def known_keys(conn, source_id: int) -> set[str]:
         "SELECT DISTINCT platform_key FROM sighting WHERE source_id=?", (source_id,))}
 
 
+def open_keys(conn, source_id: int) -> set[str]:
+    """The subset of `known_keys` with at least one sighting whose posting is open.
+
+    EXISTS rather than a join: a posting has many sightings, and one key may have been
+    sighted under more than one posting; a key counts as open if ANY of them is. That
+    errs the safe way: a key counted open that is not can only keep a poll partial."""
+    return {r[0] for r in conn.execute(
+        """SELECT DISTINCT s.platform_key FROM sighting s
+           WHERE s.source_id=? AND EXISTS (
+             SELECT 1 FROM posting p WHERE p.id = s.posting_id AND p.closed_run IS NULL)""",
+        (source_id,))}
+
+
 def poll(conn, run_id: int, source: dict, seeding: bool = False,
          reporter=None, recorder=None) -> tuple[str, list, str | None]:
     """Poll one source. Returns (outcome, items, note).
@@ -210,6 +223,7 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
                 reporter.progress(employer, done, total, what)
 
         keys = known_keys(conn, source["id"])
+        adapter.open_keys = open_keys(conn, source["id"])
         items = adapter.fetch(
             source,
             known_keys=keys,

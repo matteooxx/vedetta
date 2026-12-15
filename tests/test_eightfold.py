@@ -450,12 +450,14 @@ class TwoViews:
 EVERY_ID = {str(i) for i in range(1, 60_000)}
 
 
-def walk(world, known=None):
+def walk(world, known=None, open_keys=None):
     """One poll of `world`. On record: the poorer view as it was before the walk,
-    unless `known` says otherwise. Details answer 404 and are read without budget,
-    so nothing is deferred and `incomplete` speaks of the listing alone."""
+    unless `known` says otherwise; `open_keys` as the runner sets it (None: not
+    given). Details answer 404 and are read without budget, so nothing is deferred
+    and `incomplete` speaks of the listing alone."""
     adapter = ef.EightfoldAdapter()
     adapter.transport = httpx.MockTransport(world)
+    adapter.open_keys = open_keys
     items = adapter.fetch(dict(SOURCE), known_keys=world.recorded if known is None
                           else known, detail_budget=None)
     collected = {int(p.platform_key) for p in items}
@@ -584,6 +586,205 @@ def test_a_top_that_cannot_be_read_in_full_with_postings_on_record_unseen_is_par
         "the top of the board's fullest view (60 postings) could not be read in full, "
         "and 2 posting(s) on record were not seen; the newest may be among them, so "
         "nothing is closed from this poll"]
+
+
+# --- the top's check counts open postings only (backlog D31) ----------------------
+#
+# The walk of the test above: sixty on record, twelve taken down from the top after
+# the first page, two of them - 49 and 50 - never read. What changes below is only
+# which of the sixty are still open.
+
+def _top_unreadable():
+    return TwoViews(60, 0, lambda i: False,
+                    {1: lambda w, start: [w.remove(0) for _ in range(12)]})
+
+
+ALL_SIXTY = {str(i) for i in range(1, 61)}
+NEVER_READ = {"49", "50"}
+
+
+def test_closed_postings_unseen_at_an_unreadable_top_leave_the_poll_whole(sleeps):
+    """The two never read are closed already: an `ok` poll cannot close them again,
+    so nothing is at stake and the poll is whole - the escape the check has."""
+    world = _top_unreadable()
+    adapter, collected, _stable = walk(world, known=ALL_SIXTY)
+    assert ALL_SIXTY - {str(i) for i in collected} == NEVER_READ    # precondition
+    assert adapter.incomplete, "precondition: with every key open the poll is SHORT"
+
+    world = _top_unreadable()
+    adapter, collected, _stable = walk(world, known=ALL_SIXTY,
+                                       open_keys=ALL_SIXTY - NEVER_READ)
+    assert ALL_SIXTY - {str(i) for i in collected} == NEVER_READ
+    assert not adapter.incomplete, adapter.notes
+    assert adapter.notes == []
+
+
+def test_no_open_posting_on_record_at_an_unreadable_top_leaves_the_poll_whole(sleeps):
+    """Every posting on record is closed: `open_keys` is given and empty, which is
+    not "not given" - nothing open is at stake, so the poll is whole, not checked
+    against every known key."""
+    world = _top_unreadable()
+    adapter, collected, _stable = walk(world, known=ALL_SIXTY, open_keys=set())
+    assert ALL_SIXTY - {str(i) for i in collected} == NEVER_READ    # precondition
+    assert not adapter.incomplete, adapter.notes
+    assert adapter.notes == []
+
+
+def test_an_open_posting_unseen_at_an_unreadable_top_still_makes_the_poll_partial(
+        sleeps):
+    """One of the two never read is closed, the other still open: that one could be
+    at the top of a view never read, so the poll is SHORT and the note counts it -
+    and only it."""
+    world = _top_unreadable()
+    adapter, _collected, _stable = walk(world, known=ALL_SIXTY,
+                                        open_keys=ALL_SIXTY - {"49"})
+    assert adapter.incomplete
+    assert adapter.notes == [
+        "the top of the board's fullest view (60 postings) could not be read in full, "
+        "and 1 posting(s) on record were not seen; the newest may be among them, so "
+        "nothing is closed from this poll"]
+
+
+def test_a_closed_posting_back_on_the_board_is_resighted_not_read_again(sleeps):
+    """`open_keys` is for the top's check only. A closed posting back on the listing
+    is still a key on record: re-sighted from the listing, no advert asked, so the
+    runner finds it by its key and reopens it (`run.reconcile`, rule 1)."""
+    board = Board(12)
+    adapter = ef.EightfoldAdapter()
+    adapter.transport = httpx.MockTransport(board)
+    adapter.open_keys = {str(n) for n in range(1, 12)}          # 12 is closed
+    items = adapter.fetch(dict(SOURCE), known_keys={str(n) for n in range(1, 13)},
+                          detail_budget=150)
+    back = [i for i in items if i.platform_key == "12"]
+    assert len(back) == 1 and back[0].resighting
+    assert board.detailed() == []
+    assert not adapter.incomplete and adapter.notes == []
+
+
+# --- the same, through the runner and its database ---------------------------------
+
+def _source_with_history(conn, closed: set[str]) -> dict:
+    """An Eightfold source that has recorded ALL_SIXTY, each its own posting, the
+    ones in `closed` closed since. Returns the source as the runner reads it."""
+    conn.execute("INSERT INTO employer (id, key, display_name, channel, enabled) "
+                 "VALUES (70, 'bottega', 'Bottega', 'private', 1)")
+    conn.execute("INSERT INTO source (id, employer_id, platform, identifier, "
+                 "endpoint, params, enabled, verified_on) VALUES (70, 70, "
+                 "'eightfold', 'bottega', ?, ?, 1, '2026-01-01')",
+                 (f"https://{HOST}/careers", json.dumps({"domain": "bottega.invalid"})))
+    conn.commit()
+    earlier = run_mod.start_run(conn, trigger="test", seeding=True)
+    for key in sorted(ALL_SIXTY, key=int):
+        posting = conn.execute(
+            "INSERT INTO posting (employer_id, title, title_norm, first_seen_run, "
+            "last_seen_run, closed_run) VALUES (70, ?, ?, ?, ?, ?)",
+            (f"Role {key}", f"role {key}", earlier, earlier,
+             earlier if key in closed else None)).lastrowid
+        conn.execute("INSERT INTO sighting (run_id, source_id, posting_id, "
+                     "platform_key, content_hash) VALUES (?, 70, ?, ?, 'h')",
+                     (earlier, posting, key))
+    run_mod.finish_run(conn, earlier)
+    conn.commit()
+    return run_mod.verified_sources(conn)[0]
+
+
+def _poll(tmp_path, closed):
+    conn = db_mod.connect(tmp_path / "t.db")
+    source = _source_with_history(conn, closed)
+    recorder = capture.Recorder(tmp_path / "captures",
+                                inner=httpx.MockTransport(_top_unreadable()))
+    run_id = run_mod.start_run(conn, trigger="test", seeding=False)
+    outcome, items, note = run_mod.poll(conn, run_id, source, recorder=recorder)
+    stored = conn.execute("SELECT outcome, note FROM source_poll WHERE run_id=?",
+                          (run_id,)).fetchone()
+    conn.close()
+    assert tuple(stored) == (outcome, note)
+    return outcome, note, recorder
+
+
+def test_the_runner_leaves_closed_postings_out_of_the_tops_check(tmp_path, sleeps):
+    outcome, note, _recorder = _poll(tmp_path, closed=NEVER_READ)
+    assert (outcome, note) == ("ok", None)
+
+
+def test_the_runner_still_makes_a_poll_partial_for_an_open_posting_unseen(
+        tmp_path, sleeps):
+    outcome, note, _recorder = _poll(tmp_path, closed={"49"})
+    assert outcome == "partial"
+    assert note == (
+        "the top of the board's fullest view (60 postings) could not be read in full, "
+        "and 1 posting(s) on record were not seen; the newest may be among them, so "
+        "nothing is closed from this poll")
+
+
+def test_a_poll_that_left_closed_postings_out_replays_identical(tmp_path, sleeps):
+    """The open keys are an input of the poll: the capture keeps them, and replay
+    hands them back, or it would replay this poll SHORT and call the adapter
+    changed."""
+    outcome, _note, recorder = _poll(tmp_path, closed=NEVER_READ)
+    assert outcome == "ok"
+    document = json.loads(recorder.written[0].read_text(encoding="utf-8"))
+    assert set(document["open_keys"]) == ALL_SIXTY - NEVER_READ
+    assert set(document["known_keys"]) == ALL_SIXTY
+    replayed = capture.replay_capture(document, "eightfold")
+    assert replayed.status == "identical", replayed.details
+
+
+def test_a_capture_without_open_keys_replays_as_before(tmp_path, sleeps):
+    """A capture made before `open_keys` existed has none: replayed as not given,
+    every known key open, which is how it was recorded."""
+    _outcome, _note, recorder = _poll(tmp_path, closed=NEVER_READ)
+    document = json.loads(recorder.written[0].read_text(encoding="utf-8"))
+    del document["open_keys"]
+    replayed = capture.replay_capture(document, "eightfold")
+    assert replayed.status == "differs"
+    assert replayed.details == [
+        "notes: stored [], replayed [\"the top of the board's fullest view (60 "
+        "postings) could not be read in full, and 2 posting(s) on record were not "
+        "seen; the newest may be among them, so nothing is closed from this poll\"]",
+        "incomplete: stored false, replayed true"], replayed.details
+
+
+def test_open_keys_count_each_key_once_and_open_if_any_posting_is(tmp_path):
+    """Sightings to postings is many to one, and one key may have been sighted under
+    two postings: the open keys are DISTINCT, open when ANY posting of the key is,
+    a subset of the known keys, and the two differ by exactly the closed-only keys."""
+    conn = db_mod.connect(tmp_path / "t.db")
+    conn.execute("INSERT INTO employer (id, key, display_name) VALUES (1, 'bottega', "
+                 "'Bottega')")
+    for sid in (1, 2):
+        conn.execute("INSERT INTO source (id, employer_id, platform, identifier) "
+                     "VALUES (?, 1, 'eightfold', ?)", (sid, f"bottega-{sid}"))
+    runs = [run_mod.start_run(conn, trigger="test", seeding=False) for _ in range(2)]
+
+    def posting(closed):
+        return conn.execute(
+            "INSERT INTO posting (employer_id, title, title_norm, first_seen_run, "
+            "last_seen_run, closed_run) VALUES (1, 'Role', 'role', ?, ?, ?)",
+            (runs[0], runs[1], runs[1] if closed else None)).lastrowid
+
+    def sight(run, source, posting_id, key):
+        conn.execute("INSERT INTO sighting (run_id, source_id, posting_id, "
+                     "platform_key, content_hash) VALUES (?, ?, ?, ?, 'h')",
+                     (run, source, posting_id, key))
+
+    open_one, closed_one = posting(False), posting(True)
+    for run in runs:
+        sight(run, 1, open_one, "a")            # open, sighted twice
+        sight(run, 1, closed_one, "b")          # closed, sighted twice
+    sight(runs[0], 1, posting(True), "c")       # closed first ...
+    sight(runs[1], 1, posting(False), "c")      # ... then under an open one
+    sight(runs[0], 1, posting(False), "d")      # open first ...
+    sight(runs[1], 1, posting(True), "d")       # ... then under a closed one
+    sight(runs[0], 2, posting(False), "e")      # open, another source
+    conn.commit()
+
+    known = run_mod.known_keys(conn, 1)
+    opened = run_mod.open_keys(conn, 1)
+    conn.close()
+    assert known == {"a", "b", "c", "d"}
+    assert opened == {"a", "c", "d"}
+    assert opened <= known and known - opened == {"b"}
 
 
 def test_a_walk_begun_on_the_poorer_view_is_not_called_short(sleeps):

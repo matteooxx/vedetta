@@ -152,6 +152,14 @@ class Adapter:
     # exactly as it always has; set, it is handed to `httpx.Client` as `transport=`
     # so a poll can be recorded, and a recording replayed with no network at all.
     transport: httpx.BaseTransport | None = None
+    # The keys of ``known_keys`` whose posting is still open - not yet closed by
+    # `run.close_missing` - set by the runner per poll beside ``known_keys``. None,
+    # every caller but the runner, means not given: every known key is taken as open.
+    # Read only where a posting absent from the listing matters because an `ok` poll
+    # would close it (Eightfold's top-of-board check, `eightfold._list`); never for
+    # "still there, not re-read", which stays on ``known_keys``, closed keys included,
+    # so that a closed posting coming back is re-sighted and reopened.
+    open_keys: set[str] | None = None
 
     def __init__(self, timeout: float = 25.0):
         self.timeout = timeout

@@ -145,7 +145,7 @@ class SmartRecruitersAdapter(Adapter):
         * an `int`, which includes a 200 whose body would not parse - that is a 200
           that held no advert, not a silence;
         * `None`, and only this, when the transport failed on the last attempt and
-          `retrying` raised `AdapterError` (`base.py:384-385`), so that no response
+          `retrying` raised `AdapterError` (`base.py:392-393`), so that no response
           was ever in hand.
 
         Nothing here decides what a status means. A caller that re-reads adverts has
@@ -186,7 +186,7 @@ class SmartRecruitersAdapter(Adapter):
         of this platform now retries a detail that drops the connection or answers
         5xx, and stops after ONE request on a 429 with no `Retry-After` - which is a
         refusal rather than a throttle - leaving the note that says so
-        (`base.py:394-412`).
+        (`base.py:402-420`).
 
         `AdapterError` is caught for the reason Workday catches it
         (`workday.py:325`): `retrying` raises once the attempts are spent, and letting
