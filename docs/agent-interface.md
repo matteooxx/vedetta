@@ -109,7 +109,7 @@ Every answer is one JSON document on stdout:
 | `not_found` | (name only) | | |
 | `database_missing` | The database file does not exist. Nothing is created | 1 | `never` |
 | `database_unreadable` | The file is not a readable database | 1 | `never` |
-| `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:99-102`) | 3 | `after_lock` |
+| `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:100-103`) | 3 | `after_lock` |
 | `lock_lost` | The run lock was lost during an action (Phase 3). The exit status is not fixed: see section 12 | | |
 | `interface_down` | (name only). An interface that does not answer is reported inside `health`'s answer, not as this error (section 6) | | |
 | `config_invalid` | A configuration text that does not validate; the file is untouched (Phase 3) | | |
@@ -126,7 +126,7 @@ Every answer is one JSON document on stdout:
 `retry` is one of `never`, `after_lock`, `after_deploy`, `later`.
 
 The exit codes are 0 ok, 1 failed, 2 refused by the contract, and 3 busy or lock held.
-The 3 mirrors the command line's own 3 for a held lock (`cli.py:99-102`).
+The 3 mirrors the command line's own 3 for a held lock (`cli.py:100-103`).
 
 An empty cell means the plan does not tie that code to an exit code or a `retry` value.
 "(name only)" means the plan lists the code without describing when it is used. Step 2
@@ -340,7 +340,7 @@ choose.
    in section 4.
 5. **The exit status of `lock_lost`.** The plan's exit codes stop at 3, but it also gives
    exit 4 with `lock_lost` for a lock lost during an action. That 4 is the command line's
-   own (`cli.py:103-113`). Whether the gate passes it on is not stated. No Phase 1 verb can
+   own (`cli.py:104-114`). Whether the gate passes it on is not stated. No Phase 1 verb can
    lose the lock. Needed before Phase 3.
 6. **`interface_down`.** It is in the list, but no verb is described as answering it. An
    interface that does not answer shows inside `health`'s answer.

@@ -1158,7 +1158,7 @@ rather than a second defect. `active_sources` requires `enabled = 1 AND verified
 NULL` (`run.py:58-64`), so an unverified source is never polled: it produces no error line
 and no empty poll. It does not therefore go quiet. The employer now has no source that is
 both enabled and verified, so `unwatched` lists it (`run.py:68-84`), and that list reaches
-both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:196`,
+both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:146`,
 `templates/dashboard.html:59`). Its docstring states the rule this satisfies: *an employer
 we cannot watch must appear as 'unwatched', never as 'nothing new'.*
 
@@ -2004,8 +2004,8 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
 
 ### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
 
-`vedetta/web/app.py:264-295`: the route builds the adapter and calls
-`adapter_cls().fetch(source)` (`app.py:289`), outside `run.poll`, so nothing from
+`vedetta/web/app.py:214-245`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:239`), outside `run.poll`, so nothing from
 `boundary.check` applies to what it shows: a key collapse reads as a longer list of
 titles, and a keyless response reads as a short one. It already records nothing and
 discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
@@ -2185,8 +2185,8 @@ the arbiter left open, and a final plan that passed review. Nothing is built.
 - **A fact the arbiter verified in the code, which holds at commit `db3d615`.** The
   interface has no
   authentication, and its actions work for whoever reaches it: nothing is checked before
-  a run is started (`vedetta/web/app.py:399-425`), a relabel (`app.py:487-500`) or a
-  configuration save (`app.py:335-376`). That is why the "Deliberately not doing" row on
+  a run is started (`vedetta/web/app.py:349-375`), a relabel (`app.py:437-450`) or a
+  configuration save (`app.py:285-326`). That is why the "Deliberately not doing" row on
   authentication holds only while the private network is the only way in, and why the
   design below does not put the agents' surface in the interface. The row still says what
   is true and is unchanged.

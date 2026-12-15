@@ -33,6 +33,7 @@ from . import run as run_mod
 from .adapters import capture as capture_mod
 from .digest import dispatch as dispatch_mod
 from .digest import outbox, rebuild
+from .digest import status as status_mod
 from .runlock import LockLost, RunInProgress, acquire
 
 
@@ -151,31 +152,15 @@ def cmd_digest(args) -> int:
     cfg = _load(args)
     conn = db_mod.connect(cfg.db_path)
     if args.list:
-        rows = conn.execute(
-            "SELECT r.id, r.started_at, r.trigger, r.digest_sent, r.seeding, "
-            "       (SELECT COUNT(*) FROM posting p WHERE p.first_seen_run = r.id) "
-            "         AS first_seen, "
-            "       (SELECT COUNT(*) FROM posting p WHERE p.first_seen_run = r.id "
-            "          AND p.workable = 1) AS workable "
-            "FROM run r WHERE r.state = 'finished' ORDER BY r.id").fetchall()
-        queued = {p.run_id for p in outbox.pending(cfg.db_path)}
+        rows = status_mod.finished_runs(conn)
+        queued = status_mod.queued_runs(cfg.db_path)
         print(f"{'run':>4}  {'started':<20} {'trigger':<9} {'first seen':>10} "
               f"{'workable':>9}  digest")
         lost = []
         for row in rows:
-            if row["digest_sent"]:
-                state = "sent"
-            elif row["id"] in queued:
-                state = "queued"
-            elif row["seeding"]:
-                # A seeding run reports nothing by design: it is somebody's back
-                # catalogue. Calling that a loss would bury the real ones.
-                state = "seeded, by design"
-            elif row["first_seen"]:
-                state = "NEVER REPORTED"
+            state = status_mod.classify(row, queued)
+            if state == status_mod.NEVER_REPORTED:
                 lost.append(row)
-            else:
-                state = "nothing to report"
             print(f"{row['id']:>4}  {row['started_at'][:19]:<20} "
                   f"{row['trigger']:<9} {row['first_seen']:>10} "
                   f"{row['workable']:>9}  {state}")
