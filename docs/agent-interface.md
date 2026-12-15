@@ -107,8 +107,8 @@ Every answer is one JSON document on stdout:
 | `unsupported_version` | No version, or one this gate does not serve | 2 | |
 | `forbidden` | Proposing `copy-drop` on another caller's copy (Phase 3) | | |
 | `not_found` | (name only) | | |
-| `database_missing` | The database file does not exist. Nothing is created | | |
-| `database_unreadable` | The file is not a readable database | | |
+| `database_missing` | The database file does not exist. Nothing is created | 1 | `never` |
+| `database_unreadable` | The file is not a readable database | 1 | `never` |
 | `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:99-102`) | 3 | `after_lock` |
 | `lock_lost` | The run lock was lost during an action (Phase 3). The exit status is not fixed: see section 12 | | |
 | `interface_down` | (name only). An interface that does not answer is reported inside `health`'s answer, not as this error (section 6) | | |
@@ -326,7 +326,9 @@ choose.
 
 1. **A read that meets another one in flight** across the host: does it wait (up to the
    read timeout) or get refused `busy`? Is the minimum interval between reads also applied
-   across the host? Needed by step 6.
+   across the host? Needed by step 6. Today a transient `database is locked` from SQLite
+   answers `database_unreadable`; separating it into `busy` is decided with this point
+   (operator, 2026-12-15).
 2. **The read timeout and the answer-size cap:** code constants or manifest parameters?
    Needed by step 6.
 3. **A ledger chain that does not verify:** does the gate refuse calls? (An unwritable
