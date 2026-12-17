@@ -2069,6 +2069,10 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   row; nothing faster was tried. The trial of 2026-12-09 answered whether it holds: a
   first reading of 267 listing requests and 2,120 details at that pace, 80 minutes,
   met one refusal, the expected first; the daily poll after it, 267 and 6, the same.
+  **1.0 s by the operator's decision of 2026-12-17, not deployed:** two polls by day on a
+  copy, one at each pace: at 1.0 s, 259 listing requests in 6 minutes and 150 details,
+  589 s in all, every one of the 409 answers 200 and none a 429; at 1.5 s, 281 listing
+  requests had taken 9 minutes. One trial at 1.0 s, by day; nothing faster was tried.
 - **Two views, measured 2026-12-08: decided and built the same day.** Seven listing
   requests of one client, 3 s apart, read `count` N, N, N, N+4, N, N+4, N+4: the board
   serves two views of the same list, one with four more postings at the top. A rule
@@ -2118,6 +2122,80 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   poll closes nothing for that employer, so open postings gone from the board accumulate
   until the next whole poll (167 in run 96, above the 41 to 113 newly absent in any
   single day): the count is not a day's.
+- **The board serves snapshots; a walk that meets a switch is read again: built
+  2026-12-17, not deployed.** Measured 2026-12-16, the first listing page asked once a
+  minute for two hours around the daily run: `count` and the first page changed only at
+  multiples of ten minutes and held in between - a snapshot replaced every ten minutes -
+  and no old and new answers were seen interleaved at that hour, against the hypothesis
+  of 2026-12-15; the changes were clean switches (one went back by one). The daily poll
+  lasts about 12 minutes (706 s and 725 s on 2026-12-16 and 2026-12-17), so it crosses a
+  switch: on 2026-12-16 one took 13 postings down mid-poll, the top's check made it SHORT,
+  and nothing was closed. Every poll since 2026-12-15 is SHORT, and the open postings on
+  record grow (2,292 against about 2,080 on the board). Now a walk in which 16 answers in a
+  row (`SWITCH_RUN`) carry a `count` no earlier answer of it carried is dropped, and the
+  listing is read again from the top on the new snapshot, once (`_switched`, `_restart`
+  in `eightfold.py`), and a note says the listing was read again. The walk read again
+  keeps two things of the dropped walk. Its tops, the counts it read at start 0: without
+  them the rhythm measured on 2026-12-09 - a stale copy in the first twelve answers,
+  stale answers again later - ended SHORT where it had ended whole, and with them it ends
+  whole again, at 294 listing requests instead of 267, collecting exactly the current
+  list (`test_the_rhythm_of_2026_12_09_still_ends_whole`). And the open postings on
+  record it read: they count as seen and come back re-sighted, never read as new, never
+  closed by that poll, never counted against `count`. Two reviews on 2026-12-17 found
+  that less was not safe. Without them, a posting on record taken down at the switch and
+  put back while the walk was read again, where that walk did not read it again - its
+  top not asked again because the count was among the tops, or its place already passed
+  - was closed while on the board: taken off the top and put back with another count,
+  from mid-list to the top, back at its own place
+  (`test_a_posting_taken_down_and_put_back_is_not_closed`).
+  Carrying only the first page read at each top, tried first, still closed a posting on
+  the board in 74 of the 96 put-back stand-in polls below, and in 24 with views
+  alternating. A posting taken down at the switch that the dropped walk had read is not
+  closed by that poll: it stays open as long as some answer still holds it, as with the
+  code before (the fourth review modelled six days: the same closing day as the code
+  before). **Against the code before the restart (6e131e8) - accepted by the operator,
+  2026-12-17, within these bounds.** With one switch per walk, and with switches ten
+  minutes apart as measured, the fourth review's 11,448 stand-in cases found none worse
+  than the code before. This change's own stand-in suite, 739 polls judged at the same
+  moment - the board when the longer of the two polls is over - SHORT / `ok` missing a
+  posting on the board, before and now: clean switches
+  (81) 34 / 0 and 7 / 0, and one before that raised "listing stopped"; two switches
+  (15) 15 / 0 and 12 / 0; the rhythm of 2026-12-09 (21) 0 / 0 and 0 / 0; stale runs
+  (34) 31 / 0 and 16 / 0; views alternating 1 to 12 apart (480) 36 / 0 and 28 / 0;
+  postings put back off the top with another count (48) 0 / 0 and 0 / 0, from mid-list
+  to the top (12) 0 / 7 and 0 / 7, at their own place (36) 0 / 16 and 0 / 12; postings
+  added at the top (12) 0 / 0 and 0 / 0. In this suite none is SHORT where the old was
+  whole and none misses a posting the old collected; the misses left under both are
+  postings put back at a place the walk had already passed while they were away. With
+  several switches within one walk - not observed on the board - the restart moves the
+  moment each place is read and cases go both ways: on 4,000 random cases with 1 to 4
+  switches within 110 requests, 42 wrong closures and 44 SHORT polls where the code
+  before was whole, against 54 wrong closures made only by the code before and 231 of
+  its SHORT polls now whole and right. How it can be worse: a switch, then a posting
+  taken down and put back beyond the point the dropped walk reached, which the old walk
+  read while it was there; a second switch after the moment the old poll would have
+  ended; a poll the old code ended SHORT for another reason, now `ok`, with the limits
+  of any `ok` poll. At the real paces, 1.0 s against 1.5 s, a few cases differ with no
+  restart at all, from the pace alone (9 in the fourth review). Carrying no counts at all
+  would avoid the 7 from mid-list to the top but leave the rhythm of 2026-12-09 SHORT in
+  18 of 21. A count
+  seen before - copies answering in turn - or a shorter run - a stale page - does not
+  restart it. Why 16: stale answers deep in a walk were measured one or two at a time
+  (2026-12-09); that day's twelve stale answers in a row were the walk's first twelve,
+  which cannot be a switch, nothing having come before them; and the stand-ins of the
+  tests need at least 14 to keep their outcomes. 16 answers take about 22 s at 1.0 s. A
+  second switch during the walk read again is met by the rules every walk has, the kept
+  postings counted as seen - SHORT when an open posting on record that neither walk
+  read is unseen and the top's check fires, as in the test of two switches; a switch in
+  a walk's last 16 answers, or confirmed only by the re-asks of the top, is not
+  restarted on. **When it helps:** the walk read again must end before the
+  next switch, so 16 answers and a whole walk must fit in the ten minutes a snapshot
+  lasts. Measured 2026-12-17: at 1.5 s, 281 listing requests in 9 min 0 s - with the 16
+  answers (about 31 s) about 9.5 minutes, half a minute to spare; at 1.0 s, 259 in 6 min 0
+  s - about 6.4 minutes, three and a half to spare. Worst case, a switch met at the end of
+  a walk: about 520 listing requests at the measured size, some 9 minutes of pauses at
+  1.0 s, within the 700 of `MAX_REQUESTS`, which counts both walks. Not yet observed on a
+  real switch: whether it ends the daily SHORT is not measured.
 - **The rate of change, for the record (2026-12-09):** 6 postings added and 5 taken
   down in about 90 minutes between the two polls of the trial; 3 taken down early in the
   first walk.

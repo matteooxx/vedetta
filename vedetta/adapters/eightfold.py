@@ -58,13 +58,29 @@ TOP_AGAIN = 8
 # Listing requests per poll, back-offs included: the 260 of a steady walk of the
 # measured board, with room for the views to alternate on every request.
 MAX_REQUESTS = 700
-# Between two listing pages and after every detail. Measured: five requests 1.5 s
-# apart were all answered 200. Faster was never tried, so it is not assumed.
-POLITE_DELAY = 1.5
+# Between two listing pages and after every detail. 1.5 s was the value measured first:
+# five requests 1.5 s apart all answered 200 (2026-12-08). Two polls of the board on
+# 2026-12-17, by day, one at each pace: at 1.5 s, 281 listing requests in 9 min 0 s
+# (about 1.92 s each, an answer taking about 0.35 s); at 1.0 s, 259 in 6 min 0 s and 150
+# details, 589 s in all, all 409 answers 200, none a 429. One trial at 1.0 s, by day;
+# faster than that was never tried, so it is not assumed.
+POLITE_DELAY = 1.0
 # The first request of a new connection was answered 429 - 22 bytes of HTML, no
 # Retry-After, no cf-mitigated - and the same request 200 three to six seconds later.
 # The upper end of that, before the one extra try `base.retrying` then allows.
 FIRST_429_WAIT = 6.0
+# The board serves its listing as a snapshot replaced every ten minutes (measured
+# 2026-12-16): from the switch on, every answer carries the new snapshot's `count`. The
+# walk takes this many answers in a row carrying one `count` that no earlier answer of
+# the walk carried as a switch, and reads the listing again from the top (`_list`).
+# Stale answers deep in a walk were measured one or two at a time (2026-12-09: one, and
+# two near the 180th answer); the twelve stale answers of that day were the walk's first
+# twelve, which cannot be a switch, nothing having come before them. Sixteen is well
+# above two. It also sits above the 14 that the stand-ins of `tests/test_eightfold.py`
+# need to keep their outcomes, where views change for good on small boards (2026-12-17).
+# 16 answers take about 22 s at POLITE_DELAY 1.0 s; a switch met in a walk's last 16
+# answers is not restarted on.
+SWITCH_RUN = 16
 
 # One DNS label: the tenant becomes `<tenant>.eightfold.ai` and nothing else.
 _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z", re.I | re.ASCII)
@@ -133,7 +149,9 @@ class EightfoldAdapter(Adapter):
 
     # -------------------------------------------------------------------- listing
     def _list(self, client: httpx.Client, base: str, domain: str,
-              progress, known: set[str] = frozenset()) -> tuple[list[dict], int]:
+              progress, known: set[str] = frozenset(), asked: int = 0,
+              restart: bool = True, carried: tuple[int, ...] = (),
+              kept: dict[str, dict] | None = None) -> tuple[list[dict], int]:
         """Every keyed position once, in the board's order, and the keyless count.
 
         **What the walk has to survive.** The board's answers lag minutes behind its
@@ -173,6 +191,33 @@ class EightfoldAdapter(Adapter):
         Measured on the real board (2026-12-09): 267 listing requests for 2,120
         postings, first reading and daily poll alike.
 
+        **A switch of snapshot.** Measured 2026-12-16 around the daily run, the board's
+        `count` and first page changed only at multiples of ten minutes and held in
+        between: it serves a snapshot replaced every ten minutes, and no old and new
+        answers were seen interleaved at that hour. A walk of some 260 requests often
+        crosses a switch; postings taken down at it then look like a fuller view's top,
+        and the poll ended SHORT. So when `SWITCH_RUN` answers in a row carry one
+        `count` that no earlier answer of this walk carried (`_switched`), the walk is
+        dropped and the listing is read again from the top, once, on the new snapshot,
+        if `MAX_REQUESTS` leaves any; the requests already spent count toward it. Two
+        things of the dropped walk are carried (`_restart`): its tops - the counts it
+        read at start 0 - and the open postings on record it read, `kept`. The kept
+        ones count as seen in the checks of the walk read again and are returned after
+        its own, re-sighted: never read as new, never closed by this poll, never
+        counted against `count`. So a posting the board took off and put back while the
+        walk was read again, which the dropped walk had read, is not closed; nor, by
+        this poll, is one taken down at the switch which the dropped walk had read: it
+        stays open as long as some answer still holds it, as with the code before.
+        Postings not on record that only the dropped walk read are left for the next
+        poll. The count must be new, not merely different: copies answering in turn give
+        a count seen before, and a stale page deep in the walk is one answer, not a run;
+        both stay with the rules above. The walk read again does not restart: a second
+        switch during it is met by the rules every walk has, the kept postings counted
+        as seen. The rule is checked on the walk's answers, not on the re-asks of the
+        top at its end: a switch confirmed only there is not restarted on. The re-asks
+        are at most eight, made only while no top read carries the largest count, and
+        the first to meet a larger new count reads its top and ends them.
+
         It assumes the views agree on the ORDER of the postings they share, newest
         first. A posting re-dated to the top during the walk breaks that and can be
         missed, as it can on any offset walk.
@@ -194,9 +239,17 @@ class EightfoldAdapter(Adapter):
         # that view's count when it was worked out (see the step below).
         reach, reach_floor = -1, None
         stalls = 0
-        asked = 0
         # The `count` of every answer at start 0 that was read: the top of each view.
-        tops: list[int] = []
+        # A walk read again after a switch starts with the dropped walk's (`carried`):
+        # a copy whose top that walk read, answering again now - a stale copy, as in
+        # the rhythm of 2026-12-09 - needs no re-ask of the top, as it needed none
+        # before (without them that rhythm ended SHORT). What that top held is not lost
+        # with the walk: the open postings on record the dropped walk read are `kept`
+        # (`_restart`), and the top's check below counts them as seen. A carried count
+        # stands for a top read, so a posting put at the top of such a copy after the
+        # dropped walk read it, and not on record, is left for the next poll.
+        tops: list[int] = list(carried)
+        kept = kept or {}
         # What tells a position without an id read twice (`_absorb`): each one read,
         # as (the keyed entry before it on its page, how far after it); and for each
         # keyed entry, the most entries read above it on one page.
@@ -242,6 +295,9 @@ class EightfoldAdapter(Adapter):
                 if not _linked(page, tried, seen):
                     unlinked.append(tried)
                 start = tried
+            if restart and asked < MAX_REQUESTS and _switched(counts):
+                return self._restart(client, base, domain, progress, known, asked,
+                                     tops, seen)
             keyless += self._absorb(page, seen, clashed, blanks, above, inside_run, declared)
             if start == 0:
                 tops.append(declared)
@@ -316,7 +372,7 @@ class EightfoldAdapter(Adapter):
             # 113 newly absent in any single day): the count is not a day's. `open_keys`
             # None, not given: every known key, as before.
             on_record = known if self.open_keys is None else self.open_keys
-            missing = sorted(set(on_record) - set(seen))
+            missing = sorted(set(on_record) - set(seen) - set(kept))
             if missing:
                 self.note(
                     f"the top of the board's fullest view ({max(counts)} postings) "
@@ -341,6 +397,25 @@ class EightfoldAdapter(Adapter):
                 f"listing stopped at {found} of {count} postings - pagination is "
                 f"incomplete, which is not the same as a small board")
         return list(seen.values()), keyless
+
+    def _restart(self, client: httpx.Client, base: str, domain: str, progress,
+                 known: set[str], asked: int, tops: list[int],
+                 dropped: dict[str, dict]) -> tuple[list[dict], int]:
+        """The walk dropped for a switch of snapshot (`_list`): said, and the listing
+        read again from the top, with no further restart. The dropped walk's tops are
+        carried, and the open postings on record it read are kept: counted as seen by
+        the walk read again and returned after its own, re-sighted - never read as new,
+        never closed. Not counted in what the walk read again found against `count`:
+        they cannot make a listing that came back short look whole."""
+        self.note("the board switched to a new copy of its listing while it was being "
+                  "read, so the listing was read again from the top")
+        on_record = known if self.open_keys is None else self.open_keys
+        kept = {key: entry for key, entry in dropped.items() if key in on_record}
+        positions, keyless = self._list(client, base, domain, progress, known, asked,
+                                        restart=False, carried=tuple(tops), kept=kept)
+        read = {_key(entry) for entry in positions}
+        return positions + [entry for key, entry in kept.items()
+                            if key not in read], keyless
 
     def _page(self, client: httpx.Client, base: str, domain: str, start: int,
               asked: int) -> tuple[list, int]:
@@ -570,6 +645,20 @@ def _bounded(keyless: int, counts: list[int], seen: dict) -> int:
     if not keyless:
         return 0
     return max(1, min(keyless, max(counts) - len(seen)))
+
+
+def _switched(counts: list[int]) -> bool:
+    """Whether the answers end in a switch of snapshot: at least `SWITCH_RUN` in a row
+    carry one `count`, and no answer before them carried it. A count seen before is
+    copies answering in turn, which the walk already survives; a shorter run is a
+    stale page or two, which it survives too."""
+    last = counts[-1]
+    run = 0
+    for declared in reversed(counts):
+        if declared != last:
+            break
+        run += 1
+    return SWITCH_RUN <= run < len(counts) and last not in counts[:-run]
 
 
 def _linked(page: list, start: int, seen: dict) -> bool:
