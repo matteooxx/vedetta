@@ -608,6 +608,10 @@ def test_the_interface_relabel_that_lost_the_lock_says_so(
     def taken_over(conn, cfg):
         raise LockLost({"owner": "web-ui:relabel", "started_at": _stamp(T0)}, None)
     monkeypatch.setattr(run_mod, "relabel", taken_over)
+    # A database, as an installation has: with none, the interface refuses a relabel
+    # before it takes the lock (D36), and this test is about losing the lock.
+    from vedetta import config as config_mod
+    db_mod.connect(config_mod.load(tmp_path, offline_config).db_path).close()
     application = app_module.create_app()
     application.config.update(TESTING=True)
     client = application.test_client()
