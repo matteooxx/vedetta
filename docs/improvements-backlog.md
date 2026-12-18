@@ -2383,6 +2383,18 @@ Options not taken:
 Neither was taken while the remaining stalls are off the probe's path, but for the first
 request after a start; revisit if a page or a run is seen to wait on one.
 
+### D35 — The read-only integrity checks built their SQLite URI from the raw path **found 2026-12-15, fixed 2026-12-18, not deployed**
+
+`db.check` and the `/health` check opened `f"file:{path}?mode=ro"`: a `?` or `#` in the
+path ended it early, so they opened another file read-write and created it (measured
+2026-12-15), and `%` sequences were decoded. Latent: the production path has none of
+these characters. Both now use `db.ro_uri`, which makes the path absolute without
+normalising `..` (`Path.absolute()`: folding `link/..` by its text, as `os.path.abspath`
+does, read another file where `link` is a symbolic link - found in review on 2026-12-18
+before the fix was kept) and percent-encodes it into a `file:` URI with `mode=ro`. A
+known limit, not measured: a Windows UNC path becomes `file://server/...`, which SQLite
+accepts only if built with `SQLITE_ALLOW_URI_AUTHORITY`.
+
 ### D36 — Every page of the web interface created the database **found 2026-12-01, fixed 2026-12-18, not deployed**
 
 Every route opened its connection through `db.connect`, which makes the directory,

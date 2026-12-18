@@ -322,6 +322,19 @@ def connect(path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+def ro_uri(path: str | Path) -> str:
+    """The SQLite URI that opens exactly `path`, read-only, whatever its characters.
+
+    `f"file:{path}?mode=ro"` does not: a `?` in the path ends it and turns the rest into
+    parameters, a `#` starts a fragment, and `%` sequences are decoded. Measured on
+    2026-12-15, a path with a `?` opened - and created and wrote - another file,
+    read-write. `as_uri` percent-encodes the path; it needs one that is absolute, and
+    `absolute()` makes it so without touching `..`: `os.path.abspath` would fold
+    `link/..` by its text, and reach another file where `link` is a symbolic link.
+    """
+    return Path(path).absolute().as_uri() + "?mode=ro"
+
+
 def check(path: str | Path) -> dict:
     """Read-only integrity check.
 
@@ -331,7 +344,7 @@ def check(path: str | Path) -> dict:
     p = Path(path)
     if not p.exists() or p.stat().st_size == 0:
         return {"ok": False, "reason": "missing or empty"}
-    conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+    conn = sqlite3.connect(ro_uri(p), uri=True)
     try:
         objects = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
         quick = conn.execute("PRAGMA quick_check").fetchone()[0]
