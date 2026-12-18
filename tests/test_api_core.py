@@ -3,7 +3,8 @@
 
 The open-watcher is skipped on no platform: it intercepts every open, so it fails
 wherever a plain open happens, not only where the dropped locks would show. Only the
-test of a path with `?` in it is skipped on Windows, which forbids that character."""
+test of a path with `?` in it is skipped on Windows, which forbids that character,
+and the test of a symbolic link wherever one cannot be created."""
 from __future__ import annotations
 
 import builtins
@@ -15,7 +16,7 @@ import sqlite3
 import pytest
 
 from vedetta import db as db_mod
-from vedetta.api import core
+from vedetta.api import core, reads
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT = os.path.join(ROOT, "docs", "agent-interface.md")
@@ -141,6 +142,53 @@ def test_a_path_with_uri_characters_opens_the_right_file_and_creates_nothing(tmp
         conn.close()
     assert marker == "the right file"
     beside = {os.path.relpath(f"{path}{s}", tmp_path) for s in ("-wal", "-shm")}
+    assert set(_tree(tmp_path)) - beside == set(before), "open_ro created something"
+    assert set(before) <= set(_tree(tmp_path))
+
+
+def _tables(path, count):
+    plain = sqlite3.connect(path)
+    for n in range(count):
+        plain.execute(f"CREATE TABLE t{n} (x INTEGER)")
+    plain.commit()
+    plain.close()
+
+
+def test_a_path_with_dotdot_after_a_symbolic_link_opens_the_file_the_system_reaches(
+        tmp_path):
+    """`a/link/../v.db` with `a/link` pointing to `b/c`: the system reaches `b/v.db`.
+    Folding `..` by the text of the path would open the decoy `a/v.db` instead."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b" / "c").mkdir(parents=True)
+    true_db, decoy = tmp_path / "b" / "v.db", tmp_path / "a" / "v.db"
+    _tables(true_db, 2)
+    _tables(decoy, 5)
+    try:
+        os.symlink(tmp_path / "b" / "c", tmp_path / "a" / "link",
+                   target_is_directory=True)
+    except OSError:
+        pytest.skip("a symbolic link cannot be created here")
+    path = tmp_path / "a" / "link" / ".." / "v.db"
+    reached = os.stat(path)
+    counts = {true_db: 2, decoy: 5}
+    expected = [counts[c] for c in counts
+                if (os.stat(c).st_ino, os.stat(c).st_dev)
+                == (reached.st_ino, reached.st_dev)]
+    assert len(expected) == 1, "the system reaches neither candidate"
+    if os.name != "nt":
+        assert expected == [2], "the system does not reach the true file"
+    before = _tree(tmp_path)
+
+    conn = core.open_ro(path)
+    try:
+        objects = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+    finally:
+        conn.close()
+    assert objects == expected[0], f"opened a file with {objects} tables"
+    assert reads.check(path)["objects"] == expected[0]
+
+    beside = {os.path.relpath(f"{f}{s}", tmp_path)
+              for f in (true_db, decoy) for s in ("-wal", "-shm")}
     assert set(_tree(tmp_path)) - beside == set(before), "open_ro created something"
     assert set(before) <= set(_tree(tmp_path))
 

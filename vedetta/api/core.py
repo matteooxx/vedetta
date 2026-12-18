@@ -175,8 +175,10 @@ def envelope(*, verb: str, caller, target: dict, seq, elapsed_ms, at, gate_versi
 
 def _uri(path: Path) -> str:
     """A `mode=ro` URI for SQLite. `as_uri` escapes `?`, `#` and `%` in the path,
-    which a bare `file:{path}` would read as the URI's own query or fragment."""
-    return Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+    which a bare `file:{path}` would read as the URI's own query or fragment.
+    `absolute()` and not `os.path.abspath`, which folds `..` by the text of the path
+    and so, after a symbolic link, names a file other than the one the system opens."""
+    return Path(path).absolute().as_uri() + "?mode=ro"
 
 
 def _missing(path: Path) -> bool:
