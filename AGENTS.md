@@ -36,3 +36,16 @@ and sends one email. The repository is public; the data it works on is not.
 `.github/workflows/tests.yml`). The suite reaches no network. The package may be installed
 editable from another checkout: when a result looks wrong, print `vedetta.__file__` and
 check it is this one.
+
+The sitemap adapter's fetch path is tested against a fake careers site,
+`tests/fakesite.py`, through the `site` fixture of `tests/conftest.py`
+(`tests/test_sitemap_fetch.py`; the harness's own tests are `tests/test_fakesite.py`).
+The same conftest blocks the network for the whole session: from `pytest_configure`
+on, `socket.getaddrinfo`, `socket.socket.connect` and `connect_ex` fail the caller,
+so a test or fixture that would go out fails instead of passing on an "unreachable"
+it expected (the limits are listed in `_block_network`). The mutants that prove those
+tests can fail are in `tests/mutations/sitemap_fetch.toml`; run them with
+`python tools/mutation-check.py` (works on a temporary copy, prints one verdict per
+mutant and `ALL MUTANTS KILLED` when every one is caught). Its baseline includes the
+check that every mutant's anchor still matches the code, which the plain suite does
+not run: after editing a line a mutant names, update the table.
