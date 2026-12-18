@@ -12,7 +12,8 @@ The contract is `docs/agent-interface.md`; this module holds its sections 3, 4 a
   and `-shm` beside it and leave them after closing (contract section 8; measured on
   macOS, SQLite 3.55: `-wal` 0 B, `-shm` 32 KiB). In a directory that cannot be
   written, with no `-shm` present, the answer is `database_unreadable` ("attempt to
-  write a readonly database"); step 7a measures the production mount;
+  write a readonly database"); a measurement on the production mount, before
+  the installation, is still to be made;
 - the connection opens the file with `mode=ro` and sets `PRAGMA query_only`, so a
   write through it fails twice over;
 - nothing here opens the database, its `-wal` or its `-shm` other than through SQLite.

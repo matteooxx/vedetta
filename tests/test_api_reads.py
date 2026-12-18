@@ -33,7 +33,7 @@ from vedetta.digest import outbox
 from vedetta.digest import render
 from vedetta.digest import status as digest_status
 
-# The open-watcher of step 2's tests, reused, not copied.
+# The open-watcher of the tests of `vedetta/api/core.py`, reused, not copied.
 from test_api_core import _opens_on
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

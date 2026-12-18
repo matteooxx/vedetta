@@ -1,11 +1,13 @@
 # ADR-0021 — Agents operate Vedetta through a versioned JSON command group behind a gate on the host; the first phase is the read contract
 
 **Date:** 2026-12-15
-**Status:** Accepted. **Being built in the repository (steps 2 to 5); not installed.**
-This record and [`../agent-interface.md`](../agent-interface.md) are step 1 of Phase 1.
-Steps 2 to 6 (code and tests) follow, then the person's measurements and installation on
-the host (7a, 8, 7b) and a parity check (9). Conditional on the first entry criterion,
-E1, which is not confirmed (below).
+**Status:** Accepted. **Being built in the repository: the core, the extractions, the read
+verbs and the command `vedetta api v1` are built, the gate is not. Not installed.**
+This record and [`../agent-interface.md`](../agent-interface.md) are the contract of
+Phase 1. The gate (code and tests) follows, then the person's measurements and
+installation on the host (a measurement on a coherent copy before the installation, the
+installation, a latency measurement through the installed gate) and a parity check.
+Conditional on the first entry criterion, E1, which is not confirmed (below).
 **Operator instruction (2026-12-10):** an API and a command line through which agents can
 operate everything - reads, actions on the application, and operations (deploy, rollback,
 snapshots, copies, publication of a branch). Reads are free and anything may be tried on a
@@ -21,10 +23,9 @@ source by source, the state of the new sources, the timing of `/health`. Each on
 database read-only or called internal functions. None of them is a contract
 (`improvements-backlog.md`, D33).
 
-A council designed the interface on 2026-12-10: two plans, an attack on each, an
-arbitration, the operator's answers to what the arbiter left open, and a final plan. The
-plan is working material and is kept outside the repository; the backlog's D33 records its
-outcome. This record states the form chosen, what Phase 1 builds, and what makes a read
+The interface was designed on 2026-12-10: two plans, an attack on each, an arbitration,
+the operator's answers to what was left open, and a final plan. The backlog's D33 records
+the outcome. This record states the form chosen, what Phase 1 builds, and what makes a read
 unable to write. The contract itself is in [`../agent-interface.md`](../agent-interface.md).
 
 The web interface was the obvious place for agents and was read first. It has no
@@ -68,11 +69,11 @@ Phase 1 turns the throwaway scripts into verbs with a stable answer. It delivers
 There is no read-only SQL verb. The named verbs are the contract. A question they do not
 answer shows in the ledger and becomes a verb.
 
-The steps that build it: `vedetta/api/core.py` with a read-only open, the envelope and the
-error mapping (2); two extractions with no change of behaviour, the digest-state
-classification and the outbox state (3); the read verbs with golden files (4); the `api`
-command wired into `vedetta/cli.py` (5); the gate's read subset, its shim and an example
-manifest (6). Each new test is shown red under a named mutation, then green again.
+What builds it, in order: `vedetta/api/core.py` with a read-only open, the envelope and the
+error mapping; two extractions with no change of behaviour, the digest-state
+classification and the outbox state; the read verbs with golden files; the `api`
+command wired into `vedetta/cli.py`; the gate's read subset, its shim and an example
+manifest (not built yet). Each new test is shown red under a named mutation, then green again.
 
 ### What makes a read unable to write production
 
@@ -86,7 +87,7 @@ copy of the database. What stops that process from writing production:
    answered `database_missing` and nothing is created.
 2. **The container.** `--network none`, a read-only root file system, every capability
    dropped, the image's unprivileged user, the configuration mounted read-only, and the
-   image selected by ID (the checks of step 6).
+   image selected by ID (checked by the gate's tests, once the gate is built).
 3. **No plain open of the file.** Nothing on the read path opens the database, its `-wal`
    or its `-shm` other than through SQLite. Closing any descriptor on the file drops every
    SQLite lock the process holds on it (`vedetta/web/health.py`, its module docstring). A
@@ -96,11 +97,11 @@ copy of the database. What stops that process from writing production:
 **The mount of the runtime directory is not counted among the guarantees.** A read-only
 mount would be a fourth barrier, but it may not work. A writer that closes last removes
 `-wal` and `-shm`, so a reader is often the first connection and must create `-shm`. That
-is an inference, not a measurement. Step 7a measures it on a coherent copy on the
-production file system, before the installation, and is expected to rule the read-only
+is an inference, not a measurement. A measurement on a coherent copy on the
+production file system, made before the installation, is expected to rule the read-only
 mount out. If it does, the runtime is mounted read-write, and **"a read cannot write
 production" rests on `mode=ro`, `PRAGMA query_only` and `--network none`, not on the
-mount.** Step 7a's figures go into the changelog.
+mount.** The figures of that measurement go into the changelog.
 
 Reads also pay a measured stall instead of avoiding it. On a coherent copy on the
 production file system, the first query of a fresh connection stalled for about 5 s in 4
@@ -128,11 +129,11 @@ after reviewing a change under `ops/`. The full list is in
 
 - **Phase 2, copies and trials.** A copy is a container in which production is not mounted.
   A networked trial on a copy runs while a separate container holds production's run lock.
-  By the operator's decision, against the arbiter's, **networked trials are free for any
-  address, within caps, with no exclusion of private addresses.** The price, as the arbiter
-  stated it: an agent can make the host fetch addresses it chose, the home network
-  included, and a free trial bypasses the rule that enrolling a source is a human act. What
-  bounds it is the caps and the record of every call.
+  By the operator's decision, against the recommendation made during the design, **networked
+  trials are free for any address, within caps, with no exclusion of private addresses.**
+  The price, as the design stated it: an agent can make the host fetch addresses it chose,
+  the home network included, and a free trial bypasses the rule that enrolling a source is
+  a human act. What bounds it is the caps and the record of every call.
 - **Phase 3, confirmation and real actions on the application.** An agent proposes, and the
   gate freezes and hashes the exact command. A person confirms it in a terminal on the
   host, through a separate entry point that the agent's account cannot reach. A
@@ -168,7 +169,7 @@ enforcement is made, and the ledger is complete only for calls that go through t
 | Routes in the web interface | It has no authentication and its actions work for whoever reaches it. Every page opens the database read-write. It has no path to the host for operations. A deploy recreates it, so the contract would vanish during the half-finished deploy it should report on. The interface stays as ADR-0016 left it |
 | A new HTTP service on the host | A new listener and a new privileged long-running process |
 | `docker exec` into the interface's container | It would share the interface's memory and process limits |
-| `--json` on each existing command | A separate group lets the person-facing text change freely. Price: two entry points per capability, with the shared logic extracted once (step 3) |
+| `--json` on each existing command | A separate group lets the person-facing text change freely. Price: two entry points per capability, with the shared logic extracted once (the two extractions listed under Phase 1) |
 | A read-only SQL verb | Reads that are no contract were the complaint. If ever wanted, it needs an authorizer, a deadline and a byte cap |
 | A projection or a long-held read connection for agents | No second copy of a file of several hundred megabytes. A held reader leaves the WAL in place when a writer closes (changelog, 2026-12-10) |
 
@@ -177,7 +178,7 @@ enforcement is made, and the ledger is complete only for calls that go through t
 - The gate runs as root, and its grammar is the security boundary. It must be reviewed as
   one.
 - Every in-image call starts a container. SSH is the transport, so an agent needs an SSH
-  client and a key. The start-up cost is measured in step 7b, through the installed gate.
+  client and a key. The start-up cost is measured through the installed gate, after the installation.
 - Reads pay the stall visibly. Serialisation across the host slows agents that read at the
   same time.
 - Reads put private data into the agent's context. Reads are free, and nothing is
@@ -188,7 +189,7 @@ enforcement is made, and the ledger is complete only for calls that go through t
 
 ## Open
 
-Each of these is decided at the step that depends on it, not here:
+Each of these is decided when the work that depends on it is done, not here:
 
 - how E1 is verified: by an observed upgrade, or from the host system's documentation;
 - whether a read that meets another one in flight waits or is refused `busy`, and whether
@@ -204,5 +205,5 @@ Each of these is decided at the step that depends on it, not here:
 - how the in-image configuration save learns that its target is production;
 - which file holds the watchlist preview flags.
 
-Points of the contract that the plan leaves unfixed are listed in
+Points of the contract that are not fixed yet are listed in
 [`../agent-interface.md`](../agent-interface.md), section 12.
