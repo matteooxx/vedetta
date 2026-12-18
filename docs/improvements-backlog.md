@@ -1158,7 +1158,7 @@ rather than a second defect. `active_sources` requires `enabled = 1 AND verified
 NULL` (`run.py:58-64`), so an unverified source is never polled: it produces no error line
 and no empty poll. It does not therefore go quiet. The employer now has no source that is
 both enabled and verified, so `unwatched` lists it (`run.py:68-84`), and that list reaches
-both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:196`,
+both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:300`,
 `templates/dashboard.html:59`). Its docstring states the rule this satisfies: *an employer
 we cannot watch must appear as 'unwatched', never as 'nothing new'.*
 
@@ -2004,8 +2004,8 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
 
 ### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
 
-`vedetta/web/app.py:264-295`: the route builds the adapter and calls
-`adapter_cls().fetch(source)` (`app.py:289`), outside `run.poll`, so nothing from
+`vedetta/web/app.py:371-404`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:398`), outside `run.poll`, so nothing from
 `boundary.check` applies to what it shows: a key collapse reads as a longer list of
 titles, and a keyless response reads as a short one. It already records nothing and
 discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
@@ -2382,6 +2382,29 @@ Options not taken:
 
 Neither was taken while the remaining stalls are off the probe's path, but for the first
 request after a start; revisit if a page or a run is seen to wait on one.
+
+### D36 — Every page of the web interface created the database **found 2026-12-01, fixed 2026-12-18, not deployed**
+
+Every route opened its connection through `db.connect`, which makes the directory,
+creates the file, migrates and runs the schema; the running banner did the same on every
+rendered template. With no database - a volume not mounted - `/health` answered "missing
+or empty", and the first page anybody opened to see why created an empty database, after
+which `/health` checked that one. A triage made in that state would have been written
+into the new empty file instead of the real one.
+
+Now `open_db` (`web/app.py:186`) never creates the database. With none, a reading route
+gets an empty database in memory - the schema and no rows - and the page renders empty
+with a notice; a route that changes something passes `writing=True` and gets no
+connection: it is refused before any write, and the reader is told their change was not
+saved. The writers are triage and relabel; Sample and the configuration Check write
+nothing and stay readers. The banner (`web/app.py:242`) asks an empty database in memory
+when there is none. `POST /run` (`web/app.py:510`) still creates the database on
+purpose, as a run initialises a new installation. Tests: `tests/test_web_no_database.py`.
+
+Still open: a route added later that writes and does not pass `writing=True` is served
+the empty database in memory, and its write is lost; the rule is in `open_db`'s
+docstring. Between the existence check and the connection the file could disappear and
+be created again; that window is the time between two calls, and was not measured.
 
 ## Deliberately not doing
 

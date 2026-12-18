@@ -92,6 +92,52 @@ def humanise(value) -> str:
 STALE_AFTER_HOURS = 26
 
 
+# What a page says when there is no database to read. One sentence, in one place:
+# `open_db` flashes it for every reading route, so two wordings of one fact cannot
+# drift into what reads as two different faults.
+NO_DATABASE_FLASH = (
+    "There is no database, or it is empty. Nothing was created: a reader that "
+    "creates what it reads would make /health pass against an empty file, and an "
+    "unmounted volume would look healthy as soon as somebody opened this page. "
+    "Mount the volume, or run `vedetta init` on a genuinely new installation.")
+
+
+# And what a route that would have **changed** something says. A separate sentence on
+# purpose: the one above answers "why is this page empty", which is not the question
+# somebody asks after pressing a button. Theirs is "what happened to my change", and
+# an answer about the database would read as an answer to something else.
+NO_DATABASE_WRITE = (
+    "Your change was not saved. There is no database to save it to, and nothing was "
+    "created: this was refused rather than accepted, because a write into a database "
+    "that this page had just invented would have been a decision of yours that "
+    "disappeared. Nothing else was touched. Mount the volume and do it again.")
+
+
+class NoDatabase(Exception):
+    """A route that writes asked for a connection, and there is no database.
+
+    Raised by `open_db` before any connection exists and answered by the one handler
+    `create_app` registers, so a writing route needs nothing but `writing=True`.
+    """
+
+
+def have_database(cfg) -> bool:
+    """Whether there is a database to read: the file exists and is not empty.
+
+    The same test `db.check` makes - and `/health` reports - before it opens the file
+    read-only, so the interface and the probe cannot disagree about whether there is
+    one. An empty file counts as none, because that is what a half-created one looks
+    like. `pathlib` and nothing else: asking this never creates anything.
+    """
+    try:
+        path = Path(cfg.db_path)
+        return path.exists() and path.stat().st_size > 0
+    except OSError:
+        # Unreadable is not "absent", but it is certainly nothing to create over, and
+        # the caller's answer is the same either way.
+        return False
+
+
 def outbox_state(db_path) -> dict:
     """What is waiting to be mailed, and for how long.
 
@@ -137,8 +183,60 @@ def create_app() -> Flask:
     def load_config():
         return config_mod.load(ROOT, str(CONFIG_DIR))
 
-    def open_db(cfg):
+    def open_db(cfg, *, writing: bool = False):
+        """The connection every route of this interface opens. **It never creates the
+        database**: with none there it answers a reader and refuses a writer.
+
+        `db_mod.connect` `mkdir`s the directory, migrates and runs the whole `SCHEMA`
+        script, so against a path with no database it *creates* one - and `db.check`,
+        which `/health` reports, opens the file read-only precisely so that it cannot
+        pass against nothing. Before this guard every page view created the file: an
+        unmounted volume, with `/health` red and saying "missing or empty", went green
+        as soon as somebody opened a page to see why.
+
+        The guard is here, where the connection is made, and not in the routes, so a
+        route added later cannot create the database even if whoever writes it never
+        reads this.
+
+        **A reader** gets an **empty database in memory**: the schema and not one row,
+        and a notice saying why the page is empty. Every template here already renders
+        an empty list, because a search that matches nothing produces one, so no
+        template needs to know. `:memory:` touches no disk: SQLite handles the name
+        itself, and `Path(":memory:").parent` is `.`, which `mkdir` leaves alone.
+
+        **A writer gets no connection at all.** A write into that throwaway would be
+        accepted, discarded and reported as done: the volume is unmounted, somebody has
+        the postings page open from before, they triage a row, and their decision goes
+        nowhere. So `writing=True` raises `NoDatabase` before the connection exists:
+        the route's write is unreachable, not merely unsaved, and no refusal can arrive
+        after a half-done write. The handler below tells the reader that their change
+        was not saved.
+
+        **The rule for routes: if your route changes something in the database, pass
+        `writing=True`.** A route that writes nothing is a reader, whatever its
+        method: `_check_config` (the Check button, which writes nothing by design) and
+        `sample` (one SELECT, then a fetch from the platform) are readers. `/run` does
+        not come through here at all: it is the one route that creates the database on
+        purpose, and its own comment says why. `running_banner` asks `have_database`
+        itself, because it runs on every rendered page and must not flash.
+        """
+        if not have_database(cfg):
+            if writing:
+                raise NoDatabase(NO_DATABASE_WRITE)
+            flash(NO_DATABASE_FLASH, "error")
+            return db_mod.connect(":memory:")
         return db_mod.connect(cfg.db_path)
+
+    @app.errorhandler(NoDatabase)
+    def no_database_to_write_to(exc):
+        """A write asked for with no database: refused, and said as a refusal.
+
+        One handler rather than a `try` in each writing route, so a writing route is
+        refused whether or not its author remembered this could happen. The redirect
+        is the one the writing routes already use for their other answers.
+        """
+        flash(str(exc), "error")
+        return redirect(request.referrer or url_for("postings"))
 
     @app.context_processor
     def running_banner():
@@ -146,10 +244,16 @@ def create_app() -> Flask:
 
         Somebody who starts a run and navigates away should not have to remember
         where they left it.
+
+        It runs on **every rendered template**, including pages that open no
+        connection of their own, so it would create the database on any of them as
+        `open_db` would. With no database it asks an empty one in memory - which
+        has no run in progress, the true answer - and flashes nothing: the page's own
+        route says what it needs to.
         """
         try:
             cfg = config_mod.load(ROOT, str(CONFIG_DIR))
-            conn = db_mod.connect(cfg.db_path)
+            conn = db_mod.connect(cfg.db_path if have_database(cfg) else ":memory:")
             active = progress_mod.latest_running(conn)
             conn.close()
         except Exception:
@@ -236,7 +340,10 @@ def create_app() -> Flask:
     @app.post("/postings/<int:posting_id>/triage")
     def triage(posting_id: int):
         cfg = load_config()
-        conn = open_db(cfg)
+        # A writer: with no database it is refused before the connection exists, so
+        # the triage decision below is unreachable rather than written into a
+        # throwaway and lost.
+        conn = open_db(cfg, writing=True)
         state = request.form.get("state")
         note = (request.form.get("note") or "").strip() or None
         if state == "clear":
@@ -271,6 +378,8 @@ def create_app() -> Flask:
         reading actual titles. So the UI shows titles, never a row count.
         """
         cfg = load_config()
+        # A reader, despite the POST: it writes nothing. With no database the SELECT
+        # finds no source and the 404 below is the true answer.
         conn = open_db(cfg)
         row = conn.execute(
             """SELECT s.*, e.display_name AS employer FROM source s
@@ -317,6 +426,8 @@ def create_app() -> Flask:
         """Validate, then say what it would do. Raises ConfigError if it would not save."""
         candidate = configstore.validate(name, text)
         cfg = load_config()
+        # A reader, despite the POST: Check writes nothing by design, so there is no
+        # change here to lose, and refusing it would throw away the reader's text.
         conn = open_db(cfg)
         try:
             if name == "profile":
@@ -406,7 +517,14 @@ def create_app() -> Flask:
         answers "how is it going" from the database.
         """
         cfg = load_config()
-        conn = open_db(cfg)
+        # `db_mod.connect` and **not** `open_db`, in either of its modes. This is the
+        # one route that may **create** the database: a run initialises a new
+        # installation, which `triage` and `relabel` never do. Through the reading
+        # mode the watchlist would be synced into a throwaway in memory and the run
+        # below would find no sources; through `writing=True` a first run would be
+        # refused on the one installation where it is the right thing to do. Both
+        # would be silent regressions, so this route owns its connection.
+        conn = db_mod.connect(cfg.db_path)
         config_mod.sync_watchlist(conn, cfg.watchlist)
         conn.close()
 
@@ -493,7 +611,10 @@ def create_app() -> Flask:
         done nothing.
         """
         cfg = load_config()
-        conn = open_db(cfg)
+        # A writer: it rewrites every stored posting's verdict, labels and skills.
+        # Refused before the connection, which is also before `acquire` writes a lock
+        # file into a runtime directory that does not exist either.
+        conn = open_db(cfg, writing=True)
         lock_path = Path(cfg.db_path).parent / "run.lock"
         try:
             with acquire(lock_path, owner="web-ui:relabel"):
