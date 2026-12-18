@@ -528,3 +528,179 @@ def test_a_file_replaced_between_its_identity_and_its_connection_is_checked_agai
     clock.now += 1
     health.status(db)
     assert checks.calls == 2, "a result taken across a replacement is not reused"
+
+
+# --- a path SQLite would read as a URI: a space, `?`, `#`, `%` ----------------------
+# Both checks once built `f"file:{path}?mode=ro"`: a `?` ended the path and opened
+# another file read-write, creating it; a `#` did the same; `%41` was decoded to `A`.
+# Windows forbids `?` in a file name, so those cases are skipped there and only there.
+
+_AWKWARD = [
+    pytest.param(name, marks=pytest.mark.skipif(
+        os.name == "nt" and "?" in name, reason="Windows forbids `?` in a file name"))
+    for name in ("a b?c#d%41", "q?x", "h#x", "p%41")]
+
+
+def _marked(tmp_path, name):
+    """A WAL database with exactly three objects, `v.db` in a directory named `name`:
+    a count of 3 can only come from this file."""
+    where = tmp_path.joinpath(name)
+    where.mkdir()
+    db = where.joinpath("v.db")
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA journal_mode=WAL")
+    for table in ("marker_a", "marker_b", "marker_c"):
+        conn.execute(f"CREATE TABLE {table} (x)")
+    conn.commit()
+    conn.close()
+    return db
+
+
+def _tree(root, beside=None):
+    """Every path under `root`, from `stat` alone (nothing is opened): files with their
+    size and modification time, directories by name only. The `-wal` and `-shm` of
+    `beside`, which a reader of a WAL database may create, are left out."""
+    skip = set()
+    if beside is not None:
+        skip = {os.path.abspath(f"{beside}-wal"), os.path.abspath(f"{beside}-shm")}
+    out = {}
+    for here, dirs, files in os.walk(root):
+        for name in dirs:
+            out[os.path.relpath(os.path.join(here, name), root)] = "dir"
+        for name in files:
+            full = os.path.join(here, name)
+            if os.path.abspath(full) in skip:
+                continue
+            st = os.stat(full)
+            out[os.path.relpath(full, root)] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+@pytest.mark.parametrize("name", _AWKWARD)
+def test_the_command_line_check_reads_exactly_its_file_whatever_the_path_holds(
+        tmp_path, name):
+    db = _marked(tmp_path, name)
+    before = _tree(tmp_path, beside=db)
+    assert db_mod.check(db) == {"ok": True, "objects": 3, "quick_check": "ok"}
+    assert _tree(tmp_path, beside=db) == before, "nothing created or written beside it"
+
+
+@pytest.mark.parametrize("name", _AWKWARD)
+def test_the_health_check_reads_exactly_its_file_whatever_the_path_holds(
+        tmp_path, clock, name):
+    db = _marked(tmp_path, name)
+    before = _tree(tmp_path, beside=db)
+    assert health.status(db) == {"ok": True, "objects": 3, "quick_check": "ok",
+                                 "quick_check_age_s": 0}
+    result = health._examine(db)
+    assert (result.ok, result.objects, result.quick, result.error) == \
+        (True, 3, "ok", None)
+    assert _tree(tmp_path, beside=db) == before, "nothing created or written beside it"
+
+
+@pytest.mark.parametrize("name", _AWKWARD)
+def test_a_missing_file_under_such_a_path_is_missing_for_both_and_nothing_is_created(
+        tmp_path, clock, name):
+    where = tmp_path.joinpath(name)
+    where.mkdir()
+    db = where.joinpath("v.db")
+    before = _tree(tmp_path)
+    assert db_mod.check(db) == {"ok": False, "reason": "missing or empty"}
+    assert health.status(db) == {"ok": False, "reason": "missing or empty"}
+    assert _tree(tmp_path) == before
+
+
+@pytest.mark.parametrize("name", _AWKWARD)
+def test_the_uri_opens_read_only_and_never_creates_a_missing_file(tmp_path, name):
+    db = _marked(tmp_path, name)
+    conn = sqlite3.connect(db_mod.ro_uri(db), uri=True)
+    try:
+        assert conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 3
+        with pytest.raises(sqlite3.OperationalError,
+                           match="attempt to write a readonly database"):
+            conn.execute("CREATE TABLE written (x)")
+    finally:
+        conn.close()
+    missing = db.with_name("absent.db")
+    with pytest.raises(sqlite3.OperationalError, match="unable to open database file"):
+        sqlite3.connect(db_mod.ro_uri(missing), uri=True)
+    assert not missing.exists()
+
+
+def test_the_health_check_connects_read_only(tmp_path, clock, monkeypatch):
+    """The integrity check is handed the check's own connection: a write on it fails."""
+    db = _db(tmp_path)
+
+    def write(conn):
+        conn.execute("CREATE TABLE written (x)")
+        return "ok"
+    monkeypatch.setattr(health, "_quick_check", write)
+    answer = health.status(db)
+    assert answer.get("reason") == ("the integrity check raised OperationalError: "
+                                    "attempt to write a readonly database")
+    assert answer["ok"] is False
+
+
+def test_the_command_line_check_connects_read_only(tmp_path, monkeypatch):
+    """What `db.check` connected with, opened again: a write on it fails."""
+    db = _db(tmp_path)
+    opened = []
+    real_connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect",
+                        lambda *a, **k: (opened.append((a, k)), real_connect(*a, **k))[1])
+    assert db_mod.check(db)["ok"]
+    assert len(opened) == 1
+    args, kwargs = opened[0]
+    conn = real_connect(*args, **kwargs)
+    try:
+        with pytest.raises(sqlite3.OperationalError,
+                           match="attempt to write a readonly database"):
+            conn.execute("CREATE TABLE written (x)")
+    finally:
+        conn.close()
+
+
+def _with_objects(db, count):
+    """A database at `db` with exactly `count` tables: its count names the file."""
+    conn = sqlite3.connect(db)
+    for n in range(count):
+        conn.execute(f"CREATE TABLE t{n} (x)")
+    conn.commit()
+    conn.close()
+    return db
+
+
+def test_a_path_through_a_link_and_up_is_read_where_the_system_reaches(tmp_path, clock):
+    """`a/link/../v.db` with `link` pointing to `b/c`: POSIX follows the link before the
+    `..`, so the path reaches `b/v.db`. Normalised by its text it would read `a/v.db`,
+    where a decoy with another count waits. The count expected is the one of the file
+    `os.stat` reaches; outside Windows that must be `b/v.db`. Skipped only where a
+    symbolic link cannot be created (Windows without the privilege)."""
+    a, b = tmp_path.joinpath("a"), tmp_path.joinpath("b")
+    a.mkdir()
+    b.joinpath("c").mkdir(parents=True)
+    try:
+        os.symlink(b.joinpath("c"), a.joinpath("link"), target_is_directory=True)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"a symbolic link cannot be created here: {exc}")
+    true = _with_objects(b.joinpath("v.db"), 2)
+    _with_objects(a.joinpath("v.db"), 5)          # the decoy
+    path = os.path.join(str(a), "link", "..", "v.db")
+    expected = 2 if os.path.samestat(os.stat(path), os.stat(true)) else 5
+    if os.name != "nt":
+        assert expected == 2, "POSIX resolves the link before the `..`"
+    assert db_mod.check(path) == {"ok": True, "objects": expected, "quick_check": "ok"}
+    assert health.status(path) == {"ok": True, "objects": expected, "quick_check": "ok",
+                                   "quick_check_age_s": 0}
+
+
+@pytest.mark.parametrize("name", _AWKWARD)
+def test_a_relative_path_is_read_from_the_working_directory(
+        tmp_path, clock, monkeypatch, name):
+    db = _marked(tmp_path, name)
+    monkeypatch.chdir(db.parent)
+    before = _tree(tmp_path, beside=db)
+    assert db_mod.check("v.db") == {"ok": True, "objects": 3, "quick_check": "ok"}
+    assert health.status("v.db") == {"ok": True, "objects": 3, "quick_check": "ok",
+                                     "quick_check_age_s": 0}
+    assert _tree(tmp_path, beside=db) == before, "nothing created or written beside it"

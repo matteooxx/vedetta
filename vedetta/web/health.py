@@ -62,6 +62,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from vedetta.db import ro_uri
+
 REUSE_FOR = 15 * 60       # seconds an ok integrity result is reused before a refresh
 STALE_LIMIT = 60 * 60     # seconds past which an unrefreshed result is not ok
 
@@ -109,7 +111,7 @@ def _examine(path: Path) -> Result:
     objects = None
     try:
         identity = _identity(os.stat(path))
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        conn = sqlite3.connect(ro_uri(path), uri=True)
         try:
             try:
                 objects = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
