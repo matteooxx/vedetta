@@ -50,7 +50,7 @@ instead, in this order:
    read and could not record, and raises when pages were read and nothing at all came
    back.
 4. **A guard in the runner**, `vedetta/boundary.py`, called from `run.poll`
-   (`run.py:225-227`): R1 and R2 make the poll an `error`; R3 records it `partial`, once;
+   (`run.py:239-241`): R1 and R2 make the poll an `error`; R3 records it `partial`, once;
    R4 only adds a note. Its rules and their numbers are in
    `docs/adding-an-adapter.md`, section 7.
 5. **The contract written down** in the docstring of `Adapter.fetch` and in
@@ -66,7 +66,7 @@ language expresses, and each of which is a decision that has to be read in Pytho
 to the request that produced it.
 
 **A neutral file format is wrong because the boundary is two-way.** `known_keys` and
-`detail_budget` flow *into* `fetch` (`run.py:213-218`) and decide which requests are
+`detail_budget` flow *into* `fetch` (`run.py:227-232`) and decide which requests are
 sent: SmartRecruiters, Workday and the sitemap adapter send a second request only for a
 posting not on record, and stop at the budget. A one-way "collect, then translate" split
 cannot say that.
@@ -179,7 +179,8 @@ A capture is a complete, database-free record of what a site said plus the input
 poll. "Collect anywhere, translate on the NAS" has the shape of `record` there and
 `replay` here, with one difference: `record` today is a full poll with a database, and a
 remote collector would need the source's known keys and detail budget sent to it, since
-they decide which requests are made. What keeps that door open: the adapters import no database and no configuration,
+they decide which requests are made, and its open keys, which decide whether the poll is
+whole. What keeps that door open: the adapters import no database and no configuration,
 and the contract test enforces it (rule 5; `docs/adding-an-adapter.md`, section 6), at
 the level of imports only: it does not see a file read, an environment variable, or
 anything handed in through `source`; the

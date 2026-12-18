@@ -24,10 +24,10 @@ posting needs a second request for its text.
 
 - Subclass `Adapter` (`base.py:140`) and set `platform` to the exact string the watchlist
   uses (`greenhouse.py:21-22`). The runner looks the adapter up by that string
-  (`run.py:173`, `config.py:160`).
-- The class is built with **no arguments** (`run.py:190`).
-- `fetch` has this signature (`base.py:437-439`), and the runner passes all four
-  (`run.py:213-218`):
+  (`run.py:186`, `config.py:160`).
+- The class is built with **no arguments** (`run.py:203`).
+- `fetch` has this signature (`base.py:445-447`), and the runner passes all four
+  (`run.py:227-232`), after setting `adapter.open_keys`, the known keys still open (`base.py:155-162`):
 
   ```python
   def fetch(self, source: dict, known_keys: set[str] | None = None,
@@ -45,13 +45,13 @@ posting needs a second request for its text.
 - Return one `RawPosting` per opening (`base.py:110-121`): a stable `platform_key`, `title`,
   `location`, `url`, `published_at`, `text`, `raw`, `resighting`.
 - To fail, raise `AdapterError(message, http_status=...)` (`base.py:132-137`,
-  `greenhouse.py:43-47`). It is recorded as an `error` poll (`run.py:228-256`); any other
-  exception is recorded too (`run.py:257-266`).
+  `greenhouse.py:43-47`). It is recorded as an `error` poll (`run.py:242-270`); any other
+  exception is recorded too (`run.py:271-280`).
 - To say something that went oddly without going wrong, `self.note(...)`
-  (`base.py:283-292`). `incomplete=True` additionally says the listing may be short: the
-  poll is recorded `partial` (`run.py:280`) - even with no items, as it is read before
+  (`base.py:291-300`). `incomplete=True` additionally says the listing may be short: the
+  poll is recorded `partial` (`run.py:294`) - even with no items, as it is read before
   `empty` - and `close_missing` closes nothing for that
-  employer (`run.py:511-518`).
+  employer (`run.py:525-532`).
 
 ## 2. The registry line: the only place
 
@@ -65,7 +65,7 @@ from .myplatform import MyPlatformAdapter
 ```
 
 Nothing else is edited. The docstring says it (`__init__.py:3-4`) and the readers confirm
-it: the runner (`run.py:173`), the watchlist validator (`configstore.py:126-128`,
+it: the runner (`run.py:186`), the watchlist validator (`configstore.py:126-128`,
 `configstore.py:186`, `configstore.py:450`) and the watchlist sync (`config.py:121`,
 `config.py:160`) all read
 that one dictionary. **Never copy or rebuild it** (`__init__.py:6-10`); a test fails if
@@ -100,27 +100,27 @@ editing that file.
 
 Only for a key that is in `known_keys`, when you are *not* re-reading its page: emit
 `RawPosting(platform_key=key, title="", url=url, resighting=True)`
-(`base.py:450-455`; `smartrecruiters.py:61-63`, `sitemap.py:120-121`,
+(`base.py:458-463`; `smartrecruiters.py:61-63`, `sitemap.py:120-121`,
 `workday.py:101-103`). The runner then keeps the posting open, creates nothing, and carries
-the previous content hash forward (`run.py:327-336`, `run.py:404-418`).
+the previous content hash forward (`run.py:341-350`, `run.py:418-432`).
 
 If you do not set it:
 
 - an item with an empty title is **not** taken for a re-sighting. It is dropped, with a
-  note on the poll (`run.py:347-351`, `run.py:672-683`, `712-731`);
+  note on the poll (`run.py:361-365`, `run.py:686-697`, `726-745`);
 - a posting you simply do not emit is not seen this run, and `close_missing` closes
   postings whose `last_seen_run` is older, for an employer whose polls were healthy
-  (`run.py:523-530`). That is why the flag exists;
+  (`run.py:537-544`). That is why the flag exists;
 - `resighting=True` on a key with no record is dropped too, with a different note that
-  calls it an adapter fault (`run.py:341-346`, `run.py:728-730`).
+  calls it an adapter fault (`run.py:355-360`, `run.py:742-744`).
 
-Both notes land on `source_poll.note` and in the report (`run.py:678-682`), and the digest
+Both notes land on `source_poll.note` and in the report (`run.py:692-696`), and the digest
 prints them (`digest/render.py:237-241`).
 
 ## 5. `text`: leaving it empty is a choice
 
-`text` is what the body rules and the skill matcher read (`base.py:462-464`). Leave it
-empty and **they read the title instead**: `run.py:640-642` substitutes the title and
+`text` is what the body rules and the skill matcher read (`base.py:470-472`). Leave it
+empty and **they read the title instead**: `run.py:654-656` substitutes the title and
 labels the stored row `title-fallback`; the engine's `body` is then that title
 (`labels/engine.py:123-126`). Rules scoped `field: title` are unaffected.
 
@@ -130,8 +130,8 @@ you did not fetch. The five existing adapters all fill it with title, location a
 `ashby.py:112-114`); do the same when you can.
 
 What you put in `text` at first sight is **kept whole** in `posting_text`
-(`run.py:645-646`) and is what every later `relabel` judges again (`run.py:757-759`, `847`).
-It is written only for a posting's first sight (`run.py:640-646`, inside `if is_new`), so a title-only text
+(`run.py:659-660`) and is what every later `relabel` judges again (`run.py:771-773`, `862`).
+It is written only for a posting's first sight (`run.py:654-660`, inside `if is_new`), so a title-only text
 stays title-only. `raw` is stored JSON-serialised and whole (the `INSERT INTO posting`
 in `reconcile`; an older run cut it); `relabel` no longer reads it, and `backfill-text`
 rebuilds Greenhouse only (the opening docstring of `vedetta/backfill.py`, and the
@@ -139,9 +139,9 @@ loop in `backfill` that counts each posting as `with_text`, `without_text` or
 `unreadable`).
 
 Past the detail budget a new posting is **deferred** with `self.deferred(url, detail_budget)`
-(`base.py:256`, `471-472`), never emitted from the listing alone. `deferred` sets
+(`base.py:264`, `479-480`), never emitted from the listing alone. `deferred` sets
 `incomplete`, so the poll is `partial` (SHORT) and nothing of that employer closes until
-the backlog is read (backlog D27). A seeding poll has no budget (`run.py:196`) and never
+the backlog is read (backlog D27). A seeding poll has no budget (`run.py:209`) and never
 defers.
 
 ## 6. The contract, in five rules
@@ -152,7 +152,7 @@ and fifth by tests that run over `ADAPTERS`; the fourth by the adapters' own cod
 all six of them (Greenhouse, SmartRecruiters, Ashby, Eightfold and Workday count keyless records,
 the sitemap adapter counts unread pages), and by a contract test for four of them
 (Greenhouse, SmartRecruiters, Eightfold and Workday). Rules 3 and 4 are also worded in the
-docstring of `Adapter.fetch` (`base.py:437`).
+docstring of `Adapter.fetch` (`base.py:445`).
 
 1. **Each opening has one non-empty `platform_key`, and two items with the same key are
    the same opening.** Enforced by R1 (`boundary.py:154-178`). Exact duplicates are
@@ -161,8 +161,8 @@ docstring of `Adapter.fetch` (`base.py:437`).
    them (`boundary.py:166-170`).
 2. **A poll that returns items returns at least one the runner can place.** Enforced by
    R2 (`boundary.py:180-190`), which applies `reconcile`'s own test in its own order: a
-   key already on record (`run.py:327-336`), then a re-sighting is never created
-   (`run.py:341-346`), then a posting needs a title (`run.py:347-351`).
+   key already on record (`run.py:341-350`), then a re-sighting is never created
+   (`run.py:355-360`), then a posting needs a title (`run.py:361-365`).
 3. **A response in a shape the adapter does not read raises; it never returns `[]`.** An
    empty list is a valid answer that means "no openings", so returning one for a shape
    the adapter did not understand records an empty board. Checked, for every adapter in
@@ -170,7 +170,7 @@ docstring of `Adapter.fetch` (`base.py:437`).
    with `{}`, 200 with `[]`, 200 with text that is not JSON, 404 and a refused
    connection. It demands `AdapterError`; the one exception is `[]`, where Greenhouse,
    SmartRecruiters and Workday raise `AttributeError` (`[].get`), which the runner
-   records as an error all the same (`run.py:257-266`). The converse is checked too: a
+   records as an error all the same (`run.py:271-280`). The converse is checked too: a
    well-formed *empty* listing returns `[]` and does not fail
    (`test_a_valid_empty_listing_returns_an_empty_list`). The sitemap adapter has no valid
    empty listing and says so by raising: with no URL matching `job_url_pattern`
@@ -179,7 +179,7 @@ docstring of `Adapter.fetch` (`base.py:437`).
 4. **An entry the adapter leaves out is counted in a note, never skipped in silence; and
    when every entry is left out, it raises.** A record with no key is counted and the
    listing marked `incomplete` in Greenhouse (`greenhouse.py:62-100`), SmartRecruiters
-   (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`), Eightfold (`eightfold.py:122-131`, `365-411`) and Workday
+   (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`), Eightfold (`eightfold.py:138-147`, `451-497`) and Workday
    (`workday.py:87-98`, `126-141`), where an entry has no key when it has no
    `externalPath`, no `bulletFields` and no title that is more than whitespace (`_key`,
    `workday.py:361-381`, which keeps every key recorded before unchanged); a listing of
@@ -206,15 +206,15 @@ docstring of `Adapter.fetch` (`base.py:437`).
 ## 7. What the runner refuses or marks
 
 `run.poll` calls `boundary.check` right after `fetch` and inside the same `try`
-(`run.py:225-227`). The function lives in `vedetta/boundary.py`, on vedetta's side of the
+(`run.py:239-241`). The function lives in `vedetta/boundary.py`, on vedetta's side of the
 boundary; it never edits the items and never touches the adapter
 (`boundary.py:13-18`). Four rules:
 
 | Rule | When | What happens | Where |
 | --- | --- | --- | --- |
-| R1, key collapse | Over the items that are not re-sightings: an empty key, or one key carried by items whose title, location or url differ | The poll is an **`error`**: nothing from it is recorded, nothing of that employer is closed, the adapter's notes are kept (`run.py:228-256`) | `boundary.py:154-178` |
+| R1, key collapse | Over the items that are not re-sightings: an empty key, or one key carried by items whose title, location or url differ | The poll is an **`error`**: nothing from it is recorded, nothing of that employer is closed, the adapter's notes are kept (`run.py:242-270`) | `boundary.py:154-178` |
 | R2, nothing placeable | A non-empty poll none of whose items `reconcile` could place | **`error`**, the same | `boundary.py:180-190` |
-| R3, key continuity | The source has keys on record, the poll returns at least `KEY_CHANGE_FLOOR` (2) distinct keys, and not one is on record | **`partial`**, once: the items are recorded, one note is added, nothing of that employer is closed that day, and the digest says `SHORT` with the reason. Not an error, so it does not recur: the next poll finds these keys known | `boundary.py:201-238`, floor at `:123`, `run.py:280` |
+| R3, key continuity | The source has keys on record, the poll returns at least `KEY_CHANGE_FLOOR` (2) distinct keys, and not one is on record | **`partial`**, once: the items are recorded, one note is added, nothing of that employer is closed that day, and the digest says `SHORT` with the reason. Not an error, so it does not recur: the next poll finds these keys known | `boundary.py:201-238`, floor at `:123`, `run.py:294` |
 | R4, field drift | At least `DRIFT_MIN_FRESH` (1) fresh postings, none carrying a location, url, publication date or advert body, though each of the last `DRIFT_HISTORY` (5) postings first recorded from this source had it | A **note** only: never `partial`, never an error. Reads the database, so a replay reports it as not evaluated | `boundary.py:334-361`, constants at `:84-85`, history at `:377-405` |
 
 Two things to know when you write an adapter. R1 and R2 do not look at re-sightings, so
@@ -242,10 +242,10 @@ it already gets.
 - **Replay:** `vedetta replay DIR`. It runs the **current** adapters on the recorded
   answers, with no network and no database (`cli.py:501-514`), and says per source
   `identical`, `differs` (with the lines that differ, and any recorded request the
-  adapter no longer asks for) or `not replayable` (`capture.py:343`, `:495-515`). Workday
+  adapter no longer asks for) or `not replayable` (`capture.py:347`, `:501-521`). Workday
   turns "Posted 3 days ago" into a date counted from the day it runs, so on a day other
   than the capture's it compares everything but `published_at` and `content_hash` and
-  says `identical except fields not comparable` (`capture.py:75`, `:498-515`). The exit
+  says `identical except fields not comparable` (`capture.py:75`, `:504-521`). The exit
   status is 0 only if every source is `identical`.
 - **Guard:** `vedetta replay DIR --guard` also evaluates `boundary.check` on each replayed
   poll (`cli.py:511-537`): sources it would refuse (R1, R2) and sources it would record
@@ -253,13 +253,13 @@ it already gets.
   is reported as not evaluated, because it reads the database
   (`cli.py:525-528`). A poll the guard refused during `--record` keeps the adapter's own
   output in its capture, with the refusal beside it, so a later repair can be proven on
-  it (`run.py:243-250`, `capture.py:287`).
+  it (`run.py:257-264`, `capture.py:291`).
 - **Where captures live, and that they are never committed.** A capture holds real
   employer data: every request and response of a poll, and what the adapter made of
   them. They are kept on the PC, **outside the repository**. `run --record` refuses a
   directory inside the project root (`cli.py:85-89`), and one it cannot write to or that
   already holds captures, before anything is polled (`cli.py:92-95`,
-  `capture.py:303-336`). That refusal is a convenience, not the protection: under Docker
+  `capture.py:307-340`). That refusal is a convenience, not the protection: under Docker
   the only root the program knows is the container's. The protection is the
   `.gitignore` rule `*.vedetta-capture.json` (`.gitignore:104`), because every file
   `--record` writes ends in that suffix (`capture.py:65`) wherever the directory is. It
@@ -403,11 +403,11 @@ copy (not visible in this repository):
 
 1. **`domain`**, the employer's own domain as the board knows it - a bare host with at
    least one dot, no scheme, path or port. Without it the poll is an error naming the
-   key (`eightfold.py:501-506`) and no request is sent; the board itself answers 422.
+   key (`eightfold.py:587-592`) and no request is sent; the board itself answers 422.
    Done on the trial copy, where the board answered with it; applied in production on
    2026-12-09.
 2. **`identifier`** must be the tenant alone, the `<tenant>` of `<tenant>.eightfold.ai`
-   (`eightfold.py:494-498`). The address is built from it and from nothing else:
+   (`eightfold.py:580-584`). The address is built from it and from nothing else:
    `endpoint` is not read, so it may stay as the board's `/careers` page for the human.
 3. Nothing a sitemap reads: once the adapter is registered the watchlist editor refuses
    `job_url_pattern`, `language` and the other sitemap keys on this source, by name
@@ -426,7 +426,7 @@ copy (not visible in this repository):
    included - it exits 3, the scheduled wrapper mails a failure, and no digest goes out
    that day. Start it by hand well clear of the daily run.
 
-**How the listing is walked** (`_list`, `eightfold.py:135-332`). The board's
+**How the listing is walked** (`_list`, `eightfold.py:151-399`). The board's
 answers lag behind its changes by minutes: after a posting is added or taken down, some
 answers still come from a copy of the list as it was, interleaved with answers from the
 current one, each with its own `count`. Measured twice. On 2026-12-08 a copy lacked four
@@ -446,7 +446,7 @@ anchored on ids:
   assumes the extra postings sit above the page; where they sit below it - a removal
   further down - it overlaps more than it needs to: more requests, nothing lost;
 - a page is **linked** when its first keyed entry has already been read, or when it
-  starts at 0 (`_linked`, `:564-573`); keyless entries before that entry are
+  starts at 0 (`_linked`, `:664-673`); keyless entries before that entry are
   stepped over. A linked page leaves no gap among the postings every view holds,
   because the views share their order;
 - an unlinked page is asked again `BACK_OFF` earlier (`:45`), at most
@@ -455,29 +455,44 @@ anchored on ids:
 - a page that begins inside a run of positions without an id cannot link, and
   stepping back would only find pages that gain nothing: once a position without an id
   has been counted - which makes the poll SHORT whatever else is read - such a page is
-  taken as it is (`:219-230`), so the run cannot hold the walk. Each position
+  taken as it is (`:272-283`), so the run cannot hold the walk. Each position
   without an id is counted once however many overlapping pages read it, told by its
-  place among the keyed entries (`_absorb`, `:365-411`); where it cannot be
+  place among the keyed entries (`_absorb`, `:451-497`); where it cannot be
   told - views more than a page apart, a page inside a run after the views changed -
   it is counted again rather than not at all, and the number is bounded by what the
-  fullest view holds beside the keyed postings read (`:554-561`): exact on one
+  fullest view holds beside the keyed postings read (`:640-647`): exact on one
   view read whole, never below the positions read, never 0;
 - the walk ends at a linked short page or past the largest `count` seen; a FULL page
   reaching past every count declared means the board holds more than it says, and is
-  said, the poll SHORT (`:252-260`); the
-  distinct ids are compared with the **smallest** `count` seen (`:319-331`): a whole
+  said, the poll SHORT (`:308-316`); the
+  distinct ids are compared with the **smallest** `count` seen (`:386-398`): a whole
   walk collects at least the poorer view, while the larger would call every walk begun
   on the poorer view short by k;
 - a walk that never read start 0 on an answer with the largest `count` asks it
-  again, up to `TOP_AGAIN` times (`:57`, rule `:293-314`): that covers postings a
+  again, up to `TOP_AGAIN` times (`:57`, rule `:349-381`): that covers postings a
   longer view holds at its top - added ones a stale view lacks, or taken-down ones a
   stale view still holds there. If it still has not - or the views differ by more than
-  a page - and a posting on record was not seen, the poll is SHORT. Where the longer
+  a page - and an open posting on record was not seen, the poll is SHORT. Where the longer
   view is a stale one still holding postings taken down mid-list, its top holds nothing
-  the walk lacks, and those postings are the ones on record not seen: the poll is SHORT
-  for nothing, and that day's closures wait a day (backlog D31);
+  the walk lacks, and those postings are the open ones on record not seen: the poll is
+  SHORT for nothing, and that day's closures wait for the next whole poll (backlog D31);
 - at most `MAX_REQUESTS` listing requests (`:60`), back-offs included, past
-  which the poll is SHORT with a note.
+  which the poll is SHORT with a note;
+- a switch of snapshot (measured 2026-12-16: the board serves its listing as a
+  snapshot replaced every ten minutes, old and new answers not interleaved at the hour
+  of the daily run): when `SWITCH_RUN` answers in a row (`:83`, 16) carry a `count`
+  that no earlier answer of the walk carried (`_switched`, `:650-661`; checked at
+  `:298-300`), the walk is dropped and the listing read again from the top, once
+  (`_restart`, `:401-418`), with a note. The walk read again keeps two things of the
+  dropped walk: its tops - the counts it read at start 0 - and the open postings on
+  record it read, which count as seen in the top's check and come back re-sighted after
+  the walk's own, never read as new, never closed by this poll and never counted
+  against `count`. It shares the request count, so `MAX_REQUESTS` counts both. A count
+  seen before (copies answering in turn) or a shorter run (a stale page) does not
+  restart it; a second switch during the walk read again is met by the rules every walk
+  has, the kept postings counted as seen. Blind spots: a switch met in a walk's last 16
+  answers, or confirmed only by the re-asks of the top, is not restarted on; one that
+  leaves `count` unchanged is not seen as one.
 
 The property, tested against stand-ins with two views on every rhythm of answers and
 with postings added and removed mid-walk (`tests/test_eightfold.py`): every posting
@@ -485,7 +500,39 @@ present on every view answered is collected, or the poll is SHORT. Never an `ok`
 missing one; nor one missing a posting on record that any view answered, unless k or
 more postings are taken down during the walk after the top was read on the poorer view -
 the fuller view's count then falls to the one already read, and its top is not asked
-again. It assumes the views agree on the order of the postings they share: a posting
+again. A walk read again after a switch changes the second half. What is tested, on a
+board of 400 where views that change for good restart the walk
+(`test_an_ok_poll_that_restarted_saw_every_posting_on_record_its_second_walk_met`): an
+`ok` poll that restarted collected every posting on record that the dropped walk read,
+and every one that a view answered during the walk read again. What it may still miss,
+and close: a posting on record that only the dropped walk's answers held, on pages it
+did not read; and a posting absent while the walk read again passes its place and put
+back afterwards, which the dropped walk had not reached. A posting taken down and put
+back while the walk is read again is kept when the dropped walk read it
+(`test_a_posting_taken_down_and_put_back_is_not_closed`); one taken down at the switch,
+which the dropped walk had read, is not closed by this poll: it stays open as long as
+some answer still holds it, as with the code before.
+
+Against the code before the restart (6e131e8) - accepted by the operator, 2026-12-17,
+within these bounds. With one switch per walk, and with switches ten minutes apart as
+measured on the board, the fourth review's 11,448 stand-in cases found none worse than
+the code before; so did this change's own stand-in suite of 739 polls (the table in
+backlog D31). With several switches within one walk - not observed on the board - the
+restart moves the moment each place is read, and cases go both ways: on 4,000 random
+cases with 1 to 4 switches within 110 requests, 42 wrong closures and 44 SHORT polls
+where the code before was whole, against 54 wrong closures made only by the code before
+and 231 of its SHORT polls now whole and right. How it can be worse:
+
+- a switch, then a posting taken down and put back beyond the point the dropped walk
+  reached, which the old walk read while it was there;
+- a second switch after the moment the old poll would have ended;
+- a poll the old code ended SHORT for another reason, now `ok`, with the limits of any
+  `ok` poll.
+
+At the real paces, 1.0 s against 1.5 s, a few cases differ with no restart at all, from
+the pace alone (9 in the fourth review).
+
+It assumes the views agree on the order of the postings they share: a posting
 re-dated to the top during the walk can be missed, as on any offset walk. It does not
 assume they differ only at the top - the board does not - and what each kind of lag
 costs is below.
@@ -502,29 +549,34 @@ repository); "reasoned" is from the code alone.
 
 | The change, and what the stale answers show | An open posting missed | A taken-down posting kept a day | A new posting left for the next poll | SHORT, and why |
 | --- | --- | --- | --- | --- |
-| Taken down mid-list; stale answers still hold it (measured 2026-12-09) | Never (run) | When a stale page covering its place was read: seen today, closed tomorrow (run). With the measured rhythm and place, none: the walk collected exactly the current list | - | When the top was read only on current answers and a stale `count` came later: the top rule asks eight times, meets no stale answer, and the taken-down postings are on record unseen - SHORT for nothing, closures a day late (run: 22 of the 23 walks that met a stale answer deep in the walk; none with the measured rhythm). Costs more overlap above the change (run: up to about 354 requests at 2,120 under strict alternation, against 265) |
-| Taken down at the top; stale answers hold it there | Never (run) | When a stale answer at start 0 was read (run) | - | As above (run: all 14 walks that met a stale answer deep in the walk) |
-| Added at the top; stale answers lack it (measured 2026-12-08) | Never (run) | - | When no answer at start 0 came from the current view, the eight re-asks included; not on record, so nothing is closed for it (run) | Never for this alone: the added posting is not on record (run) |
+| Taken down mid-list; stale answers still hold it (measured 2026-12-09) | Never (run) | When a stale page covering its place was read: seen today, closed tomorrow (run). With the measured rhythm and place, none: the walk collected exactly the current list. In the code of 2026-12-17 (not deployed), also when the walk restarted after the dropped walk had read it (reasoned) | - | When the top was read only on current answers and a stale `count` came later: the top rule asks eight times, meets no stale answer, and the taken-down postings are the open ones on record unseen - SHORT for nothing, closures delayed until the next whole poll (run: 22 of the 23 walks that met a stale answer deep in the walk; none with the measured rhythm). In the code of 2026-12-17 (not deployed) the measured rhythm restarts the walk - after the first twelve stale answers the current `count` is new to it, and sixteen of it in a row are a switch - and still ends whole, the dropped walk's tops being carried: 294 listing requests instead of 267 at 2,120 (`test_the_rhythm_of_2026_12_09_still_ends_whole`). The other "run" figures in this table predate the restart and were not run again. Costs more overlap above the change (run: up to about 354 requests at 2,120 under strict alternation, against 265) |
+| Taken down at the top; stale answers hold it there | Never (run) | When a stale answer at start 0 was read (run). In the code of 2026-12-17 (not deployed), also when the walk restarted after the dropped walk had read it: kept and re-sighted, not closed by that poll, open as long as some answer still holds it, as with the code before (tested) | - | As above (run: all 14 walks that met a stale answer deep in the walk) |
+| Added at the top; stale answers lack it (measured 2026-12-08) | Never (run) | - | When no answer at start 0 came from the current view, the eight re-asks included; not on record, so nothing is closed for it (run). In the code of 2026-12-17 (not deployed), also when a walk read again after a switch meets the current count as its largest and only the dropped walk read its top: that top is not asked again, and only postings on record are kept from the dropped walk (reasoned) | Never for this alone: the added posting is not on record (run) |
 | Added mid-list; stale answers lack it (not measured: the board lists newest first) | Never (run) | - | When only stale pages covered its place; the top rule does not help, both tops being alike (run) | Never for this alone (run) |
 | Both at once, equal `count`: added at the top and taken down further down | Never (run) | Sometimes (run) | Sometimes (run) | The walk cannot tell the views apart by `count`: pages shift, step back and link, at a cost in requests - up to the cap of 700 under strict alternation (6 of 71 walks, SHORT); "listing was N short" when neither changed posting was read (SHORT); on a board of 95 a shortfall past the tolerance fails the poll (11 walks, nothing recorded) (run) |
 | A posting re-dated to the top mid-walk | Can be, as on any offset walk (reasoned) | - | - | - |
 
-**What it costs**, at the measured size (about 2,080 positions), with a pause of 1.5 s
-before every request (`POLITE_DELAY`, `eightfold.py:63`): about 260 listing
-requests when the views agree (some six and a half minutes of pauses), about 350 when
-two views four apart answer at random (about nine), with on average about one more
+**What it costs**, at the measured size (about 2,080 positions), with a pause of 1.0 s
+before every request (`POLITE_DELAY`, `eightfold.py:67`; 1.0 s by the operator's decision
+of 2026-12-17, not deployed, 1.5 s before): about 260 listing requests when the views
+agree (about 4 min 20 s of pauses, 260 s), about 350 when two views four apart answer at
+random (about six minutes), with on average about one more
 to read the top again at the end; then one detail per new posting
-within the detail budget of 150 (under four minutes more). Views eight or more apart
+within the detail budget of 150 (two and a half minutes more). A walk read again after a
+switch adds the dropped walk's requests, at most about another 260. Measured 2026-12-17,
+two polls by day, one at each pace: at 1.0 s, 259 listing requests in 6 minutes, then 150
+details, 589 s in all, every answer 200; at 1.5 s, 281 listing requests had taken 9
+minutes (about 1.92 s each, an answer taking about 0.35 s). Views eight or more apart
 can reach the cap of 700, in strict alternation or at random (32 walks in 100 at k 8-12
 in the reviewer's simulation), and the poll is then SHORT. A first reading has no budget: about 2,080
-details, some 52 minutes of pauses. Measured on the trial of 2026-12-09: the first
+details, some 35 minutes of pauses. Measured on the trial of 2026-12-09, at 1.5 s: the first
 reading took 80 minutes - 267 listing requests (one of them the expected refusal asked
 again) and 2,120 details, about 2,390 requests - and the daily poll after it 8.9
 minutes, 267 listing requests and 6 details. In the listing, 262 steps of 8 and 3 of 5,
 no page left unlinked, the last page 9.
 
 The first request of a connection is answered 429 with no `Retry-After` and asked once
-more after 6 s (`FIRST_429_WAIT`, `eightfold.py:67`; `base.py:394-412`). That
+more after 6 s (`FIRST_429_WAIT`, `eightfold.py:71`; `base.py:402-420`). That
 refusal is expected and, the first time in a poll that the second answer is 200,
 **not reported** (operator's decision of 2026-12-08; `Adapter._worth_saying`); a capture
 of the poll still holds both exchanges. A second one in the same poll is said: a session

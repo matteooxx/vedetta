@@ -450,12 +450,14 @@ class TwoViews:
 EVERY_ID = {str(i) for i in range(1, 60_000)}
 
 
-def walk(world, known=None):
+def walk(world, known=None, open_keys=None):
     """One poll of `world`. On record: the poorer view as it was before the walk,
-    unless `known` says otherwise. Details answer 404 and are read without budget,
-    so nothing is deferred and `incomplete` speaks of the listing alone."""
+    unless `known` says otherwise; `open_keys` as the runner sets it (None: not
+    given). Details answer 404 and are read without budget, so nothing is deferred
+    and `incomplete` speaks of the listing alone."""
     adapter = ef.EightfoldAdapter()
     adapter.transport = httpx.MockTransport(world)
+    adapter.open_keys = open_keys
     items = adapter.fetch(dict(SOURCE), known_keys=world.recorded if known is None
                           else known, detail_budget=None)
     collected = {int(p.platform_key) for p in items}
@@ -586,6 +588,206 @@ def test_a_top_that_cannot_be_read_in_full_with_postings_on_record_unseen_is_par
         "nothing is closed from this poll"]
 
 
+# --- the top's check counts open postings only (backlog D31) ----------------------
+#
+# The walk of the test above: sixty on record, twelve taken down from the top after
+# the first page, two of them - 49 and 50 - never read. What changes below is only
+# which of the sixty are still open.
+
+def _top_unreadable():
+    return TwoViews(60, 0, lambda i: False,
+                    {1: lambda w, start: [w.remove(0) for _ in range(12)]})
+
+
+ALL_SIXTY = {str(i) for i in range(1, 61)}
+NEVER_READ = {"49", "50"}
+
+
+def test_closed_postings_unseen_at_an_unreadable_top_leave_the_poll_whole(sleeps):
+    """The two never read are closed already: an `ok` poll cannot close them again,
+    so nothing is at stake and the poll is whole - the escape the check has."""
+    world = _top_unreadable()
+    adapter, collected, _stable = walk(world, known=ALL_SIXTY)
+    assert ALL_SIXTY - {str(i) for i in collected} == NEVER_READ    # precondition
+    assert adapter.incomplete, "precondition: with every key open the poll is SHORT"
+
+    world = _top_unreadable()
+    adapter, collected, _stable = walk(world, known=ALL_SIXTY,
+                                       open_keys=ALL_SIXTY - NEVER_READ)
+    assert ALL_SIXTY - {str(i) for i in collected} == NEVER_READ
+    assert not adapter.incomplete, adapter.notes
+    assert adapter.notes == []
+
+
+def test_no_open_posting_on_record_at_an_unreadable_top_leaves_the_poll_whole(sleeps):
+    """Every posting on record is closed: `open_keys` is given and empty, which is
+    not "not given" - nothing open is at stake, so the poll is whole, not checked
+    against every known key."""
+    world = _top_unreadable()
+    adapter, collected, _stable = walk(world, known=ALL_SIXTY, open_keys=set())
+    assert ALL_SIXTY - {str(i) for i in collected} == NEVER_READ    # precondition
+    assert not adapter.incomplete, adapter.notes
+    assert adapter.notes == []
+
+
+def test_an_open_posting_unseen_at_an_unreadable_top_still_makes_the_poll_partial(
+        sleeps):
+    """One of the two never read is closed, the other still open: that one could be
+    at the top of a view never read, so the poll is SHORT and the note counts it -
+    and only it."""
+    world = _top_unreadable()
+    adapter, _collected, _stable = walk(world, known=ALL_SIXTY,
+                                        open_keys=ALL_SIXTY - {"49"})
+    assert adapter.incomplete
+    assert adapter.notes == [
+        "the top of the board's fullest view (60 postings) could not be read in full, "
+        "and 1 posting(s) on record were not seen; the newest may be among them, so "
+        "nothing is closed from this poll"]
+
+
+def test_a_closed_posting_back_on_the_board_is_resighted_not_read_again(sleeps):
+    """`open_keys` is for the top's check only. A closed posting back on the listing
+    is still a key on record: re-sighted from the listing, no advert asked, so the
+    runner finds it by its key and reopens it (`run.reconcile`, rule 1)."""
+    board = Board(12)
+    adapter = ef.EightfoldAdapter()
+    adapter.transport = httpx.MockTransport(board)
+    adapter.open_keys = {str(n) for n in range(1, 12)}          # 12 is closed
+    items = adapter.fetch(dict(SOURCE), known_keys={str(n) for n in range(1, 13)},
+                          detail_budget=150)
+    back = [i for i in items if i.platform_key == "12"]
+    assert len(back) == 1 and back[0].resighting
+    assert board.detailed() == []
+    assert not adapter.incomplete and adapter.notes == []
+
+
+# --- the same, through the runner and its database ---------------------------------
+
+def _source_with_history(conn, closed: set[str], recorded=None) -> dict:
+    """An Eightfold source that has recorded ALL_SIXTY (or `recorded`), each its own
+    posting, the ones in `closed` closed since. Returns the source as the runner reads
+    it."""
+    conn.execute("INSERT INTO employer (id, key, display_name, channel, enabled) "
+                 "VALUES (70, 'bottega', 'Bottega', 'private', 1)")
+    conn.execute("INSERT INTO source (id, employer_id, platform, identifier, "
+                 "endpoint, params, enabled, verified_on) VALUES (70, 70, "
+                 "'eightfold', 'bottega', ?, ?, 1, '2026-01-01')",
+                 (f"https://{HOST}/careers", json.dumps({"domain": "bottega.invalid"})))
+    conn.commit()
+    earlier = run_mod.start_run(conn, trigger="test", seeding=True)
+    for key in sorted(ALL_SIXTY if recorded is None else recorded, key=int):
+        posting = conn.execute(
+            "INSERT INTO posting (employer_id, title, title_norm, first_seen_run, "
+            "last_seen_run, closed_run) VALUES (70, ?, ?, ?, ?, ?)",
+            (f"Role {key}", f"role {key}", earlier, earlier,
+             earlier if key in closed else None)).lastrowid
+        conn.execute("INSERT INTO sighting (run_id, source_id, posting_id, "
+                     "platform_key, content_hash) VALUES (?, 70, ?, ?, 'h')",
+                     (earlier, posting, key))
+    run_mod.finish_run(conn, earlier)
+    conn.commit()
+    return run_mod.verified_sources(conn)[0]
+
+
+def _poll(tmp_path, closed):
+    conn = db_mod.connect(tmp_path / "t.db")
+    source = _source_with_history(conn, closed)
+    recorder = capture.Recorder(tmp_path / "captures",
+                                inner=httpx.MockTransport(_top_unreadable()))
+    run_id = run_mod.start_run(conn, trigger="test", seeding=False)
+    outcome, items, note = run_mod.poll(conn, run_id, source, recorder=recorder)
+    stored = conn.execute("SELECT outcome, note FROM source_poll WHERE run_id=?",
+                          (run_id,)).fetchone()
+    conn.close()
+    assert tuple(stored) == (outcome, note)
+    return outcome, note, recorder
+
+
+def test_the_runner_leaves_closed_postings_out_of_the_tops_check(tmp_path, sleeps):
+    outcome, note, _recorder = _poll(tmp_path, closed=NEVER_READ)
+    assert (outcome, note) == ("ok", None)
+
+
+def test_the_runner_still_makes_a_poll_partial_for_an_open_posting_unseen(
+        tmp_path, sleeps):
+    outcome, note, _recorder = _poll(tmp_path, closed={"49"})
+    assert outcome == "partial"
+    assert note == (
+        "the top of the board's fullest view (60 postings) could not be read in full, "
+        "and 1 posting(s) on record were not seen; the newest may be among them, so "
+        "nothing is closed from this poll")
+
+
+def test_a_poll_that_left_closed_postings_out_replays_identical(tmp_path, sleeps):
+    """The open keys are an input of the poll: the capture keeps them, and replay
+    hands them back, or it would replay this poll SHORT and call the adapter
+    changed."""
+    outcome, _note, recorder = _poll(tmp_path, closed=NEVER_READ)
+    assert outcome == "ok"
+    document = json.loads(recorder.written[0].read_text(encoding="utf-8"))
+    assert set(document["open_keys"]) == ALL_SIXTY - NEVER_READ
+    assert set(document["known_keys"]) == ALL_SIXTY
+    replayed = capture.replay_capture(document, "eightfold")
+    assert replayed.status == "identical", replayed.details
+
+
+def test_a_capture_without_open_keys_replays_as_before(tmp_path, sleeps):
+    """A capture made before `open_keys` existed has none: replayed as not given,
+    every known key open, which is how it was recorded."""
+    _outcome, _note, recorder = _poll(tmp_path, closed=NEVER_READ)
+    document = json.loads(recorder.written[0].read_text(encoding="utf-8"))
+    del document["open_keys"]
+    replayed = capture.replay_capture(document, "eightfold")
+    assert replayed.status == "differs"
+    assert replayed.details == [
+        "notes: stored [], replayed [\"the top of the board's fullest view (60 "
+        "postings) could not be read in full, and 2 posting(s) on record were not "
+        "seen; the newest may be among them, so nothing is closed from this poll\"]",
+        "incomplete: stored false, replayed true"], replayed.details
+
+
+def test_open_keys_count_each_key_once_and_open_if_any_posting_is(tmp_path):
+    """Sightings to postings is many to one, and one key may have been sighted under
+    two postings: the open keys are DISTINCT, open when ANY posting of the key is,
+    a subset of the known keys, and the two differ by exactly the closed-only keys."""
+    conn = db_mod.connect(tmp_path / "t.db")
+    conn.execute("INSERT INTO employer (id, key, display_name) VALUES (1, 'bottega', "
+                 "'Bottega')")
+    for sid in (1, 2):
+        conn.execute("INSERT INTO source (id, employer_id, platform, identifier) "
+                     "VALUES (?, 1, 'eightfold', ?)", (sid, f"bottega-{sid}"))
+    runs = [run_mod.start_run(conn, trigger="test", seeding=False) for _ in range(2)]
+
+    def posting(closed):
+        return conn.execute(
+            "INSERT INTO posting (employer_id, title, title_norm, first_seen_run, "
+            "last_seen_run, closed_run) VALUES (1, 'Role', 'role', ?, ?, ?)",
+            (runs[0], runs[1], runs[1] if closed else None)).lastrowid
+
+    def sight(run, source, posting_id, key):
+        conn.execute("INSERT INTO sighting (run_id, source_id, posting_id, "
+                     "platform_key, content_hash) VALUES (?, ?, ?, ?, 'h')",
+                     (run, source, posting_id, key))
+
+    open_one, closed_one = posting(False), posting(True)
+    for run in runs:
+        sight(run, 1, open_one, "a")            # open, sighted twice
+        sight(run, 1, closed_one, "b")          # closed, sighted twice
+    sight(runs[0], 1, posting(True), "c")       # closed first ...
+    sight(runs[1], 1, posting(False), "c")      # ... then under an open one
+    sight(runs[0], 1, posting(False), "d")      # open first ...
+    sight(runs[1], 1, posting(True), "d")       # ... then under a closed one
+    sight(runs[0], 2, posting(False), "e")      # open, another source
+    conn.commit()
+
+    known = run_mod.known_keys(conn, 1)
+    opened = run_mod.open_keys(conn, 1)
+    conn.close()
+    assert known == {"a", "b", "c", "d"}
+    assert opened == {"a", "c", "d"}
+    assert opened <= known and known - opened == {"b"}
+
+
 def test_a_walk_begun_on_the_poorer_view_is_not_called_short(sleeps):
     """The total is compared with the smallest count seen, and the top is asked
     again at the end until the fuller view answers it: the walk that read the poorer
@@ -594,6 +796,377 @@ def test_a_walk_begun_on_the_poorer_view_is_not_called_short(sleeps):
     adapter, collected, stable = walk(world)
     assert len(collected) == 99 and stable <= collected
     assert not adapter.incomplete and adapter.notes == []
+
+
+# --- a switch of snapshot (measured 2026-12-16) ------------------------------------
+#
+# Around the daily run the board's `count` and first page changed only at multiples of
+# ten minutes and held in between: a snapshot replaced whole, old and new answers never
+# interleaved. A walk that sees the switch is dropped and the listing read again from
+# the top on the new snapshot - once.
+
+RESTARTED = ("the board switched to a new copy of its listing while it was being read, "
+             "so the listing was read again from the top")
+
+
+class Snapshots(Board):
+    """The board as measured on 2026-12-16: one snapshot at a time, replaced whole
+    before the listing requests numbered in `at` (0 the first), by the function there.
+    Every answer after a switch, details included, comes from the new snapshot."""
+
+    def __init__(self, n, at):
+        super().__init__(n)
+        self.at = at
+
+    def listing(self, start):
+        number = len(self.listed()) - 1          # this request is already in `sent`
+        if number in self.at:
+            self.positions = self.at[number](self.positions)
+        return super().listing(start)
+
+
+def _taken_down(*places, added=()):
+    """A switch: the postings at these places taken down, `added` put at the top."""
+    def switch(positions):
+        gone = {positions[i]["id"] for i in places}
+        return [position(n) for n in added] + [p for p in positions
+                                               if p["id"] not in gone]
+    return switch
+
+
+# Thirteen taken down, as at the switch of 2026-12-16 that left that day's poll SHORT:
+# five above the point the walk has read to when the switch meets its eleventh request
+# (start 80), eight below. One posting added at the top. Then a second switch, thirteen
+# more taken down, at the walk's 46th request - in the walk read again.
+FIRST_SWITCH = _taken_down(3, 20, 40, 60, 75, 100, 150, 200, 250, 300, 350, 380, 395,
+                           added=(999,))
+SECOND_SWITCH = _taken_down(2, 30, 90, 120, 140, 160, 200, 220, 260, 300, 330, 360, 370)
+FOUR_HUNDRED = {str(n) for n in range(1, 401)}
+
+
+def _snapshots(at):
+    """One poll of a board of 400, all of them on record and open, switching at `at`."""
+    board = Snapshots(400, at)
+    adapter, items = fetch(board, known_keys=FOUR_HUNDRED, detail_budget=None)
+    return board, adapter, items
+
+
+# The five of the thirteen above the point the dropped walk had read to: places 3, 20,
+# 40, 60 and 75 of the board of 400.
+READ_BY_THE_DROPPED_WALK = {"397", "380", "360", "340", "325"}
+
+
+def test_a_walk_that_meets_a_switch_reads_the_new_snapshot_whole_from_the_top(sleeps):
+    """Rewritten 2026-12-17 (union rule): the new snapshot whole, and besides it the
+    open postings on record the dropped walk read - here five of the thirteen taken
+    down - re-sighted, so they are closed a day later, not never; the eight it had not
+    read are closed by this poll."""
+    board, adapter, items = _snapshots({10: FIRST_SWITCH})
+    keys = {p.platform_key for p in items}
+    assert keys == {str(p["id"]) for p in board.positions} | READ_BY_THE_DROPPED_WALK
+    assert len(items) == 388 + 5 and "999" in keys
+    assert all(p.resighting for p in items if p.platform_key in READ_BY_THE_DROPPED_WALK)
+    assert not adapter.incomplete, adapter.notes
+    assert adapter.notes == [RESTARTED]
+    # The walk dropped: ten requests on the old snapshot, then the new count on sixteen
+    # answers in a row (requests 10 to 25, a step back among them). The walk read
+    # again: the new snapshot of 388 from the top, 49 requests, none asked twice.
+    listed = board.listed()
+    assert listed[:12] == [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 75]
+    assert len(listed) == 26 + 49
+    assert listed[26:] == list(range(0, 385, 8))
+    # What it costs: 75 listing requests of the 700 allowed, a pause before each but
+    # the first, and one detail - the posting added - with its pause.
+    assert board.detailed() == [999]
+    assert sleeps == [ef.POLITE_DELAY] * (len(listed) - 1 + 1)
+
+
+def test_a_second_switch_during_the_walk_read_again_ends_short_as_before(sleeps):
+    """The walk read again does not restart: the second switch is met by the rules
+    every walk has, and with thirteen gone the fuller view's check makes it SHORT.
+    Rewritten 2026-12-17 (union rule): what the dropped walk read counts as seen, so 15
+    open postings on record are unseen, not 21 - the 13 of the first switch less the five
+    it read, and the 8 of the second below where the walk read again had read, less the
+    one at place 160, which the dropped walk's answers after the first switch had
+    read."""
+    board, adapter, items = _snapshots({10: FIRST_SWITCH, 45: SECOND_SWITCH})
+    assert adapter.incomplete
+    assert adapter.notes == [
+        RESTARTED,
+        "the top of the board's fullest view (388 postings) could not be read in full, "
+        "and 15 posting(s) on record were not seen; the newest may be among them, so "
+        "nothing is closed from this poll"]
+    assert len(board.listed()) == 26 + 49
+
+
+@pytest.mark.parametrize("rich", [
+    lambda i: i == 20,
+    lambda i: 20 <= i < 32,
+    lambda i: i % 2 == 0 or i >= 20,
+], ids=["one stale answer deep in the walk",
+        "twelve stale answers in a row deep in the walk",
+        "two copies in turn, then one of them for good"])
+def test_stale_answers_and_copies_in_turn_do_not_restart_the_walk(rich, sleeps):
+    """A count that comes back to one already seen, or a new one on fewer answers in a
+    row than `SWITCH_RUN`, is the interleaving the walk already survives: no restart,
+    and the outcome the rules above give - whole."""
+    world = TwoViews(400, 3, rich)
+    adapter, collected, stable = walk(world)
+    assert RESTARTED not in adapter.notes
+    assert stable <= collected
+    assert not adapter.incomplete and adapter.notes == []
+
+
+class LaggingCopy(TwoViews):
+    """The rhythm measured on 2026-12-09 at the measured size: a current copy, and a
+    stale one still holding three postings taken down in the middle of the list (between
+    about positions 130 and 1,450), answering when `stale(number)` says so. All 2,120
+    of the stale copy are on record and open, the three taken down included."""
+
+    def __init__(self, stale, n=2120, places=(130, 700, 1450)):
+        super().__init__(0, 0, lambda i: False)
+        self.full = list(range(n, 0, -1))
+        self.gone = {self.full[i] for i in places}
+        self.current = [i for i in self.full if i not in self.gone]
+        self.stale = stale
+        self.recorded = {str(i) for i in self.full}
+
+    def __call__(self, request):
+        if request.url.path == "/api/pcsx/position_details":
+            return httpx.Response(404, json={"status": 404})
+        number = len(self.answered)
+        start = int(request.url.params["start"])
+        view = self.full if self.stale(number) else self.current
+        self.answered.append(set(view))
+        page = [{"id": i, "name": f"Role {i}", "locations": ["Nowhere"],
+                 "positionUrl": f"/careers/job/{i}"} for i in view[start:start + 10]]
+        return httpx.Response(200, json=envelope({"positions": page,
+                                                  "count": len(view)}))
+
+
+@pytest.mark.parametrize("more", [20, 40, 90, 150])
+def test_the_rhythm_of_2026_12_09_still_ends_whole(more, sleeps):
+    """The first twelve answers from the stale copy, one more at answer `more`, and two
+    near the 180th. From the thirteenth answer the current copy's count is new to the
+    walk, so sixteen of it in a row restart the walk (unless the one more comes first,
+    at 20). The walk read again meets the stale count again, but the stale copy's top
+    was read by the dropped walk: carried, it needs no re-ask, and the poll ends whole,
+    as it did before the restart existed. Without the tops carried, eight re-asks meet
+    only the current copy, the three taken down are open postings on record unseen,
+    and the poll is SHORT."""
+    world = LaggingCopy(lambda i: i < 12 or i in (more, 178, 182))
+    adapter, collected, stable = walk(world)
+    assert not adapter.incomplete, adapter.notes
+    assert adapter.notes == ([] if more == 20 else [RESTARTED])
+    assert {int(k) for k in world.recorded} - collected <= world.gone
+    assert set(world.current) <= collected
+    # 267 requests without a restart - what the real board's walk cost that day - and
+    # the 28 of the dropped walk (twelve stale, sixteen current) on top with one.
+    assert len(world.answered) == (267 if more == 20 else 294)
+
+
+def _walk_marking_the_restart(world, known, monkeypatch):
+    """`walk`, the number of answers the dropped walk had had when the walk was read
+    again (None without a restart), and the ids on the pages the dropped walk took in
+    (`_absorb`) - what it read."""
+    at = []
+    read: set[int] = set()
+    restart = ef.EightfoldAdapter._restart
+    absorb = ef.EightfoldAdapter._absorb
+
+    def marked(self, *args):
+        at.append(len(world.answered))
+        return restart(self, *args)
+
+    def taken_in(page, *rest):
+        if not at:
+            read.update(entry["id"] for entry in page if entry.get("id") is not None)
+        return absorb(page, *rest)
+    monkeypatch.setattr(ef.EightfoldAdapter, "_restart", marked)
+    monkeypatch.setattr(ef.EightfoldAdapter, "_absorb", staticmethod(taken_in))
+    adapter, collected, _stable = walk(world, known=known)
+    return adapter, collected, (at[0] if at else None), (read if at else set())
+
+
+@pytest.mark.parametrize("k", [2, 4, 8, 11])
+def test_an_ok_poll_that_restarted_saw_every_posting_on_record_its_second_walk_met(
+        k, sleeps, monkeypatch):
+    """The property of `test_an_ok_poll_saw_every_posting_on_record_present_on_any_view`,
+    at a size where the walk restarts. What is checked (union rule, 2026-12-17): an `ok`
+    poll that restarted collected every posting on record that the dropped walk READ,
+    and every one that a copy answered DURING THE WALK READ AGAIN. What it may miss -
+    close - is a posting on record that only the dropped walk's answers held, on pages
+    it never read. Views that change for good, "richer, then poorer for good", restart
+    on a board of 400, and the richer view's own postings, read at the top by the
+    dropped walk, are kept; so are they when the richer view comes back later, "richer
+    for three, poorer to the fortieth, then richer". When the walk read again reads its
+    top on the poorer view and the richer answers deeper in it, the top is asked again
+    as on any walk. The poll is whole in these while the views are within a page of
+    each other."""
+    restarted = 0
+    for seed in range(2):
+        for name, rich in {**_schedules(seed),
+                           "richer for twenty, then by turns":
+                               lambda i: 20 <= i < 40 or (i >= 40 and i % 3 == 1),
+                           "richer for sixteen, then by turns":
+                               lambda i: 20 <= i < 36 or (i >= 40 and i % 3 == 1),
+                           "richer for three, poorer to the fortieth, then richer":
+                               lambda i: i < 3 or i >= 40,
+                           }.items():
+            world = TwoViews(400, k, rich)
+            known = world.recorded | {str(i) for i in world.extra}
+            adapter, collected, at, read = _walk_marking_the_restart(world, known,
+                                                                     monkeypatch)
+            met = set.union(*world.answered[at or 0:])
+            missing = ({int(i) for i in known} & (met | read)) - collected
+            assert not missing or adapter.incomplete, (
+                f"k={k} {name}: an ok poll missed {sorted(missing)[:5]}")
+            restarted += at is not None
+            if name == "richer, then poorer for good":
+                # The richer view's own postings were answered only before the restart,
+                # read at the top by the dropped walk: kept, nothing missed.
+                assert at is not None and not adapter.incomplete, adapter.notes
+                owed = {int(i) for i in known} & set.union(*world.answered)
+                assert set(world.extra) <= read and owed <= collected
+            if name == "richer for sixteen, then by turns":
+                # Restarted as the sixteenth richer answer came, so the walk read again
+                # begins on the poorer view: its top re-asked at the end reads the
+                # richer view's own postings - all of them while the views are within a
+                # page of each other; past that the check of the top makes it SHORT.
+                assert at == 36
+                if k <= 8:
+                    assert not adapter.incomplete, adapter.notes
+                    assert set(world.extra) <= collected
+            if name == "richer for three, poorer to the fortieth, then richer":
+                # The richer top was read by the dropped walk only, and the richer view
+                # answers again in the walk read again, whose top is not asked again:
+                # its own postings, on record, are kept from the dropped walk.
+                assert at is not None
+                if k <= 8:
+                    assert not adapter.incomplete, adapter.notes
+                    assert set(world.extra) <= collected
+    assert restarted >= 2
+
+
+def test_a_posting_taken_off_the_top_and_put_back_during_the_walk_read_again_is_kept(
+        sleeps):
+    """The case review found on 2026-12-17: the top posting P read by the dropped walk
+    is taken down - the new count, sixteen answers, a restart, the top read again
+    without P - and put back while the walk is read again. The count with P was read at
+    the top by the dropped walk, so the top is not asked again; P, on record, open and
+    read by the dropped walk, is kept and re-sighted, not closed. Were P gone for good,
+    that would keep it open one day longer - the safe side."""
+    top = position(400)
+
+    def put_back(positions):
+        return [top] + positions
+    board = Snapshots(400, {10: _taken_down(0), 40: put_back})
+    adapter, items = fetch(board, known_keys=FOUR_HUNDRED, detail_budget=None)
+    assert adapter.notes == [RESTARTED] and not adapter.incomplete
+    assert {p.platform_key for p in items} == FOUR_HUNDRED
+    assert [p.resighting for p in items if p.platform_key == "400"] == [True]
+    assert board.detailed() == []
+    # P was put back after the walk read again had read its own top without it.
+    assert board.listed()[26] == 0 and board.listed()[27:].count(0) == 0
+
+
+def _put(n, place):
+    """A switch that puts posting `n` back at `place`."""
+    return lambda positions: positions[:place] + [position(n)] + positions[place:]
+
+
+@pytest.mark.parametrize("at, gone", [
+    ({10: _taken_down(0, 120, 240), 40: _put(400, 0)}, "400"),
+    ({10: _taken_down(50), 40: _put(350, 0)}, "350"),
+    ({10: _taken_down(30), 40: _put(370, 30)}, "370"),
+    ({10: _taken_down(60), 40: _put(340, 60)}, "340"),
+], ids=["off the top with two more, put back at the top with another count",
+        "from mid-list, put back at the top",
+        "put back at its own place, 30",
+        "put back at its own place, 60"])
+def test_a_posting_taken_down_and_put_back_is_not_closed(at, gone, sleeps):
+    """The cases of the third review (2026-12-17), each a wrong closure in the code of
+    that morning: a posting on record the dropped walk read is taken down at the switch
+    and put back while the walk is read again, where that walk does not read it - its
+    top not asked again, or its place already passed. Read by the dropped walk, it is
+    kept: re-sighted, not closed, and the poll is whole."""
+    board, adapter, items = _snapshots(at)
+    assert adapter.notes == [RESTARTED] and not adapter.incomplete
+    assert {p.platform_key for p in items} == {str(p["id"]) for p in board.positions}
+    assert [p.resighting for p in items if p.platform_key == gone] == [True]
+
+
+def test_only_open_postings_on_record_are_kept_from_the_dropped_walk(sleeps):
+    """Three postings the dropped walk read are taken down at the switch: one not on
+    record, one on record but closed, one on record and open. Only the open one is
+    kept, re-sighted. The one not on record would otherwise be read as new and
+    recorded; the closed one re-sighted, and so reopened."""
+    board = Snapshots(400, {10: _taken_down(3, 20, 40)})
+    adapter = ef.EightfoldAdapter()
+    adapter.transport = httpx.MockTransport(board)
+    adapter.open_keys = FOUR_HUNDRED - {"397", "380"}             # 380 closed
+    items = adapter.fetch(dict(SOURCE), known_keys=FOUR_HUNDRED - {"397"},
+                          detail_budget=None)
+    keys = {p.platform_key for p in items}
+    assert adapter.notes == [RESTARTED] and not adapter.incomplete
+    assert "397" not in keys and board.detailed() == [], (keys - FOUR_HUNDRED)
+    assert "380" not in keys, "a closed posting the dropped walk read was re-sighted"
+    assert [p.resighting for p in items if p.platform_key == "360"] == [True]
+
+
+def test_postings_kept_from_the_dropped_walk_do_not_make_a_short_listing_whole(sleeps):
+    """After the switch the board declares three more postings than it serves. The five
+    kept from the dropped walk would cover that shortfall; they are not counted against
+    the declared `count`, so the listing is still said to be short and the poll is
+    partial."""
+    class Overstating(Snapshots):
+        def listing(self, start):
+            response = super().listing(start)
+            if len(self.listed()) > 10:
+                body = response.json()
+                body["data"]["count"] += 3
+                return httpx.Response(200, json=body)
+            return response
+    board = Overstating(400, {10: FIRST_SWITCH})
+    adapter, items = fetch(board, known_keys=FOUR_HUNDRED, detail_budget=None)
+    assert adapter.notes[0] == RESTARTED
+    assert adapter.incomplete
+    assert any(n.startswith("listing was 3 short of its declared 391 postings")
+               for n in adapter.notes), adapter.notes
+
+
+@pytest.mark.parametrize("cap, restarted", [(26, False), (31, True)],
+                         ids=["switch seen at the cap", "five requests left"])
+def test_the_request_cap_counts_the_dropped_walk_too(cap, restarted, sleeps,
+                                                     monkeypatch):
+    """The cap is the poll's: a switch seen with no request left is not restarted on,
+    and a walk read again has only what the dropped one left."""
+    monkeypatch.setattr(ef, "MAX_REQUESTS", cap)
+    board, adapter, items = _snapshots({10: FIRST_SWITCH})
+    assert len(board.listed()) == cap
+    assert adapter.incomplete
+    assert (RESTARTED in adapter.notes) is restarted
+    assert adapter.notes[-1].startswith(
+        f"stopped at this adapter's own cap of {cap} listing requests")
+
+
+def test_a_poll_that_restarted_replays_identical(tmp_path, sleeps):
+    """Through the runner, recorded, and replayed: the restart turns on the answers
+    alone, so the capture replays it as it ran."""
+    conn = db_mod.connect(tmp_path / "t.db")
+    source = _source_with_history(conn, closed=set(), recorded=FOUR_HUNDRED)
+    recorder = capture.Recorder(tmp_path / "captures", inner=httpx.MockTransport(
+        Snapshots(400, {10: FIRST_SWITCH})))
+    run_id = run_mod.start_run(conn, trigger="test", seeding=False)
+    outcome, items, note = run_mod.poll(conn, run_id, source, recorder=recorder)
+    conn.close()
+    # 388 of the new snapshot and the five the dropped walk read, kept (union rule).
+    assert (outcome, note, len(items)) == ("ok", RESTARTED, 388 + 5)
+    document = json.loads(recorder.written[0].read_text(encoding="utf-8"))
+    listing = [e for e in document["exchanges"] if "/api/pcsx/search" in e["url"]]
+    assert len(listing) == 26 + 49
+    replayed = capture.replay_capture(document, "eightfold")
+    assert replayed.status == "identical", replayed.details
 
 
 # --- one client for the whole poll -------------------------------------------------

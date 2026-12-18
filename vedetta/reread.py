@@ -72,7 +72,7 @@ THREE LIMITS OF THAT RULE, stated rather than hidden:
 The status rule cannot tell those apart. That is the price of deciding on the status
 alone, and it is the accepted price: two designs that tried to do better were both
 wrong - one classified by `self.refusals`, which is empty whenever the last attempt
-is the 429 (`base.py:389-392`), and one treated a missing status as a refusal, which
+is the 429 (`base.py:397-400`), and one treated a missing status as a refusal, which
 reports a board we never reached as a board that said no.
 
 `NOT_ASKED` (`workday.py:59`) gets a bucket of its own rather than a share of "still

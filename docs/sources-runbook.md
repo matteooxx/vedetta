@@ -68,7 +68,7 @@ identifier. What the identifier is, per platform, from the adapters:
 | `greenhouse` | the board name (`greenhouse.py:31`) | none |
 | `ashby` | the board name, used exactly as written, a dot included (`ashby.py:44`) | none |
 | `smartrecruiters` | the company identifier (`smartrecruiters.py:38`) | none |
-| `eightfold` | the tenant alone, the `<tenant>` of `<tenant>.eightfold.ai`; the address is built from it and `endpoint` is not read (`eightfold.py:487-511`) | `domain`, required: the employer's own domain as the board knows it, a bare host with a dot (`eightfold.py:501-510`). Every poll reads the whole listing and a first-request 429 is asked once more: see `adding-an-adapter.md`, "If the platform is `eightfold`" |
+| `eightfold` | the tenant alone, the `<tenant>` of `<tenant>.eightfold.ai`; the address is built from it and `endpoint` is not read (`eightfold.py:573-597`) | `domain`, required: the employer's own domain as the board knows it, a bare host with a dot (`eightfold.py:587-596`). Every poll reads the whole listing and a first-request 429 is asked once more: see `adding-an-adapter.md`, "If the platform is `eightfold`". The board serves its listing as a snapshot replaced every ten minutes, with no old and new answers interleaved at the hour of the daily run (measured 2026-12-16). Built 2026-12-17, not deployed: a walk that sees a switch (a new `count` on 16 answers in a row) reads the listing again from the top on the new snapshot, once, and its note says so (backlog D31) |
 | `workday` | any non-empty label for the tenant | `endpoint`, required: the full list URL ending in `/jobs`; the tenant and the site name are two strings that cannot be guessed (`workday.py:69-74`, module docstring) |
 | `sitemap` | the host, used to find `/sitemap.xml` when `endpoint` is not given (`sitemap.py:156-158`) | `job_url_pattern`, required (`sitemap.py:83-87`); optional `job_url_exclude`, `sitemap_include`, `sitemap_exclude`, `language` (default `en`) (`sitemap.py:58-60`, `89-95`) |
 
@@ -141,7 +141,7 @@ copy of an existing database does **not** shorten the run. Two ways that do:
   ```
 
   `DIR` must be outside `TRIAL` (the program refuses a directory inside its root,
-  `cli.py:85-89`) and must be empty or new (`capture.py:303-336`). The first poll of a
+  `cli.py:85-89`) and must be empty or new (`capture.py:307-340`). The first poll of a
   source is a seeding poll (below), which is exactly what a new source will be in
   production. Rules and profile fall back to the example files in the config directory,
   or to nothing if the directory has none; for a trial that only reads postings that is
@@ -162,16 +162,16 @@ Whatever you do, **do not `--record` a run of the whole watchlist unless you mea
 is one real poll of every source, with the detail pages of the ones that read them.
 
 **What a first poll does (seeding).** A source with no sighting on record is seeding
-(`run.py:533-547`; a source whose earlier polls all failed is still seeding). Seeding
+(`run.py:547-561`; a source whose earlier polls all failed is still seeding). Seeding
 changes four things:
 
-1. **No detail budget** (`run.py:196`). Normally a poll reads at most 150 new advert
+1. **No detail budget** (`run.py:209`). Normally a poll reads at most 150 new advert
    pages for the adapters that read one per posting; a seeding poll reads all of them,
    so a large SmartRecruiters, Workday or sitemap board is a long run of requests to
    someone else's server. Know the size first. It also means a first reading never
    defers an advert, so it is never SHORT for that reason (backlog D27).
 2. **The postings are recorded and labelled but reported as seeded**, not as news
-   (`run.py:654`); the digest says `SEEDED <n> existing postings from <m> newly watched
+   (`run.py:668`); the digest says `SEEDED <n> existing postings from <m> newly watched
    source(s)` (`digest/render.py:80-87`).
 3. **Nothing is sent when every source of the run was seeding and nothing is new**
    (`digest/dispatch.py:45-47`); with `--stdout` the digest is only printed.
@@ -190,7 +190,7 @@ python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); r=d
 ```
 
 (`result` holds `items`, `notes`, `incomplete` and `error`, `capture.py:246-257`; `guard`
-is the runner's refusal if there was one, `capture.py:287`.) Then replay it with the
+is the runner's refusal if there was one, `capture.py:291`.) Then replay it with the
 runner's checks:
 
 ```sh
@@ -212,11 +212,11 @@ Before trusting the source, check:
   `passes`**, with no refusal and no mark; `not evaluated` for field drift is expected,
   because a replay has no database (`cli.py:525-528`).
 - **The second poll on the copy creates nothing.** Run it again, into a new directory
-  (a directory that already holds a capture is refused, `capture.py:333-335`):
+  (a directory that already holds a capture is refused, `capture.py:337-339`):
   `vedetta --root TRIAL --config-dir TRIAL/config run --record DIR2 --stdout`. The digest
   must carry no new postings for the source. An adapter that reads a detail page per
   posting must return re-sightings for the keys it knows (`adding-an-adapter.md` section
-  4), and its second poll is the first with a detail budget of 150 (`run.py:196`).
+  4), and its second poll is the first with a detail budget of 150 (`run.py:209`).
 
 If all of that holds, set `verified_on` in the production watchlist with a
 `verified_note`, and let the scheduled run do the real first poll.
@@ -236,13 +236,13 @@ The words are those of `digest/render.py` (the health section starts at `:165`);
 messages are those of the adapters (`adapters/*.py`) and of the guard (`boundary.py`).
 "Recorded" means the poll's postings are kept; "closed" means `close_missing` retires
 postings not seen this run: it skips an employer with any `error` or `partial` poll
-(`run.py:511-518`), and that is the whole of what "nothing closed" means below.
+(`run.py:525-532`), and that is the whole of what "nothing closed" means below.
 
 | Line | What it means | Recorded / closed that day | Look first at | Fix path |
 | --- | --- | --- | --- | --- |
 | FAILED "board '...' not found (404) - the identifier is wrong, not the employer quiet" (Greenhouse, Ashby); "company '...' not found (404) - the identifier is wrong, ..." (SmartRecruiters); "endpoint not found (404) - the tenant or site name is wrong, ..." (Workday); "sitemap returned HTTP 404" (sitemap) | The identifier, endpoint or sitemap address resolves to nothing: wrong, moved, or the board is gone | Nothing recorded; nothing closed | The employer's careers page: does it still use this platform and this identifier? | Configuration only: correct `identifier` or `endpoint` in the watchlist, then section 2.3 |
 | FAILED `HTTP 429`, with the note "1 request was refused with 429 and no Retry-After, so it was not asked again: ..."; or, when the answer carried the `cf-mitigated` header, FAILED `HTTP 429: a bot challenge (response header cf-mitigated: "challenge") - a refusal of this address or client, not a request to wait`, with the note "1 request was refused with 429 and no Retry-After, answered with a bot challenge (...) ..." | The platform refused the client: **not a shape change**. With `cf-mitigated` the CDN in front of it says so outright: it served a bot challenge, which is a refusal of the address or client and not a rate limit | Nothing recorded; nothing closed | Whether the refusal is per address (backlog D16, changelog 2026-12-07) | Not an adapter repair, and for a challenge nothing to change in code at all: it is the address the requests leave from. The poll is retried at the next run |
-| FAILED `HTTP 5xx`, "transport: ConnectError" | The platform or the connection failed (adapters that retry did so first, `base.py:343-421`) | Nothing recorded; nothing closed | Whether it clears at the next run | Wait; if it persists it becomes SILENT after 10 runs |
+| FAILED `HTTP 5xx`, "transport: ConnectError" | The platform or the connection failed (adapters that retry did so first, `base.py:351-429`) | Nothing recorded; nothing closed | Whether it clears at the next run | Wait; if it persists it becomes SILENT after 10 runs |
 | FAILED "response had no 'jobs' key" / "'jobs' list" (Greenhouse, Ashby), "no 'content' key" (SmartRecruiters), "no 'jobPostings' key" (Workday), "response was not JSON" | **The shape changed**: the answer is not the one the adapter reads | Nothing recorded; nothing closed | Section 3.1, step 1 | Section 3.1 |
 | FAILED "all N postings came without an 'id' ..." (Greenhouse, Ashby), "... 'id' or a 'uuid' ..." (SmartRecruiters), "... 'externalPath', 'bulletFields' or a title ..." (Workday), each ending "the response has changed shape" | The field a key is made from was renamed or removed on every record | Nothing recorded; nothing closed | The capture: which field now carries the id | Section 3.1 |
 | FAILED "N postings share K key(s) with a different title, location or url (for example '...')" (R1) | The key no longer identifies one opening, or the listing repeats a posting whose copies differ (a false alarm on Workday, backlog D21) | Nothing recorded; nothing closed | The capture's `guard` entry and the repeated key | If the platform's key changed meaning: section 3.1. If it is the repeated-posting false alarm it clears next poll |
@@ -255,14 +255,14 @@ postings not seen this run: it skips an employer with any `error` or `partial` p
 | SHORT with "none of the N keys this poll returned is among the M this source has on record" (R3) | Every key is new: see below | Postings recorded; **nothing closed for this employer that day**; clears by itself next poll (the keys are now known) | Below | Usually nothing |
 | SHORT with "listing was N short of its declared M postings - ... nothing is closed from this poll", or "stopped at this adapter's own page cap of ..." (Workday), or "stopped at this adapter's own cap of N listing requests ..." (Eightfold) | The board served fewer postings than it declares, within a small tolerance (a board changing while it is read), or more than the adapter's page cap. Also when that leaves **0 postings**: such a poll is SHORT, not EMPTY, because the adapter calls the listing incomplete | The postings served recorded; **nothing closed for this employer**, even beside a sibling route that answered `ok` | Whether it recurs | A one-off: nothing. Every day: the page cap (raise `MAX_PAGES`) or a board that no longer serves what it declares (section 3.1) |
 | SHORT with "the listing held postings past the N the board declares, so the walk may have stopped before its end; nothing is closed from this poll" (Eightfold) | A full page of the listing reached past every `count` the board declared: it holds more than it says, and the walk, which stops by the count, may have missed the rest | The postings served recorded; **nothing closed for this employer** | Whether it recurs; the capture's `count` against the postings served | A one-off: nothing. Every day: a board whose count no longer means its size (section 3.1) |
-| SHORT with "the top of the board's fullest view (N postings) could not be read in full, and M posting(s) on record were not seen; the newest may be among them, so nothing is closed from this poll" (Eightfold) | Some answer carried a larger `count` than every answer read at start 0, and eight more asks of the top never met it (or the counts differ by more than a page), with a posting on record unseen. The board's answers lag minutes behind its changes, so either a current answer holds new postings at its top that the walk never read, or a stale answer still held postings just taken down - then those are the postings unseen, nothing was missed, and only the day's closures are delayed | The postings served recorded; **nothing closed for this employer** | Whether it recurs; the capture's `count` of each answer at start 0, and which answers carried the larger one | A one-off: nothing. Often: backlog D31 |
+| SHORT with "the top of the board's fullest view (N postings) could not be read in full, and M posting(s) on record were not seen; the newest may be among them, so nothing is closed from this poll" (Eightfold) | Some answer carried a larger `count` than every answer read at start 0, and eight more asks of the top never met it (or the counts differ by more than a page), with an open posting on record unseen. The board's answers lag minutes behind its changes, so either a current answer holds new postings at its top that the walk never read, or a stale answer still held postings just taken down - then those are the open postings unseen, nothing was missed, and only closures are delayed, until the next whole poll | The postings served recorded; **nothing closed for this employer** | Whether it recurs; the capture's `count` of each answer at start 0, and which answers carried the larger one | A one-off: nothing. Often: backlog D31 |
 | SHORT with "N listing page(s) could not be linked to what was already read, the first at start S: a posting may have been missed between them, so nothing is closed from this poll" (Eightfold) | A page of the listing began with a posting the walk had not read, and stepping back did not find one it had: the board's answers came from copies of the list (a stale one and the current one) that differ by more than about twenty postings above the read point, or the list moved more than that behind it | The postings served recorded; **nothing closed for this employer** | Whether it recurs, and the capture: the `count` of each listing answer shows how far apart the views were | A one-off: nothing. Every day: the views are further apart than the step back reaches (`BACK_OFF`, `MAX_BACK_OFFS`; backlog D31) |
 | SHORT with "N id(s) came twice in the listing with a different title, place or address (...); the first was kept and nothing is closed from this poll" (Eightfold) | One id served twice with different content: either a posting edited during the walk or an id that no longer names one opening (what R1 refuses) | The first copy recorded; **nothing closed for this employer** | The capture: the two copies of the id | A one-off: nothing. Every day: section 3.1, the key may have changed meaning |
-| SHORT with "N adverts were not read and not recorded on this poll: the detail budget of 150 was spent. Nothing of this employer was closed on this poll; a later poll reads them: ..." | More new postings than the detail budget of 150 (Workday, SmartRecruiters, sitemap): the rest were left for later polls, never recorded from the listing alone (`base.py:256-281`, backlog D27). Never on a first poll, which has no budget | The postings read are recorded; **nothing closed for this employer** while any advert is left; it clears by itself the day the backlog is read (about one day per 150) | The count in the note: falling each day is a backlog draining - a board after a change of keys, or a burst of new postings. **The same count every day on a sitemap source** means `job_url_pattern` matches more than 150 pages that never become postings (they are read, spend the budget and are asked again every poll, backlog D26): the source stays SHORT and closes nothing until repaired | A draining backlog: nothing. A constant count on a sitemap source: narrow `job_url_pattern` (configuration only, section 2.3) |
+| SHORT with "N adverts were not read and not recorded on this poll: the detail budget of 150 was spent. Nothing of this employer was closed on this poll; a later poll reads them: ..." | More new postings than the detail budget of 150 (Workday, SmartRecruiters, sitemap): the rest were left for later polls, never recorded from the listing alone (`base.py:264-289`, backlog D27). Never on a first poll, which has no budget | The postings read are recorded; **nothing closed for this employer** while any advert is left; it clears by itself the day the backlog is read (about one day per 150) | The count in the note: falling each day is a backlog draining - a board after a change of keys, or a burst of new postings. **The same count every day on a sitemap source** means `job_url_pattern` matches more than 150 pages that never become postings (they are read, spend the budget and are asked again every poll, backlog D26): the source stays SHORT and closes nothing until repaired | A draining backlog: nothing. A constant count on a sitemap source: narrow `job_url_pattern` (configuration only, section 2.3) |
 | NOTE "N job pages matched job_url_pattern but were not recorded - ... - and are asked again next poll" (sitemap) | Matched pages that gave no posting; the poll is still `ok` | Recorded; closes as usual | The counts per cause in the note: 410 and 404 are closed adverts, a markup count is a possible redesign | Nothing, unless the markup count grows: then section 3.1. The open question and the cost are backlog D26 |
 | NOTE "... came without a location / a url / a publication date / an advert body, though each of the last 5 postings first recorded from this source had it" (R4) | The platform may have stopped sending or moved the field | Recorded; closes as usual | The capture of that poll: is the field missing, or renamed | Section 3.1 for a field; nothing for a one-off |
 | NOTE "field drift (R4) not evaluated: reading this source's history failed (...)" | The history query could not read the database | Recorded as it came | The database | Not an adapter matter |
-| EMPTY "a board with no postings, or a wrong identifier" | The platform answered, with no postings, and the adapter did not call the listing incomplete (one that did is SHORT with 0 postings and the adapter's note, and closes nothing) | An empty poll is not an error: **an employer with another source that answered `ok` has its postings closed** (`run.py:511-518`) | Is the board really empty? Compare with the site | If it is wrong: the identifier |
+| EMPTY "a board with no postings, or a wrong identifier" | The platform answered, with no postings, and the adapter did not call the listing incomplete (one that did is SHORT with 0 postings and the adapter's note, and closes nothing) | An empty poll is not an error: **an employer with another source that answered `ok` has its postings closed** (`run.py:525-532`) | Is the board really empty? Compare with the site | If it is wrong: the identifier |
 | SILENT "no ok or short poll for N runs in a row" | The last 10 polls hold no `ok` and no `partial` (SHORT) - errors, or empty boards (`run.py:99`, backlog D16 as changed by D27); the line prints the last reason | As the last reason | The last reason it prints | The row of that reason |
 | (nothing: fewer or poorer postings than the site shows) | A change the guard cannot see: a value's format, a key whose meaning changed, an advert body that is never missing from the text (SmartRecruiters, backlog D28) | Recorded | A manual comparison with the site, and the capture | Section 4, then 3.1 |
 
@@ -302,7 +302,7 @@ For a shape change (the rows that say "section 3.1"):
    `not replayable`, naming the request that was never recorded; the proof is then a
    second `vedetta run --record NEW2 --stdout` on a fresh copy, with the fix in place,
    read as in section 2.4. Every other source must stay `identical` (or `identical except
-   fields not comparable` for Workday on a day other than the capture's, `capture.py:498-515`).
+   fields not comparable` for Workday on a day other than the capture's, `capture.py:504-521`).
 5. **Prove you broke nothing.** `vedetta replay OLD --guard` on a capture of the same
    adapter kept **from before** the change: every source `identical`. This is the step
    captures are kept for. For Workday the status is `identical except fields not
@@ -324,10 +324,10 @@ watchlist, section 2.3, section 2.4.
 
 ## 4. The invariant: a key already recorded stays byte-identical
 
-`reconcile` matches a posting on `(source, platform_key)` first (`run.py:327-336`). A key
+`reconcile` matches a posting on `(source, platform_key)` first (`run.py:341-350`). A key
 that changes by a character no longer finds its posting by that first rule. The posting is
 then matched by its normalised title and location (`reconcile`'s second rule,
-`run.py:356-367`) if both are unchanged; otherwise it is created again and reported as
+`run.py:370-381`) if both are unchanged; otherwise it is created again and reported as
 news, and the old record, no longer seen, is closed. On an adapter that reads a detail page
 per new posting, every changed key is also a detail read against the budget of 150, so on a
 larger board the rest is deferred and the source is SHORT, closing nothing, until all
@@ -342,7 +342,7 @@ How to show it:
 
 - **Replay old captures**: `vedetta replay OLD --guard` is `identical` on every capture of
   the adapter kept from before (step 5). `identical` compares every field of every item, keys and content hashes included,
-  and the notes, the incomplete flag and the error (`capture.py:223-235`, `366-407`).
+  and the notes, the incomplete flag and the error (`capture.py:223-235`, `370-411`).
 - **Cross-check old and new key functions.** Write the old expression and the new
   function side by side in a scratch script and run both over every combination of the
   inputs they read (each field absent, null, empty, whitespace, present); they must
