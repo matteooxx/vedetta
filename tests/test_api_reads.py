@@ -1084,9 +1084,10 @@ def test_check_runs_the_statements_db_check_runs(env, monkeypatch):
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows forbids `?` in a file name")
 def test_check_reads_the_right_file_under_a_path_with_uri_characters(tmp_path):
-    """A space, `?`, `#` and `%` in the directory. `db.check`'s `file:{path}?mode=ro`
-    would cut the path at `?` and open (creating) another file, read-write: an
-    empty database, which reports 0 objects. `check` goes through `core.open_ro`."""
+    """A space, `?`, `#` and `%` in the directory. A bare `file:{path}?mode=ro`
+    URI would cut the path at `?` and open (creating) another file, read-write: an
+    empty database, which reports 0 objects. `check` goes through `core.open_ro`,
+    which builds its URI with `db.ro_uri`."""
     normal = tmp_path / "normal" / "vedetta.db"
     db_mod.connect(normal).close()
     folder = tmp_path / "a b?c#d%41"

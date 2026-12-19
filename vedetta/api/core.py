@@ -36,6 +36,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from ..db import ro_uri
+
 API_VERSION = 1
 
 # Section 4, in its order. Closed: a code not here is refused.
@@ -174,14 +176,6 @@ def envelope(*, verb: str, caller, target: dict, seq, elapsed_ms, at, gate_versi
     return answer
 
 
-def _uri(path: Path) -> str:
-    """A `mode=ro` URI for SQLite. `as_uri` escapes `?`, `#` and `%` in the path,
-    which a bare `file:{path}` would read as the URI's own query or fragment.
-    `absolute()` and not `os.path.abspath`, which folds `..` by the text of the path
-    and so, after a symbolic link, names a file other than the one the system opens."""
-    return Path(path).absolute().as_uri() + "?mode=ro"
-
-
 def _missing(path: Path) -> bool:
     """Whether the file is absent, read with `stat` alone: never an open."""
     try:
@@ -206,7 +200,9 @@ def open_ro(path: str | Path) -> sqlite3.Connection:
     if _missing(path):
         raise ApiError("database_missing", "the database file does not exist")
     try:
-        conn = sqlite3.connect(_uri(path), uri=True)
+        # `db.ro_uri`, the URI `db.check` and `/health` open with (D35): exactly this
+        # file, whatever `?`, `#`, `%` or `link/..` its path holds, and `mode=ro`.
+        conn = sqlite3.connect(ro_uri(path), uri=True)
     except sqlite3.Error as exc:
         if _missing(path):           # removed between the stat and the open
             raise ApiError("database_missing",

@@ -479,8 +479,11 @@ def posting(db_path, posting_id, *, text: bool = False) -> dict:
 #   which refreshes the run lock only in a process holding one, and nothing here
 #   takes the lock.
 # - `check` runs `db.check`'s two queries through `core.open_ro`. `db.check` itself
-#   is not called: it opens `file:{path}?mode=ro`, which a path holding `?` or `#`
-#   cuts short, opening (and creating) another file. `core.open_ro` escapes the path.
+#   is not called: it answers a missing file and an empty one alike with a `reason`,
+#   lets a file that is not a database raise, and does not set `query_only`. The
+#   contract answers those `database_missing`, `ok: false, objects: 0` and
+#   `database_unreadable`, which is what `core.open_ro` gives. Both open the same URI,
+#   `db.ro_uri` (D35).
 
 # The digest of a configuration file is `configstore`'s, the one the web interface
 # shows and a later `config-save --expected` is checked against.

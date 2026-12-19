@@ -1,0 +1,851 @@
+# Mutants for the sitemap fetch-path tests, run by `python tools/mutation-check.py`.
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes; an exit code of 1 is not enough,
+# because a teardown error exits 1 too.
+#
+# `old` must occur EXACTLY ONCE in `file` (paths relative to the repository root).
+# `tests/mutations/check_anchors.py` (H6) checks that as part of the tool's baseline,
+# so a stale anchor stops the tool before any mutant instead of being applied to
+# nothing. It is not part of the ordinary `pytest` run: editing a line an anchor
+# names is not a test failure, it is a reason to update this table.
+#
+# Literal strings ('...') throughout: no escapes, the text is the text.
+
+[settings]
+# The test files each mutant run executes. The baseline runs the same set first and
+# must be entirely green.
+paths = ["tests/test_fakesite.py", "tests/test_sitemap_fetch.py",
+         "tests/mutations/check_anchors.py"]
+
+# -- H: the harness ------------------------------------------------------------
+
+[[mutant]]
+id = "H1"
+why = "assert_clean() never raises: a closed-world breach would leave no trace at teardown"
+file = "tests/fakesite.py"
+old = '"""Fail if any request or connection broke the closed world."""'
+new = '"""Fail if any request or connection broke the closed world."""; return'
+kills = [
+    "tests/test_fakesite.py::test_h1_unrouted_request_fails_at_request_and_at_teardown[unrouted]",
+    "tests/test_fakesite.py::test_h1_unrouted_request_fails_at_request_and_at_teardown[exhausted]",
+]
+
+[[mutant]]
+id = "H2"
+why = "the socket guard is never installed"
+file = "tests/fakesite.py"
+old = 'self._install_socket_guard(monkeypatch)'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_h2_socket_guard_records_and_fails_on_numeric_loopback"]
+
+[[mutant]]
+id = "H2-connect"
+why = "only the connect leg of the socket guard is missing (getaddrinfo still guarded)"
+file = "tests/fakesite.py"
+old = 'monkeypatch.setattr(socket.socket, "connect", connect)'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_h2_socket_guard_records_and_fails_on_numeric_loopback"]
+
+[[mutant]]
+id = "H2-getaddrinfo"
+why = "only the getaddrinfo leg of the socket guard is missing (connect still guarded)"
+file = "tests/fakesite.py"
+old = 'monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_h2_socket_guard_records_and_fails_on_numeric_loopback"]
+
+[[mutant]]
+id = "H2-connect_ex"
+why = "only the connect_ex leg of the socket guard is missing"
+file = "tests/fakesite.py"
+old = 'monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_h2_socket_guard_records_and_fails_on_numeric_loopback"]
+
+[[mutant]]
+id = "H3"
+why = "Adapter.client() stops sending the User-Agent (product code, base.py)"
+file = "vedetta/adapters/base.py"
+old = '"User-Agent": user_agent, '
+new = ''
+kills = [
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[ashby]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[eightfold]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[greenhouse]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[sitemap]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[smartrecruiters]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[workday]",
+]
+
+[[mutant]]
+id = "H3-transport"
+why = "the HTTPTransport patch is not installed: requests head for the real network"
+file = "tests/fakesite.py"
+old = 'monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle_request)'
+new = 'pass'
+# H3's tests now stop at SETUP under this mutant (the guard sees the site is not
+# installed), which is the stronger outcome; the call-phase proof is X9's check that
+# every patch is in place, and H4, whose hand-installed site sends a request.
+kills = [
+    "tests/test_fakesite.py::test_x9_session_installs_every_patch",
+    "tests/test_fakesite.py::test_h4_bare_client_with_the_user_agent_still_fails[missing]",
+]
+
+[[mutant]]
+id = "H4"
+why = "the sentinel check is removed: a client that bypasses Adapter.client() is served"
+file = "tests/fakesite.py"
+old = 'if not tagged:'
+new = 'if False:'
+kills = [
+    "tests/test_fakesite.py::test_h4_bare_client_with_the_user_agent_still_fails[missing]",
+    "tests/test_fakesite.py::test_h4_bare_client_with_the_user_agent_still_fails[wrong]",
+]
+
+[[mutant]]
+id = "H4-value"
+why = "the sentinel is checked for presence only, not for this site's token"
+file = "tests/fakesite.py"
+old = 'tagged = request.headers.get(SENTINEL) == self.token'
+new = 'tagged = request.headers.get(SENTINEL) is not None'
+kills = ["tests/test_fakesite.py::test_h4_bare_client_with_the_user_agent_still_fails[wrong]"]
+
+[[mutant]]
+id = "H3-strip"
+why = "the sentinel is no longer stripped from the recorded headers"
+file = "tests/fakesite.py"
+old = 'if k.lower() != SENTINEL]'
+new = 'if True]'
+kills = [
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[ashby]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[eightfold]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[greenhouse]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[sitemap]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[smartrecruiters]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[workday]",
+]
+
+[[mutant]]
+id = "H4-tag-setter"
+why = "the Adapter.client wrapper stops applying the tag: every legitimate request fails"
+file = "tests/fakesite.py"
+old = 'made.headers[SENTINEL] = token'
+new = 'pass'
+kills = [
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[ashby]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[eightfold]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[greenhouse]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[sitemap]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[smartrecruiters]",
+    "tests/test_fakesite.py::test_h3_adapter_client_is_served_and_carries_user_agent[workday]",
+    "tests/test_fakesite.py::test_h4_bare_client_with_the_user_agent_still_fails[missing]",
+    "tests/test_fakesite.py::test_h4_bare_client_with_the_user_agent_still_fails[wrong]",
+]
+
+[[mutant]]
+id = "H6"
+why = "code moved under an anchor without changing behaviour: only H6 can notice"
+file = "vedetta/adapters/base.py"
+old = 'headers={"User-Agent": user_agent,'
+new = 'headers={"User-Agent":  user_agent,'
+kills = ["tests/mutations/check_anchors.py::test_h6_mutant_anchor_occurs_exactly_once[H3]"]
+
+# H7: the run-time guard in tests/conftest.py (`pytest_fixture_setup`). Its tests run a
+# small project through a real pytest in a subprocess, with this conftest copied in,
+# so each mutant below is measured on pytest's own collection and fixture resolution.
+
+[[mutant]]
+id = "H7-hook"
+why = "the guard never looks at `site`: every shadow, parameter, fake monkeypatch and answering hook is served"
+file = "tests/conftest.py"
+old = 'if fixturedef.argname != "site":'
+new = 'if True:'
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[alias-name]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[generate-tests]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[hand-built-marker]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[hook-answers-bare-site]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[hook-answers-object]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[module-def]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[module-getattr]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[monkeypatch-override]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[parametrize]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[sub-conftest]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[tampered-monkeypatch]",
+]
+
+# Without the parameter leg, a direct parameter is still refused by the identity leg
+# (pytest serves it through a stand-in fixture), with a vaguer message: the cases
+# assert the precise one, so this leg is measured on its own.
+[[mutant]]
+id = "H7-params"
+why = "the parameter leg is gone: a parametrized `site` is no longer named as such"
+file = "tests/conftest.py"
+old = 'if callspec is not None and "site" in callspec.params:'
+new = 'if False:'
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[generate-tests]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[parametrize]",
+]
+
+[[mutant]]
+id = "H7-identity"
+why = "the identity leg is gone: a `site` from a module, a sub-conftest, name=, __getattr__ or a hand-built marker is served"
+file = "tests/conftest.py"
+old = 'if fixturedef.func is not _site_session:'
+new = 'if False:'
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[alias-name]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[hand-built-marker]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[module-def]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[module-getattr]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[sub-conftest]",
+]
+
+[[mutant]]
+id = "H7-monkeypatch"
+why = "the monkeypatch leg is gone: a module's inert `monkeypatch` installs nothing, and passes"
+file = "tests/conftest.py"
+old = 'if type(request.getfixturevalue("monkeypatch")) is not pytest.MonkeyPatch:'
+new = 'if False:'
+kills = ["tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[monkeypatch-override]"]
+
+[[mutant]]
+id = "H7-inverted"
+why = "the identity leg is inverted: the real `site` is refused (the positive control must notice)"
+file = "tests/conftest.py"
+old = 'if fixturedef.func is not _site_session:'
+new = 'if fixturedef.func is _site_session:'
+kills = ["tests/test_fakesite.py::test_h7_guard_leaves_the_real_site_and_other_tests_alone"]
+
+# After setup: the value the hook chain produced must be a Site with every patch in
+# place. This is what sees a conftest answering the hook for `site` and a
+# genuine MonkeyPatch with tampered methods.
+
+[[mutant]]
+id = "H7-value-type"
+why = "a hook answering `site` with something that is not a Site is no longer named as such"
+file = "tests/conftest.py"
+old = 'if not isinstance(value, fakesite.Site):'
+new = 'if False:'
+kills = ["tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[hook-answers-object]"]
+
+[[mutant]]
+id = "H7-value-installed"
+why = "the value is not checked for its patches: a tampered monkeypatch or a bare Site is served"
+file = "tests/conftest.py"
+old = 'missing = value.not_installed()'
+new = 'missing = []'
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[hook-answers-bare-site]",
+    "tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[tampered-monkeypatch]",
+]
+
+[[mutant]]
+id = "H7-never-installed"
+why = "a Site whose install() never ran counts as fully installed"
+file = "tests/fakesite.py"
+old = 'if not self._expected:'
+new = 'if False:'
+kills = ["tests/test_fakesite.py::test_h7_guard_refuses_any_site_but_conftests[hook-answers-bare-site]"]
+
+# After every test: a site whose teardown checks never ran (installed by hand, or a
+# session generator left at its `yield`), outside tests/test_fakesite.py.
+
+[[mutant]]
+id = "H7-unchecked"
+why = "a test whose site never reached its teardown checks is no longer failed"
+file = "tests/conftest.py"
+old = 'if unchecked and os.path.normcase(str(item.path)) != HARNESS_TESTS:'
+new = 'if False:'
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[forgot-fixture]",
+    "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[hook-answers-with-session]",
+    "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[session-left-halfway]",
+]
+
+[[mutant]]
+id = "H7-unchecked-exempt"
+why = "the harness's own module loses its exemption (the positive control must notice)"
+file = "tests/conftest.py"
+old = 'if unchecked and os.path.normcase(str(item.path)) != HARNESS_TESTS:'
+new = 'if unchecked:'
+kills = ["tests/test_fakesite.py::test_h7_guard_leaves_the_real_site_and_other_tests_alone"]
+
+[[mutant]]
+id = "H7-registry"
+why = "Site.install stops recording itself: a hand-installed site is never seen"
+file = "tests/fakesite.py"
+old = '_INSTALLED.append(self)'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[forgot-fixture]"]
+
+[[mutant]]
+id = "H7-checked"
+why = "session never marks its site checked: every test using `site` is failed"
+file = "tests/fakesite.py"
+old = 'site.checked = True'
+new = 'pass'
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_leaves_the_real_site_and_other_tests_alone",
+    "tests/test_fakesite.py::test_x9_session_installs_every_patch",
+]
+
+# The mark set when the site is installed (as it once was) instead of when its
+# checks are reached. A session generator driven to its `yield` and dropped - in a
+# test module, or in a hook answering for `site` - then passes with its checks unrun.
+[[mutant]]
+id = "H7-checked-early"
+why = "the site is marked checked at install, so a session left at its yield is never caught"
+file = "tests/fakesite.py"
+old = 'site = install(monkeypatch)'
+new = '''site = install(monkeypatch)
+    site.checked = True'''
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[hook-answers-with-session]",
+    "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[session-left-halfway]",
+    "tests/test_fakesite.py::test_x9_session_installs_every_patch",
+]
+
+# A test that never asks for `site`, or a fixture of any scope: the network
+# block, `_block_network()` installed by `pytest_configure` in tests/conftest.py.
+
+[[mutant]]
+id = "H7-network"
+why = "the network block is never installed: tests and fixtures without `site` reach the real network"
+file = "tests/conftest.py"
+old = '''def pytest_configure(config):
+    global _NETWORK_BLOCK
+    _NETWORK_BLOCK = _block_network()'''
+new = '''def pytest_configure(config):
+    pass'''
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_before_any_fixture",
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect]",
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect_ex]",
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-network]",
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[module-fixture-network]",
+]
+
+# The block as a session autouse fixture, as it was: a session autouse fixture whose
+# name sorts first (`_cached_feed`) starts before it and reaches the real network.
+[[mutant]]
+id = "H7-network-fixture"
+why = "the network block is a session autouse fixture: an earlier-named one runs before it, uncovered"
+file = "tests/conftest.py"
+old = '''def pytest_configure(config):
+    global _NETWORK_BLOCK
+    _NETWORK_BLOCK = _block_network()'''
+new = '''@pytest.fixture(scope="session", autouse=True)
+def _no_real_network():
+    global _NETWORK_BLOCK
+    _NETWORK_BLOCK = _block_network()
+    yield'''
+kills = ["tests/test_fakesite.py::test_h7_guard_blocks_the_network_before_any_fixture"]
+
+[[mutant]]
+id = "H7-network-getaddrinfo"
+why = "only the name-lookup leg of the network block is missing"
+file = "tests/conftest.py"
+old = 'patcher.setattr(socket, "getaddrinfo", refuse("socket.getaddrinfo"))'
+new = 'pass'
+kills = [
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-network]",
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[module-fixture-network]",
+]
+
+# fakesite exists once: imported under another name it refuses to load, so no second
+# copy can keep a record of installed sites that the guard never reads.
+[[mutant]]
+id = "H7-one-copy"
+why = "fakesite loads as tests.fakesite too: a hand install in the second copy passes unchecked"
+file = "tests/fakesite.py"
+old = 'if __name__ != "fakesite":'
+new = 'if False:'
+kills = ["tests/test_fakesite.py::test_h7_guard_refuses_a_second_copy_of_fakesite[second-copy]"]
+
+[[mutant]]
+id = "H7-network-connect"
+why = "only the connect leg of the network block is missing"
+file = "tests/conftest.py"
+old = 'patcher.setattr(socket.socket, "connect", refuse("socket.socket.connect"))'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect]"]
+
+[[mutant]]
+id = "H7-network-connect_ex"
+why = "only the connect_ex leg of the network block is missing"
+file = "tests/conftest.py"
+old = 'patcher.setattr(socket.socket, "connect_ex", refuse("socket.socket.connect_ex"))'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect_ex]"]
+
+# -- X: the rest of the harness contract ---------------------------------------
+
+[[mutant]]
+id = "X1"
+why = "time.sleep is faked but time.monotonic is not"
+file = "tests/fakesite.py"
+old = 'monkeypatch.setattr(time, "monotonic", self.monotonic)'
+new = 'pass'
+# X1 itself now stops at SETUP under this mutant and the next (the guard sees the
+# clock half installed); the call-phase proof is X9's check that every patch is in
+# place. Note what that proof rests on: the REGISTRY (`_expect`), not the clock's
+# behaviour. X1's behavioural test would cover these two again only for a mutant
+# that removed both the `setattr` and its `_expect` line.
+kills = ["tests/test_fakesite.py::test_x9_session_installs_every_patch"]
+
+[[mutant]]
+id = "X1-sleep"
+why = "time.monotonic is faked but time.sleep is not: a test sleeps for real"
+file = "tests/fakesite.py"
+old = 'monkeypatch.setattr(time, "sleep", self.sleep)'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_x9_session_installs_every_patch"]
+
+[[mutant]]
+id = "X2"
+why = "the real-time ceiling never fires"
+file = "tests/fakesite.py"
+old = 'if elapsed > ceiling:'
+new = 'if False:'
+kills = ["tests/test_fakesite.py::test_x2_ceiling_fails_only_over_the_limit"]
+
+[[mutant]]
+id = "X3"
+why = "robots.txt loses its declared 404 default"
+file = "tests/fakesite.py"
+old = 'request.url.path == "/robots.txt"'
+new = 'request.url.path == "/robots.TXT"'
+kills = ["tests/test_fakesite.py::test_x3_robots_defaults_to_a_declared_404_and_a_route_overrides_it"]
+
+[[mutant]]
+id = "X4"
+why = "a transport-error route answers instead of raising"
+file = "tests/fakesite.py"
+old = 'raise self.error(f"fakesite: simulated {self.error.__name__}", request=request)'
+new = 'return httpx.Response(599, request=request)'
+kills = ["tests/test_fakesite.py::test_x4_a_transport_error_route_raises_the_httpx_error"]
+
+# -- The `site` fixture's teardown (tests/conftest.py registers `_site_session`,
+# which yields from fakesite.session) --
+
+[[mutant]]
+id = "X5-clean"
+why = "the fixture's teardown stops checking the closed world"
+file = "tests/fakesite.py"
+old = 'site.assert_clean()'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_x5_session_teardown_checks_closed_world_and_ceiling[violation]"]
+
+[[mutant]]
+id = "X5-ceiling"
+why = "the fixture's teardown stops checking the real-time ceiling"
+file = "tests/fakesite.py"
+old = 'check_ceiling(clock() - started)'
+new = 'pass'
+kills = ["tests/test_fakesite.py::test_x5_session_teardown_checks_closed_world_and_ceiling[ceiling]", "tests/test_fakesite.py::test_x5_session_teardown_checks_closed_world_and_ceiling[both]"]
+
+[[mutant]]
+id = "X5-order"
+why = "the ceiling check is skipped whenever the closed-world check raises"
+file = "tests/fakesite.py"
+old = '''try:
+        site.assert_clean()
+    finally:'''
+new = '''if True:
+        site.assert_clean()
+    if True:'''
+kills = ["tests/test_fakesite.py::test_x5_session_teardown_checks_closed_world_and_ceiling[both]"]
+
+[[mutant]]
+id = "X6"
+why = "the site fixture installs a site but no longer runs session's teardown checks"
+file = "tests/conftest.py"
+old = 'yield from fakesite.session(monkeypatch)'
+new = 'yield fakesite.install(monkeypatch)'
+kills = ["tests/test_fakesite.py::test_x6_site_fixture_delegates_to_session_and_is_not_autouse"]
+
+[[mutant]]
+id = "X6-target"
+why = "`site` is registered on another generator, so X7 drives a function no test gets"
+file = "tests/conftest.py"
+old = '(_site_session)'
+new = '(lambda monkeypatch: (yield __import__("fakesite").install(monkeypatch)))'
+kills = [
+    "tests/test_fakesite.py::test_x6_site_fixture_delegates_to_session_and_is_not_autouse",
+    "tests/test_fakesite.py::test_x7_real_site_fixture_teardown_raises[violation]",
+    "tests/test_fakesite.py::test_x7_real_site_fixture_teardown_raises[ceiling]",
+]
+
+[[mutant]]
+id = "X6-autouse"
+why = "the site fixture becomes autouse"
+file = "tests/conftest.py"
+old = 'pytest.fixture(name="site")'
+new = 'pytest.fixture(name="site", autouse=True)'
+kills = ["tests/test_fakesite.py::test_x6_site_fixture_delegates_to_session_and_is_not_autouse"]
+
+# The fixture delegates but disarms the checks: X6's text check passes; X7 must not.
+
+[[mutant]]
+id = "X7-swallow"
+why = "the site fixture wraps the delegation and swallows the teardown failure"
+file = "tests/conftest.py"
+old = 'yield from fakesite.session(monkeypatch)'
+new = '''try:
+        yield from fakesite.session(monkeypatch)
+    except BaseException:
+        pass'''
+kills = ["tests/test_fakesite.py::test_x7_real_site_fixture_teardown_raises[violation]", "tests/test_fakesite.py::test_x7_real_site_fixture_teardown_raises[ceiling]"]
+
+[[mutant]]
+id = "X7-disarm"
+why = "the site fixture neutralises assert_clean before delegating"
+file = "tests/conftest.py"
+old = 'yield from fakesite.session(monkeypatch)'
+new = '''monkeypatch.setattr(fakesite.Site, "assert_clean", lambda self: None)
+    yield from fakesite.session(monkeypatch)'''
+kills = ["tests/test_fakesite.py::test_x7_real_site_fixture_teardown_raises[violation]"]
+
+# Another module rebinds `conftest._site_session` to a function that behaves
+# correctly: X7's teardown checks would pass on it, and the AST pin in X6 reads only
+# conftest. Only the run-time identity check (inspect.unwrap) can see the two diverge.
+
+[[mutant]]
+id = "X7-rebind"
+why = "a test module rebinds conftest._site_session, so X7 drives a function pytest never registered"
+file = "tests/test_fakesite.py"
+old = 'Failed = pytest.fail.Exception'
+new = '''Failed = pytest.fail.Exception
+import conftest as _conftest
+_conftest._site_session = lambda monkeypatch: fakesite.session(monkeypatch)'''
+kills = [
+    "tests/test_fakesite.py::test_x7_real_site_fixture_teardown_raises[violation]",
+    "tests/test_fakesite.py::test_x7_real_site_fixture_teardown_raises[ceiling]",
+]
+
+# A test disarms a teardown check for itself (X7 covers the fixture doing it).
+
+[[mutant]]
+id = "X8"
+why = "session no longer notices a test that replaced assert_clean or check_ceiling"
+file = "tests/fakesite.py"
+old = '_assert_armed(site)'
+new = 'pass'
+kills = [
+    "tests/test_fakesite.py::test_x8_teardown_fails_when_a_test_swaps_its_checks[class]",
+    "tests/test_fakesite.py::test_x8_teardown_fails_when_a_test_swaps_its_checks[instance]",
+    "tests/test_fakesite.py::test_x8_teardown_fails_when_a_test_swaps_its_checks[ceiling]",
+]
+
+# A test undoes the site's patches (monkeypatch.undo()) or replaces one with its
+# own: the fixture's teardown must notice, in-process and in the real project.
+
+[[mutant]]
+id = "X9"
+why = "session no longer checks at teardown that the site's patches are still in place"
+file = "tests/fakesite.py"
+old = '_assert_installed(site)'
+new = 'pass'
+kills = [
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[client]",
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[connect]",
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[connect_ex]",
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[getaddrinfo]",
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[monotonic]",
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[sleep]",
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[transport]",
+    "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[undo]",
+    "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[own-transport]",
+    "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[undo-mid-test]",
+]
+
+# -- C and K: the sitemap fetch path, as it behaves today (tests/test_sitemap_fetch.py)
+#
+# M1-M19 are the realistic ways of breaking the fetch path (M19 in run.py, the rest
+# in sitemap.py); M15's anchor is wider than `else None`, which alone occurs more
+# than once in sitemap.py. K1b, K3b, K8 are second mutants on what C1, C3 and C8
+# check. K14 and K15 insert `self.incomplete = True` where a gone page and a
+# markup-less page are recorded as unread.
+# C15-disallow is the throwaway patch that honours every Disallow whatever its
+# User-agent group: C15 must fail under it.
+
+[[mutant]]
+id = "M1"
+why = "the posting loses its location"
+file = "vedetta/adapters/sitemap.py"
+old = 'location=_location_of(item),'
+new = 'location=None,'
+kills = ["tests/test_sitemap_fetch.py::test_c1_a_job_page_with_jobposting_markup_becomes_a_posting"]
+
+[[mutant]]
+id = "M2"
+why = "job_url_exclude is ignored: an excluded job page is read"
+file = "vedetta/adapters/sitemap.py"
+old = 'and not (exclude and exclude.search(u))]'
+new = ']'
+kills = ["tests/test_sitemap_fetch.py::test_c1_a_job_page_with_jobposting_markup_becomes_a_posting"]
+
+[[mutant]]
+id = "M3"
+why = "job_url_pattern is ignored: every non-excluded URL is read as a job page"
+file = "vedetta/adapters/sitemap.py"
+old = 'if include.search(u) and not'
+new = 'if not'
+kills = ["tests/test_sitemap_fetch.py::test_c1_a_job_page_with_jobposting_markup_becomes_a_posting"]
+
+[[mutant]]
+id = "M4"
+why = "a broken JSON-LD block ends the page instead of being skipped"
+file = "vedetta/adapters/sitemap.py"
+old = '''except ValueError:
+                continue'''
+new = '''except ValueError:
+                return None'''
+kills = ["tests/test_sitemap_fetch.py::test_c2_markup_is_found_after_a_broken_block_and_inside_a_list"]
+
+[[mutant]]
+id = "M5"
+why = "a JSON-LD list is not looked into"
+file = "vedetta/adapters/sitemap.py"
+old = 'for item in (document if isinstance(document, list) else [document]):'
+new = 'for item in [document]:'
+kills = ["tests/test_sitemap_fetch.py::test_c2_markup_is_found_after_a_broken_block_and_inside_a_list"]
+
+[[mutant]]
+id = "M6"
+why = "a known URL is read again instead of re-sighted"
+file = "vedetta/adapters/sitemap.py"
+old = 'if url in known:'
+new = 'if False:'
+kills = ["tests/test_sitemap_fetch.py::test_c3_a_known_url_is_resighted_without_being_requested"]
+
+[[mutant]]
+id = "M7"
+why = "the detail budget lets one page too many through"
+file = "vedetta/adapters/sitemap.py"
+old = 'spent >= detail_budget'
+new = 'spent > detail_budget'
+kills = ["tests/test_sitemap_fetch.py::test_c4_the_detail_budget_caps_only_new_pages[budget-2]"]
+
+[[mutant]]
+id = "M8"
+why = "sitemaps declared in robots.txt are not followed"
+file = "vedetta/adapters/sitemap.py"
+old = 'candidates = SITEMAP_LINE.findall(robots.text)'
+new = 'candidates = []'
+kills = ["tests/test_sitemap_fetch.py::test_c5_sitemaps_declared_in_robots_are_followed_and_robots_comes_first"]
+
+[[mutant]]
+id = "M9"
+why = "a robots.txt that answered 404 is read as if it were one"
+file = "vedetta/adapters/sitemap.py"
+old = 'if robots.status_code == 200:'
+new = 'if robots.status_code == 200 or True:'
+kills = ["tests/test_sitemap_fetch.py::test_c6_a_robots_txt_that_answers_404_is_not_read"]
+
+[[mutant]]
+id = "M10"
+why = "a sitemap index is read as a list of job URLs, not walked"
+file = "vedetta/adapters/sitemap.py"
+old = 'if IS_INDEX.search(body):'
+new = 'if False:'
+kills = ["tests/test_sitemap_fetch.py::test_c7_a_sitemap_index_is_walked_into_its_children"]
+
+[[mutant]]
+id = "M11"
+why = "translated sitemaps are no longer collapsed: both are walked"
+file = "vedetta/adapters/sitemap.py"
+old = 'candidates = self._one_per_language(candidates, language, prefer=host_url)'
+new = 'pass'
+kills = [
+    "tests/test_sitemap_fetch.py::test_c8_translated_sitemaps_are_collapsed_before_any_request[en]",
+    "tests/test_sitemap_fetch.py::test_c8_translated_sitemaps_are_collapsed_before_any_request[fr]",
+]
+
+[[mutant]]
+id = "M12"
+why = "the source's language is ignored"
+file = "vedetta/adapters/sitemap.py"
+old = 'language = (source.get("language") or "en").lower()'
+new = 'language = "en"'
+kills = ["tests/test_sitemap_fetch.py::test_c8_translated_sitemaps_are_collapsed_before_any_request[fr]"]
+
+[[mutant]]
+id = "M13"
+why = "fetch builds its own client instead of Adapter.client()"
+file = "vedetta/adapters/sitemap.py"
+old = 'with self.client() as client:'
+new = 'with httpx.Client() as client:'
+kills = ["tests/test_sitemap_fetch.py::test_c9_every_request_goes_out_through_the_adapters_own_client"]
+
+[[mutant]]
+id = "M14"
+why = "job pages are no longer spaced by POLITE_DELAY"
+file = "vedetta/adapters/sitemap.py"
+old = 'time.sleep(POLITE_DELAY)'
+new = 'pass'
+kills = ["tests/test_sitemap_fetch.py::test_c10_job_pages_are_spaced_by_the_polite_delay"]
+
+[[mutant]]
+id = "M15"
+why = "a source with no job_url_pattern gets a match-everything pattern instead of a refusal"
+file = "vedetta/adapters/sitemap.py"
+old = 'if source.get("job_url_pattern") else None'
+new = 'if source.get("job_url_pattern") else re.compile(".")'
+kills = [
+    "tests/test_sitemap_fetch.py::test_c11_a_source_without_a_job_url_pattern_is_refused_before_any_request[absent]",
+    "tests/test_sitemap_fetch.py::test_c11_a_source_without_a_job_url_pattern_is_refused_before_any_request[empty]",
+]
+
+[[mutant]]
+id = "M16"
+why = "a failing top-level sitemap no longer carries its HTTP status"
+file = "vedetta/adapters/sitemap.py"
+old = 'http_status=response.status_code)'
+new = 'http_status=None)'
+kills = [
+    "tests/test_sitemap_fetch.py::test_c12_a_failing_top_level_sitemap_is_an_error_carrying_its_status[403]",
+    "tests/test_sitemap_fetch.py::test_c12_a_failing_top_level_sitemap_is_an_error_carrying_its_status[404]",
+    "tests/test_sitemap_fetch.py::test_c12_a_failing_top_level_sitemap_is_an_error_carrying_its_status[429]",
+    "tests/test_sitemap_fetch.py::test_c12_a_failing_top_level_sitemap_is_an_error_carrying_its_status[500]",
+    "tests/test_sitemap_fetch.py::test_c12_a_failing_top_level_sitemap_is_an_error_carrying_its_status[503]",
+]
+
+[[mutant]]
+id = "M17"
+why = "an unreachable top-level sitemap is swallowed into an empty listing"
+file = "vedetta/adapters/sitemap.py"
+old = 'raise AdapterError(f"sitemap unreachable: {type(exc).__name__}") from exc'
+new = 'return []'
+kills = ["tests/test_sitemap_fetch.py::test_c12_a_failing_top_level_sitemap_is_an_error_carrying_its_status[unreachable]"]
+
+[[mutant]]
+id = "M18"
+why = "a sitemap with no job URL returns nothing instead of saying the pattern is wrong"
+file = "vedetta/adapters/sitemap.py"
+old = 'if not job_urls:'
+new = 'if False:'
+kills = ["tests/test_sitemap_fetch.py::test_c13_a_real_sitemap_with_no_job_urls_still_says_the_pattern_is_wrong"]
+
+[[mutant]]
+id = "M19"
+why = "a run passes no known keys, so every known page is read again"
+file = "vedetta/run.py"
+old = 'keys = known_keys(conn, source["id"])'
+new = 'keys = set()'
+kills = ["tests/test_sitemap_fetch.py::test_c14_a_second_run_reads_only_the_new_page"]
+
+[[mutant]]
+id = "K1b"
+why = "the description is kept in raw"
+file = "vedetta/adapters/sitemap.py"
+old = 'raw={k: v for k, v in item.items() if k != "description"},'
+new = 'raw=dict(item),'
+kills = ["tests/test_sitemap_fetch.py::test_c1_a_job_page_with_jobposting_markup_becomes_a_posting"]
+
+[[mutant]]
+id = "K3b"
+why = "a re-sighting is emitted without its flag"
+file = "vedetta/adapters/sitemap.py"
+old = 'resighting=True)'
+new = 'resighting=False)'
+kills = ["tests/test_sitemap_fetch.py::test_c3_a_known_url_is_resighted_without_being_requested"]
+
+[[mutant]]
+id = "K7"
+why = "with no endpoint the identifier itself is fetched instead of /sitemap.xml"
+file = "vedetta/adapters/sitemap.py"
+old = 'return urljoin(host, "/sitemap.xml")'
+new = 'return host'
+kills = [
+    "tests/test_sitemap_fetch.py::test_k7_without_an_endpoint_the_sitemap_is_sought_at_the_site_root[bare-host]",
+    "tests/test_sitemap_fetch.py::test_k7_without_an_endpoint_the_sitemap_is_sought_at_the_site_root[careers-url]",
+]
+
+[[mutant]]
+id = "K8"
+why = "the translation note marks a complete listing incomplete: the poll turns partial"
+file = "vedetta/adapters/sitemap.py"
+old = 'f"differently")'
+new = 'f"differently", incomplete=True)'
+kills = [
+    "tests/test_sitemap_fetch.py::test_c8_translated_sitemaps_are_collapsed_before_any_request[en]",
+    "tests/test_sitemap_fetch.py::test_c8_translated_sitemaps_are_collapsed_before_any_request[fr]",
+]
+
+[[mutant]]
+id = "K12"
+why = "the walk ignores its fetch cap"
+file = "vedetta/adapters/sitemap.py"
+old = 'budget["left"] <= 0'
+new = 'False'
+kills = ["tests/test_sitemap_fetch.py::test_k12_the_sitemap_walk_never_costs_more_than_its_cap"]
+
+[[mutant]]
+id = "K14"
+why = "a gone job page marks the listing incomplete: the poll turns partial"
+file = "vedetta/adapters/sitemap.py"
+old = '''self._unread(url, "status")
+            return None'''
+new = '''self._unread(url, "status")
+            self.incomplete = True
+            return None'''
+kills = [
+    "tests/test_sitemap_fetch.py::test_k14_a_gone_job_page_keeps_the_poll_ok[404]",
+    "tests/test_sitemap_fetch.py::test_k14_a_gone_job_page_keeps_the_poll_ok[410]",
+]
+
+[[mutant]]
+id = "K15"
+why = "a job page with no JobPosting markup marks the listing incomplete: the poll turns partial"
+file = "vedetta/adapters/sitemap.py"
+old = '''self._unread(url, "markup")
+        return None'''
+new = '''self._unread(url, "markup")
+        self.incomplete = True
+        return None'''
+kills = [
+    "tests/test_sitemap_fetch.py::test_k15_a_job_page_without_jobposting_markup_keeps_the_poll_ok[no-markup]",
+    "tests/test_sitemap_fetch.py::test_k15_a_job_page_without_jobposting_markup_keeps_the_poll_ok[other-type]",
+]
+
+[[mutant]]
+id = "C15-disallow"
+why = "a crude robots matcher honours every Disallow whatever its User-agent group"
+file = "vedetta/adapters/sitemap.py"
+old = 'candidates = SITEMAP_LINE.findall(robots.text)'
+new = '''candidates = SITEMAP_LINE.findall(robots.text)
+                for rule in re.findall(r"(?im)^\s*disallow:\s*(\S+)", robots.text):
+                    if urlparse(host_url).path.startswith(rule):
+                        raise AdapterError(f"robots.txt disallows {rule}")'''
+kills = ["tests/test_sitemap_fetch.py::test_c15_a_disallow_for_another_agent_or_path_does_not_stop_the_poll"]
+
+# C15's other half: a matcher that reads only the `User-agent: *` group, rightly, but
+# ignores the path, so any non-empty Disallow there blocks the poll. `[ \t]*`, never
+# `\s*`: `\s*` would cross the blank line after C5's empty `Disallow:` and block it.
+[[mutant]]
+id = "C15-any-path"
+why = "a robots matcher reads the * group but ignores the path: any Disallow blocks the poll"
+file = "vedetta/adapters/sitemap.py"
+old = 'candidates = SITEMAP_LINE.findall(robots.text)'
+new = '''candidates = SITEMAP_LINE.findall(robots.text)
+                star = re.search(r"(?ims)^[ \t]*user-agent:[ \t]*\*[ \t]*$(.*?)(?=^[ \t]*user-agent:|\Z)", robots.text)
+                if star and re.search(r"(?im)^[ \t]*disallow:[ \t]*\S", star.group(1)):
+                    raise AdapterError("robots.txt disallows this site for *")'''
+kills = ["tests/test_sitemap_fetch.py::test_c15_a_disallow_for_another_agent_or_path_does_not_stop_the_poll"]
+
+# C4[no-budget] gets a mutant of its own: the progress total counts known URLs too.
+[[mutant]]
+id = "R5"
+why = "the progress total counts known URLs, which are never read"
+file = "vedetta/adapters/sitemap.py"
+old = 'to_read = sum(1 for u in job_urls if u not in known)'
+new = 'to_read = len(job_urls)'
+kills = [
+    "tests/test_sitemap_fetch.py::test_c4_the_detail_budget_caps_only_new_pages[budget-2]",
+    "tests/test_sitemap_fetch.py::test_c4_the_detail_budget_caps_only_new_pages[no-budget]",
+]

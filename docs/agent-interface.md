@@ -329,8 +329,10 @@ What the keys hold, where the table does not say:
   `sqlite_master`) and `PRAGMA quick_check` answers `ok` (`quick_check`, its first line).
   These are `vedetta check`'s queries and answer. A database that fails the check is
   still an answer, `ok: true` in the envelope and `ok: false` in `data`. `check` does not
-  call `db.check`, which opens `file:{path}?mode=ro` and so mistakes a `?` or `#` in the
-  path for the URI's own; it opens through the same read-only open as every other read.
+  call `db.check`, which answers a missing file and an empty one alike with a `reason`
+  and lets a file that is not a database raise; it opens through the same read-only open
+  as every other read, so a missing file is `database_missing` and one that is not a
+  database is `database_unreadable`.
   An empty (0-byte) file answers `ok: false, objects: 0`, where `vedetta check` answers
   with a `reason`.
 - **An id that does not exist** (`run`, `source`, `posting`) answers `not_found`: exit 1,

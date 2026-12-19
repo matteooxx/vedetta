@@ -30,9 +30,11 @@ unable to write. The contract itself is in [`../agent-interface.md`](../agent-in
 
 The web interface was the obvious place for agents and was read first. It has no
 authentication, and its POST routes act for whoever reaches them: a run
-(`vedetta/web/app.py:349-375`), a relabel (`app.py:437-450`), a configuration save
-(`app.py:285-326`). Every page opens the database read-write in a context processor
-(`app.py:93-107`, through `db.connect`, `db.py:313-322`). A deploy recreates it.
+(`vedetta/web/app.py:460-493`), a relabel (`app.py:555-571`), a configuration save
+(`app.py:396-437`). When this record was written, every page opened the database
+read-write in a context processor (`app.py:191-211`, through `db.connect`,
+`db.py:313-322`), and a deploy recreated it (until D36, which stops pages from
+creating the database).
 
 ## Decision
 
