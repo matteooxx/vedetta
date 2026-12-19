@@ -1,0 +1,71 @@
+{
+  "effect": {
+    "after": {
+      "acceptable": 3,
+      "conditional": 0,
+      "excluded": 6,
+      "preferred": 3,
+      "unknown": 0
+    },
+    "before": {
+      "acceptable": 2,
+      "conditional": 0,
+      "excluded": 1,
+      "preferred": 9,
+      "unknown": 0
+    },
+    "gained": [
+      {
+        "location": "Toronto, Canada",
+        "now": "acceptable",
+        "now_why": "Canada",
+        "title": "Mobile Developer",
+        "was": "excluded",
+        "was_why": "Canada"
+      }
+    ],
+    "gained_total": 1,
+    "kind": "profile",
+    "lost": [
+      {
+        "location": "Galway, Ireland",
+        "now": "excluded",
+        "now_why": "Ireland",
+        "title": "Backend Developer",
+        "was": "preferred",
+        "was_why": "Ireland"
+      },
+      {
+        "location": "Cork, Ireland",
+        "now": "excluded",
+        "now_why": "Ireland",
+        "title": "Site Reliability Engineer",
+        "was": "preferred",
+        "was_why": "Ireland"
+      },
+      {
+        "location": "Galway, Irlande",
+        "now": "excluded",
+        "now_why": "Ireland",
+        "title": "Data Engineer",
+        "was": "preferred",
+        "was_why": "Ireland"
+      }
+    ],
+    "lost_total": 6,
+    "moves": [
+      [
+        "preferred to excluded",
+        6
+      ],
+      [
+        "excluded to acceptable",
+        1
+      ]
+    ],
+    "postings": 12
+  },
+  "error": null,
+  "name": "profile",
+  "would_save": true
+}

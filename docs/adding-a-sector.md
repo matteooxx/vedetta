@@ -43,9 +43,9 @@ vedetta relabel
 
 `relabel` judges every stored posting again (`run.py:760`, `relabel`; loop `:860-908`); the command is
 `cli.py:14`, installed as `vedetta` (`pyproject.toml:20-21`). It takes the run lock, so it
-refuses while a run is in progress (`cli.py:278-287`). Triage decisions are never touched
+refuses while a run is in progress (`cli.py:273-282`). Triage decisions are never touched
 (`run.py:769`; test `tests/test_relabel.py:274`). The interface has a button for it
-(`web/app.py:605-621`).
+(`web/app.py:555-571`).
 
 What changed with P4:
 
@@ -56,11 +56,11 @@ What changed with P4:
   platform whose `raw` has no body) used to lose every label its body had given. It no
   longer does: rule B, *what cannot be recomputed is not deleted* (`run.py:869-908`,
   `tests/test_relabel.py:481`). `relabel` prints how many were judged this way
-  (`cli.py:298-303`).
+  (`cli.py:293-298`).
 - **The limit of rule B for a new sector:** it keeps labels the posting *already had*
   (`run.py:870-903`). A rule you add today does not reach the body of a posting that has
   no stored text; it is judged on the title (`run.py:904-907`). `vedetta backfill-text`
-  (`cli.py:316`; reports only, `--apply` writes) rebuilds the text for Greenhouse
+  (`cli.py:311`; reports only, `--apply` writes) rebuilds the text for Greenhouse
   postings alone (the opening docstring of `vedetta/backfill.py`, and the loop in
   `backfill` that counts each posting as `with_text`, `without_text` or `unreadable`).
 

@@ -1158,7 +1158,7 @@ rather than a second defect. `active_sources` requires `enabled = 1 AND verified
 NULL` (`run.py:58-64`), so an unverified source is never polled: it produces no error line
 and no empty poll. It does not therefore go quiet. The employer now has no source that is
 both enabled and verified, so `unwatched` lists it (`run.py:68-84`), and that list reaches
-both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:300`,
+both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:250`,
 `templates/dashboard.html:59`). Its docstring states the rule this satisfies: *an employer
 we cannot watch must appear as 'unwatched', never as 'nothing new'.*
 
@@ -2004,8 +2004,8 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
 
 ### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
 
-`vedetta/web/app.py:371-404`: the route builds the adapter and calls
-`adapter_cls().fetch(source)` (`app.py:398`), outside `run.poll`, so nothing from
+`vedetta/web/app.py:321-354`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:348`), outside `run.poll`, so nothing from
 `boundary.check` applies to what it shows: a key collapse reads as a longer list of
 titles, and a keyless response reads as a short one. It already records nothing and
 discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
@@ -2247,13 +2247,19 @@ Found in review of the reused integrity check (`vedetta/web/health.py`, changelo
   (changelog 2026-12-10, "`/health` opens nothing on the database file"). A file
   overwritten in place keeps its identity and is caught by the next check.
 
-### D33 — An API and a command line complete enough for agents to operate everything **designed by a council on 2026-12-10, not built; the work stops at the plan**
+### D33 — An API and a command line complete enough for agents to operate everything **designed on 2026-12-10; the read contract and the first read verbs of Phase 1 built in the repository on 2026-12-15, not installed**
 
 The operator's request of 2026-12-10: for a future implementation, a council could design
 a system of API and command line through which agents can control everything, should that
 be wanted. A council designed it the same day: two plans, an attack on each, an
 arbitration (verdict: fix one plan with fifteen decisions), the operator's answers to what
-the arbiter left open, and a final plan that passed review. Nothing is built.
+was left open, and a final plan that passed review. On 2026-12-15, at the
+operator's go, the first part of Phase 1 was built in the repository: ADR-0021 and
+`docs/agent-interface.md` (the read contract), `vedetta/api/core.py`, the digest-state
+extraction, the fourteen read verbs in `vedetta/api/reads.py`, and the command `vedetta api
+v1`. The host gate, the measurements (one on a coherent copy before the installation, one of
+latency through the installed gate), the installation and the parity check are not done;
+nothing is installed or deployed, and entry criterion E1 is still not confirmed.
 
 - **Where it starts from.** The command line has ten commands (`init`, `run`, `relabel`,
   `outbox`, `digest`, `dedupe`, `backfill-text`, `reread-text`, `replay`, `check`) and prints text
@@ -2272,8 +2278,8 @@ the arbiter left open, and a final plan that passed review. Nothing is built.
 - **A fact the arbiter verified in the code, which holds at commit `db3d615`.** The
   interface has no
   authentication, and its actions work for whoever reaches it: nothing is checked before
-  a run is started (`vedetta/web/app.py:399-425`), a relabel (`app.py:487-500`) or a
-  configuration save (`app.py:335-376`). That is why the "Deliberately not doing" row on
+  a run is started (`vedetta/web/app.py:460-493`), a relabel (`app.py:555-571`) or a
+  configuration save (`app.py:396-437`). That is why the "Deliberately not doing" row on
   authentication holds only while the private network is the only way in, and why the
   design below does not put the agents' surface in the interface. The row still says what
   is true and is unchanged.
@@ -2404,13 +2410,13 @@ or empty", and the first page anybody opened to see why created an empty databas
 which `/health` checked that one. A triage made in that state would have been written
 into the new empty file instead of the real one.
 
-Now `open_db` (`web/app.py:186`) never creates the database. With none, a reading route
+Now `open_db` (`web/app.py:136`) never creates the database. With none, a reading route
 gets an empty database in memory - the schema and no rows - and the page renders empty
 with a notice; a route that changes something passes `writing=True` and gets no
 connection: it is refused before any write, and the reader is told their change was not
 saved. The writers are triage and relabel; Sample and the configuration Check write
-nothing and stay readers. The banner (`web/app.py:242`) asks an empty database in memory
-when there is none. `POST /run` (`web/app.py:510`) still creates the database on
+nothing and stay readers. The banner (`web/app.py:192`) asks an empty database in memory
+when there is none. `POST /run` (`web/app.py:460`) still creates the database on
 purpose, as a run initialises a new installation. Tests: `tests/test_web_no_database.py`.
 
 Still open: a route added later that writes and does not pass `writing=True` is served

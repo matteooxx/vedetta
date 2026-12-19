@@ -16,11 +16,18 @@
     vedetta reread-text   re-read the advert of postings whose stored text is
                           only their listing row
     vedetta digest --run N  rebuild and queue a run's digest that never went out
+    vedetta api v1 VERB   the agent interface's reads: one JSON answer on stdout
+                          (docs/agent-interface.md)
 """
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import json
+import re
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import backfill as backfill_mod
@@ -28,11 +35,15 @@ from . import boundary as boundary_mod
 from . import config as config_mod
 from . import db as db_mod
 from . import dedupe as dedupe_mod
+from . import facets
 from . import reread as reread_mod
 from . import run as run_mod
 from .adapters import capture as capture_mod
+from .api import core as api_core
+from .api import reads as api_reads
 from .digest import dispatch as dispatch_mod
 from .digest import outbox, rebuild
+from .digest import status as status_mod
 from .runlock import LockLost, RunInProgress, acquire
 
 
@@ -151,31 +162,15 @@ def cmd_digest(args) -> int:
     cfg = _load(args)
     conn = db_mod.connect(cfg.db_path)
     if args.list:
-        rows = conn.execute(
-            "SELECT r.id, r.started_at, r.trigger, r.digest_sent, r.seeding, "
-            "       (SELECT COUNT(*) FROM posting p WHERE p.first_seen_run = r.id) "
-            "         AS first_seen, "
-            "       (SELECT COUNT(*) FROM posting p WHERE p.first_seen_run = r.id "
-            "          AND p.workable = 1) AS workable "
-            "FROM run r WHERE r.state = 'finished' ORDER BY r.id").fetchall()
-        queued = {p.run_id for p in outbox.pending(cfg.db_path)}
+        rows = status_mod.finished_runs(conn)
+        queued = status_mod.queued_runs(cfg.db_path)
         print(f"{'run':>4}  {'started':<20} {'trigger':<9} {'first seen':>10} "
               f"{'workable':>9}  digest")
         lost = []
         for row in rows:
-            if row["digest_sent"]:
-                state = "sent"
-            elif row["id"] in queued:
-                state = "queued"
-            elif row["seeding"]:
-                # A seeding run reports nothing by design: it is somebody's back
-                # catalogue. Calling that a loss would bury the real ones.
-                state = "seeded, by design"
-            elif row["first_seen"]:
-                state = "NEVER REPORTED"
+            state = status_mod.classify(row, queued)
+            if state == status_mod.NEVER_REPORTED:
                 lost.append(row)
-            else:
-                state = "nothing to report"
             print(f"{row['id']:>4}  {row['started_at'][:19]:<20} "
                   f"{row['trigger']:<9} {row['first_seen']:>10} "
                   f"{row['workable']:>9}  {state}")
@@ -556,11 +551,305 @@ def cmd_check(args) -> int:
     return 0 if status.get("ok") else 1
 
 
+# ------------------------------------------------------------------ vedetta api v1
+#
+# The agent interface's reads (docs/agent-interface.md, sections 3 to 7):
+#
+#     vedetta [--root R] [--config-dir C] api VERSION VERB [ARGUMENTS]
+#
+# Every call prints exactly one JSON envelope on stdout and exits with its code's
+# status (`api.core.exit_status`), failures included: argparse never prints a usage
+# and never exits on its own here. The tokens after `api` reach `cmd_api` untouched,
+# unseen by the main parser (`_api_split`; `_Parser`, `verbatim`, for the lines left
+# whole to argparse), the version and the verb are read by hand, and each verb's
+# arguments go through a parser of its own whose failures raise `bad_request`
+# (`_ApiArgs`). The four fields only the gate can know, `seq`, `caller`,
+# `gate_version` and `image_id`, are null here: the gate fills them (operator,
+# 2026-12-15).
+
+API_VERSIONS = ("v1",)
+
+# The verbs answered inside the image (section 6), in its order. The gate's own
+# (`lock`, `health`, `ledger`) and every verb the gate keeps for itself are not
+# here, so they answer `unknown_verb`.
+API_VERBS = (
+    "runs", "run", "sources", "source", "postings", "posting", "outbox",
+    "outbox-show", "digest-preview", "config", "config-check", "dedupe-report",
+    "backfill-report", "check",
+)
+
+# SQLite's largest integer: an id above it cannot even be asked for. It has 19 digits.
+_API_MAX_ID = 2 ** 63 - 1
+_API_MAX_DIGITS = len(str(_API_MAX_ID))
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse's own parser, unchanged unless built with `verbatim=True`: a
+    subcommand so built takes every token after its name as they are, into
+    `api_tokens`, and parses none of them. `nargs=REMAINDER` cannot do this: a first
+    token that looks like an option (`vedetta api --limit 5`) is refused by argparse
+    itself, with a usage on stderr and exit 2, before any envelope."""
+
+    def __init__(self, *args, verbatim: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.verbatim = verbatim
+
+    def parse_known_args(self, args=None, namespace=None):
+        if not self.verbatim:
+            return super().parse_known_args(args, namespace)
+        namespace = argparse.Namespace() if namespace is None else namespace
+        namespace.func = self.get_default("func")
+        namespace.api_tokens = list(args or [])
+        return namespace, []
+
+
+class _ApiArgs(argparse.ArgumentParser):
+    """One verb's arguments. A failure raises `bad_request` instead of printing a
+    usage and exiting, so it reaches the caller as an envelope on stdout."""
+
+    def __init__(self, verb: str):
+        super().__init__(prog=f"vedetta api v1 {verb}", add_help=False,
+                         allow_abbrev=False)
+
+    def error(self, message):
+        raise api_core.ApiError("bad_request", message)
+
+    def exit(self, status=0, message=None):
+        raise api_core.ApiError("bad_request", (message or "").strip()
+                                or "the arguments were refused")
+
+
+def _api_integer(value: str) -> int:
+    """A whole number written in ASCII digits, as an id or a count. `int` alone would
+    take `5_0`, ` 5` or non-ASCII digits; the range is the verb's to check.
+
+    The length is checked before `int`: past 4300 digits `int` raises a ValueError,
+    which argparse would answer naming this function and echoing the whole token. A
+    number too large is not echoed either."""
+    if not re.fullmatch(r"[0-9]+", value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number")
+    if len(value) > _API_MAX_DIGITS or int(value) > _API_MAX_ID:
+        raise argparse.ArgumentTypeError(f"too large: at most {_API_MAX_ID}")
+    return int(value)
+
+
+def _api_arguments(verb: str) -> _ApiArgs:
+    """The parser of one verb's arguments (section 6)."""
+    parser = _ApiArgs(verb)
+    if verb in ("run", "source", "posting"):
+        parser.add_argument("id", metavar="ID", type=_api_integer)
+    if verb in ("outbox-show", "digest-preview"):
+        parser.add_argument("run", metavar="RUN", type=_api_integer)
+    if verb in ("config", "config-check"):
+        parser.add_argument("name", metavar="NAME")
+    if verb in ("runs", "postings"):
+        parser.add_argument("--limit", type=_api_integer, default=None)
+        parser.add_argument("--before", type=_api_integer, default=None)
+    if verb == "source":
+        parser.add_argument("--polls", type=_api_integer, default=None)
+    if verb == "posting":
+        parser.add_argument("--text", action="store_true")
+    if verb == "config":
+        parser.add_argument("--example", action="store_true")
+    if verb == "postings":
+        # One option per selection field of the web interface, by its own name. A
+        # field taking several values is repeated; `--unseen` takes none.
+        for field in dataclasses.fields(facets.Selection):
+            option = f"--{field.name}"
+            dest = f"selection_{field.name}"
+            if isinstance(field.default, bool):
+                parser.add_argument(option, dest=dest, action="store_const",
+                                    const=True, default=None)
+            else:
+                parser.add_argument(option, dest=dest, action="append", default=None)
+    return parser
+
+
+def _api_selection(parsed) -> dict:
+    """The selection fields given, and only those: a field not given is not passed,
+    so the web interface's default applies. A one-value field given twice is
+    refused, not resolved by keeping either."""
+    given = {}
+    for field in dataclasses.fields(facets.Selection):
+        value = getattr(parsed, f"selection_{field.name}")
+        if value is None:
+            continue
+        if isinstance(value, list) and field.default_factory is not list:
+            if len(value) != 1:
+                raise api_core.ApiError(
+                    "bad_request", f"--{field.name} takes one value")
+            value = value[0]
+        given[field.name] = value
+    return given
+
+
+def _api_stdin() -> str:
+    """The candidate text of `config-check`, read whole from stdin as UTF-8."""
+    stream = getattr(sys.stdin, "buffer", None)
+    if stream is None:
+        return sys.stdin.read()
+    try:
+        return stream.read().decode("utf-8")
+    except UnicodeDecodeError:
+        raise api_core.ApiError("bad_request",
+                                "the candidate text on stdin is not UTF-8") from None
+
+
+def _api_config_dir(args) -> Path:
+    """The configuration directory, resolved as `config.load` resolves it, without
+    reading any file: `config` answers even when another file does not parse."""
+    if args.config_dir:
+        return Path(args.config_dir)
+    return Path(args.root).resolve() / config_mod.DEFAULT_CONFIG_DIR
+
+
+def _api_db_path(args) -> Path:
+    """The database's path, as every other command finds it (`_load`)."""
+    return _load(args).db_path
+
+
+def _api_verb(tokens: list[str]) -> str:
+    """The verb of a call, once its version is one this command serves."""
+    if not tokens or tokens[0] not in API_VERSIONS:
+        raise api_core.ApiError(
+            "unsupported_version",
+            "the first token must be the version: " + ", ".join(API_VERSIONS))
+    if len(tokens) < 2 or tokens[1] not in API_VERBS:
+        raise api_core.ApiError("unknown_verb", "not a verb of v1 answered here")
+    return tokens[1]
+
+
+def _api_data(args, verb: str, rest: list[str]):
+    """The verb's `data`: its arguments are parsed first, so a bad one is refused
+    before the configuration or the database is read."""
+    parsed = _api_arguments(verb).parse_args(rest)
+    if verb == "config":
+        return api_reads.config(_api_config_dir(args), parsed.name,
+                                example=parsed.example)
+    if verb == "config-check":
+        text = _api_stdin()
+        return api_reads.config_check(_api_db_path(args), _api_config_dir(args),
+                                      parsed.name, text)
+    db_path = _api_db_path(args)
+    if verb == "runs":
+        return api_reads.runs(db_path, limit=parsed.limit, before=parsed.before)
+    if verb == "run":
+        return api_reads.run(db_path, parsed.id)
+    if verb == "sources":
+        return api_reads.sources(db_path)
+    if verb == "source":
+        return api_reads.source(db_path, parsed.id, polls=parsed.polls)
+    if verb == "postings":
+        return api_reads.postings(db_path, selection=_api_selection(parsed),
+                                  limit=parsed.limit, before=parsed.before)
+    if verb == "posting":
+        return api_reads.posting(db_path, parsed.id, text=parsed.text)
+    if verb == "outbox":
+        return api_reads.outbox(db_path)
+    if verb == "outbox-show":
+        return api_reads.outbox_show(db_path, parsed.run)
+    if verb == "digest-preview":
+        return api_reads.digest_preview(db_path, _api_config_dir(args), parsed.run)
+    if verb == "dedupe-report":
+        return api_reads.dedupe_report(db_path)
+    if verb == "backfill-report":
+        return api_reads.backfill_report(db_path)
+    if verb == "check":
+        return api_reads.check(db_path)
+    raise api_core.ApiError("unknown_verb", "not a verb of v1 answered here")
+
+
+def _api_internal(exc: BaseException) -> api_core.ApiError:
+    """`internal` for anything unexpected. The exception's own text may hold a path
+    or a value read from a file, so only its type is said."""
+    return api_core.ApiError("internal", "an unexpected error inside the command",
+                             detail=type(exc).__name__)
+
+
+def cmd_api(args) -> int:
+    """One call of the agent interface: one envelope on stdout, and its exit status.
+
+    Never a traceback: an `ApiError` is answered as itself, anything else as
+    `internal` (exit 1). So is an answer that cannot be built: a code whose exit
+    status or `retry` the contract has not fixed (`api.core.NotFixed`), or a `data`
+    that is not JSON."""
+    started = time.monotonic()
+    at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    verb = data = error = None
+    try:
+        verb = _api_verb(args.api_tokens)
+        data = _api_data(args, verb, args.api_tokens[2:])
+    except api_core.ApiError as exc:
+        data, error = None, exc
+    except Exception as exc:
+        data, error = None, _api_internal(exc)
+
+    def answer(data, error):
+        return api_core.envelope(
+            verb=verb, caller=None, target={"kind": "prod"}, seq=None,
+            elapsed_ms=round((time.monotonic() - started) * 1000), at=at,
+            gate_version=None, image_id=None, data=data, error=error)
+
+    try:
+        text = json.dumps(answer(data, error), allow_nan=False)
+        status = api_core.exit_status(None if error is None else error.code)
+    except Exception as exc:
+        text = json.dumps(answer(None, _api_internal(exc)))
+        status = api_core.exit_status("internal")
+    sys.stdout.write(text + "\n")
+    return status
+
+
+# The main parser's own options (`main`), and whether each takes a value.
+_GLOBAL_OPTIONS = {"--root": True, "--config-dir": True, "--help": False}
+
+
+def _api_split(argv: list[str]) -> tuple[list[str], list[str] | None]:
+    """The command line cut after an `api` command: (what the main parser reads,
+    ending with `api`; the tokens after it). (argv, None) when the command is not
+    `api`, or is not known for certain to be.
+
+    The main parser must never see what follows `api`. argparse classifies every
+    token of a line, a subcommand's included, before acting on any, and before
+    Python 3.12.7 (gh-58573) that classification refuses some on the spot: `--=x`
+    "could match --help, --root, --config-dir", a usage on stderr and exit 2, no
+    envelope. Only what precedes the command is walked here: the options of
+    `_GLOBAL_OPTIONS`, whole or abbreviated as argparse takes them, with `=VALUE` or
+    with a value of their own that does not start with `-`, and `-h`. Anything else
+    before the command - `--`, another option, a value starting with `-`, an
+    ambiguous prefix - leaves the whole line to argparse, as before."""
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "api":
+            return argv[:index + 1], argv[index + 1:]
+        if token == "-h":
+            index += 1
+            continue
+        if token == "--" or not token.startswith("--"):
+            return argv, None
+        name, equals, _ = token.partition("=")
+        options = ([name] if name in _GLOBAL_OPTIONS else
+                   [o for o in _GLOBAL_OPTIONS if o.startswith(name)])
+        if len(options) != 1:
+            return argv, None
+        takes_value = _GLOBAL_OPTIONS[options[0]]
+        if equals and not takes_value:
+            return argv, None
+        if equals or not takes_value:
+            index += 1
+            continue
+        if index + 1 == len(argv) or argv[index + 1].startswith("-"):
+            return argv, None
+        index += 2
+    return argv, None
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="vedetta")
     parser.add_argument("--root", default=".", help="project root (default: .)")
     parser.add_argument("--config-dir", default=None)
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
 
     sub.add_parser("init").set_defaults(func=cmd_init)
 
@@ -633,7 +922,15 @@ def main(argv=None) -> int:
 
     sub.add_parser("check").set_defaults(func=cmd_check)
 
-    args = parser.parse_args(argv)
+    sub.add_parser(
+        "api", verbatim=True, add_help=False,
+        help="the agent interface's reads: api v1 VERB, one JSON answer on stdout "
+             "(docs/agent-interface.md)").set_defaults(func=cmd_api)
+
+    head, api_tokens = _api_split(list(sys.argv[1:] if argv is None else argv))
+    args = parser.parse_args(head)
+    if api_tokens is not None:
+        args.api_tokens = api_tokens
     return args.func(args)
 
 

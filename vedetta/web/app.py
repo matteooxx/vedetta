@@ -27,6 +27,7 @@ from .. import insights as insights_mod
 from .. import progress as progress_mod
 from ..digest import dispatch as dispatch_mod
 from ..digest import outbox
+from ..digest.outbox import STALE_AFTER_HOURS, outbox_state
 from .. import triage as triage_mod
 from .. import db as db_mod
 from .. import run as run_mod
@@ -78,20 +79,6 @@ def humanise(value) -> str:
     return pretty
 
 
-# How long a digest may sit in the outbox before its being there is a fault rather
-# than a normal wait.
-#
-# Queueing is not an error: the mail transport belongs to the host, so a run started
-# from this interface writes the digest and the next scheduled run delivers it. On the
-# worst timing that is a wait of just under 24 hours. 26 leaves that a clear margin,
-# so a digest still queued past it is one that a delivery attempt has already failed
-# on - which is the thing worth waking somebody for.
-#
-# Deliberately not "queued at all": an alert that is usually nothing is an alert the
-# reader learns to skip, and this project's cardinal sin is a failure nobody reads.
-STALE_AFTER_HOURS = 26
-
-
 # What a page says when there is no database to read. One sentence, in one place:
 # `open_db` flashes it for every reading route, so two wordings of one fact cannot
 # drift into what reads as two different faults.
@@ -136,43 +123,6 @@ def have_database(cfg) -> bool:
         # Unreadable is not "absent", but it is certainly nothing to create over, and
         # the caller's answer is the same either way.
         return False
-
-
-def outbox_state(db_path) -> dict:
-    """What is waiting to be mailed, and for how long.
-
-    Reported by /health because an undelivered digest is the one failure the reader
-    cannot discover by reading the digest - there is no digest to read. Nothing here
-    writes or deletes: the runner owns the outbox.
-    """
-    try:
-        waiting = outbox.pending(db_path)
-    except OSError as exc:
-        # Said rather than swallowed. An outbox that cannot be listed is itself a
-        # reason to look, and returning "nothing queued" here would be a lie that
-        # reads as health.
-        return {"readable": False, "stale": True,
-                "error": f"{type(exc).__name__}: {exc}"}
-
-    now = datetime.now(timezone.utc)
-    queued = []
-    oldest = None
-    for item in waiting:
-        try:
-            written = datetime.fromtimestamp(item.path.stat().st_mtime, timezone.utc)
-            hours = round((now - written).total_seconds() / 3600.0, 1)
-        except OSError:
-            # The file was listed and is now unreadable, most likely delivered and
-            # cleared between the two calls. Counted, not aged.
-            hours = None
-        queued.append({"run": item.run_id, "queued_hours": hours})
-        if hours is not None and (oldest is None or hours > oldest):
-            oldest = hours
-
-    return {"readable": True, "queued": len(waiting), "oldest_queued_hours": oldest,
-            "stale_after_hours": STALE_AFTER_HOURS,
-            "stale": oldest is not None and oldest >= STALE_AFTER_HOURS,
-            "runs": queued}
 
 
 def create_app() -> Flask:

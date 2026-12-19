@@ -1,0 +1,15 @@
+{
+  "effect": {
+    "changes": [
+      {
+        "key": "digest.subject_prefix",
+        "now": "Watch",
+        "was": "Vedetta"
+      }
+    ],
+    "kind": "settings"
+  },
+  "error": null,
+  "name": "settings",
+  "would_save": true
+}
