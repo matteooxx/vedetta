@@ -550,14 +550,14 @@ proves it starts a process per seed, since one process cannot change its own.
 
 ### D2 — `discovered_by` is never updated and `evidence` is never written
 
-**Closed 2026-11-13: both fields now travel in both branches of the upsert** (`vedetta/config.py`, `sync_watchlist`: `evidence` added to the `INSERT`, `discovered_by` and `evidence` added to `DO UPDATE`). `evidence` was already an admitted watchlist key (`configstore.py:183`), so nothing about the shape of the configuration changed. It appears in no source of the live watchlist yet, so the column stays empty in production until the operator writes it. Test: `test_discovered_by_and_evidence_reach_the_database_on_insert_and_update` (`tests/test_source_params.py`); the older test that pinned the old behaviour ("a photograph, not an endorsement") now expects the new value.
+**Closed 2026-11-13: both fields now travel in both branches of the upsert** (`vedetta/config.py`, `sync_watchlist`: `evidence` added to the `INSERT`, `discovered_by` and `evidence` added to `DO UPDATE`). `evidence` was already an admitted watchlist key (`configstore.py:188`), so nothing about the shape of the configuration changed. It appears in no source of the live watchlist yet, so the column stays empty in production until the operator writes it. Test: `test_discovered_by_and_evidence_reach_the_database_on_insert_and_update` (`tests/test_source_params.py`); the older test that pinned the old behaviour ("a photograph, not an endorsement") now expects the new value.
 
 `sync_watchlist` inserts `discovered_by` (`vedetta/config.py:165-166`, `:180`) but leaves it
 out of the `DO UPDATE` list (`:169-176`), so an edit in the watchlist never reaches an
 existing row; a test pins this and calls it "a photograph, not an endorsement"
 (`tests/test_source_params.py:201-204`). `evidence` is a column (`vedetta/db.py:41`) that
 appears nowhere in the insert (`config.py:164-185`) at all. The watchlist validator
-accepts both keys (`configstore.py:181-182`), so an operator can write them, see them
+accepts both keys (`configstore.py:187-188`), so an operator can write them, see them
 saved, and believe the database follows. **P3 does not fix either.**
 
 ### D3 — Workday and SmartRecruiters, with the detail budget spent, record the posting without its body **partly addressed 2026-11-29, not done: a spent budget now defers a new posting, three residues stay open**
@@ -1158,7 +1158,7 @@ rather than a second defect. `active_sources` requires `enabled = 1 AND verified
 NULL` (`run.py:58-64`), so an unverified source is never polled: it produces no error line
 and no empty poll. It does not therefore go quiet. The employer now has no source that is
 both enabled and verified, so `unwatched` lists it (`run.py:68-84`), and that list reaches
-both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:250`,
+both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:275`,
 `templates/dashboard.html:59`). Its docstring states the rule this satisfies: *an employer
 we cannot watch must appear as 'unwatched', never as 'nothing new'.*
 
@@ -1800,7 +1800,7 @@ one entry each.
 R1 (`boundary.py:154`) looks only at the items that are not re-sightings. Two things
 therefore still merge with no error and no note. A new opening that reuses a key already
 on record arrives as an item with a title, finds that key through `reconcile`'s first
-rule (`run.py:341-350`) and is read as the old posting. And two postings carrying one
+rule (`run.py:345-354`) and is read as the old posting. And two postings carrying one
 **fallback** key - Workday builds the key from the title when an entry has no path
 (`_key`, `workday.py:361-381`) - with the same title, location and url are the same shape to R1
 (`boundary.py:166-170` compares sets of shapes) and are merged, which is right if they
@@ -1841,7 +1841,7 @@ code change.
 ### D23 — 150 of 2,744 past polls returned more items than sightings were written, and the dropped duplicates are not stored **open, found 2026-12-08**
 
 Measured read-only on a copy of production while building R1. A sighting is unique per
-run, source and key and is written with `INSERT OR IGNORE` (`run.py:432`), so an item
+run, source and key and is written with `INSERT OR IGNORE` (`run.py:436`), so an item
 repeating a key costs nothing and leaves no trace. Whether any of the dropped copies
 differed in content - which is what R1 would call a collision - cannot be known from the
 data. None of the 35 captures of the record run has a repeated key, so today there is
@@ -1865,8 +1865,8 @@ Greenhouse, SmartRecruiters, Ashby and Workday skip a record without its key, co
 one note and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
 `ashby.py:79-88`, `120-135`, `workday.py:87-98`, `126-141`), and raise only when every
 record is keyless. A poll marked
-incomplete is recorded `partial` (`run.py:294`), and `close_missing` closes nothing for an
-employer with a `partial` poll (`run.py:530-531`). So a board that serves one keyless
+incomplete is recorded `partial` (`run.py:296`), and `close_missing` closes nothing for an
+employer with a `partial` poll (`run.py:534-535`). So a board that serves one keyless
 posting on **every** poll reads SHORT every day, and nothing of that employer is closed
 for as long as it lasts.
 
@@ -1998,14 +1998,14 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
   refusal, if any (`capture.py:272-294`); R3 is computed again at replay from the
   recorded known keys. So a capture says nothing of what the runner decided at the time.
 - **`run.poll`'s generic `except` writes the full exception message** into
-  `source_poll.error` (`run.py:271-276`), which can carry a path. Pre-existing, not
+  `source_poll.error` (`run.py:272-278`), which can carry a path. Pre-existing, not
   introduced by this work; the guard's own messages quote keys cut to 60 characters
   (`boundary.py:88`) for the same reason.
 
 ### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
 
-`vedetta/web/app.py:321-354`: the route builds the adapter and calls
-`adapter_cls().fetch(source)` (`app.py:348`), outside `run.poll`, so nothing from
+`vedetta/web/app.py:354-387`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:381`), outside `run.poll`, so nothing from
 `boundary.check` applies to what it shows: a key collapse reads as a longer list of
 titles, and a keyless response reads as a short one. It already records nothing and
 discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
@@ -2022,7 +2022,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
 - **The run lock did not last a first reading: closed 2026-12-09, deployed
   2026-12-09.** The lock is now stale 30 minutes after its last refresh, not its start
   (`runlock.py:107-119`); every request a run sends refreshes it, at most once a
-  minute (`run.py:204`, `base.py:323-324`, `runlock.py:221-227`),
+  minute (`run.py:204`, `base.py:327-328`, `runlock.py:221-227`),
   so no silent stretch can reach 30 minutes but one request hanging that long. The
   holder is known by a random token, not a pid; a new lock is linked into place whole,
   a refresh or a take-over replaces it whole, and a take-over is claimed by a marker
@@ -2030,7 +2030,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   exactly one wins (`:166-190`). A holder that finds the lock no longer its own
   stops at its next request (`LockLost`, `:80`): the run is marked failed with
   the reason, its finished polls stay, no digest is composed for it, the command exits
-  4 (`run.py:960-981`). Release removes the lock only if it is still ours
+  4 (`run.py:968-989`). Release removes the lock only if it is still ours
   (`runlock.py:251-271`), read before it is moved aside, so a lock already taken
   over is never away for a moment in which a third run could start (`:256`). A
   holder silent past the stale window that finds the lock gone stops rather than put
@@ -2040,9 +2040,9 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   contender that died after claiming its marker otherwise refused every later start
   for good. A FRESH marker of a dead claimant still costs up to 30 minutes of refused
   starts, then is cleared. `relabel` and `backfill-text` refresh the lock per posting
-  (`run.py:861`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
+  (`run.py:869`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
   if it is lost; `vedetta run` names the stopped run and `vedetta digest --run N`,
-  which rebuilds it (`run.py:980`). A lock of the version before is judged by its
+  which rebuilds it (`run.py:988`). A lock of the version before is judged by its
   start, as it was. Tests: `tests/test_runlock.py`. What it was: `runlock.STALE_AFTER` was 30
   minutes counted from the lock's `started_at`, never refreshed. A
   first reading of the measured board took 80 minutes on the trial of 2026-12-09 (about
@@ -2278,8 +2278,8 @@ nothing is installed or deployed, and entry criterion E1 is still not confirmed.
 - **A fact the arbiter verified in the code, which holds at commit `db3d615`.** The
   interface has no
   authentication, and its actions work for whoever reaches it: nothing is checked before
-  a run is started (`vedetta/web/app.py:460-493`), a relabel (`app.py:555-571`) or a
-  configuration save (`app.py:396-437`). That is why the "Deliberately not doing" row on
+  a run is started (`vedetta/web/app.py:520-553`), a relabel (`app.py:615-631`) or a
+  configuration save (`app.py:438-497`). That is why the "Deliberately not doing" row on
   authentication holds only while the private network is the only way in, and why the
   design below does not put the agents' surface in the interface. The row still says what
   is true and is unchanged.
@@ -2410,13 +2410,13 @@ or empty", and the first page anybody opened to see why created an empty databas
 which `/health` checked that one. A triage made in that state would have been written
 into the new empty file instead of the real one.
 
-Now `open_db` (`web/app.py:136`) never creates the database. With none, a reading route
+Now `open_db` (`web/app.py:142`) never creates the database. With none, a reading route
 gets an empty database in memory - the schema and no rows - and the page renders empty
 with a notice; a route that changes something passes `writing=True` and gets no
 connection: it is refused before any write, and the reader is told their change was not
 saved. The writers are triage and relabel; Sample and the configuration Check write
-nothing and stay readers. The banner (`web/app.py:192`) asks an empty database in memory
-when there is none. `POST /run` (`web/app.py:460`) still creates the database on
+nothing and stay readers. The banner (`web/app.py:198`) asks an empty database in memory
+when there is none. `POST /run` (`web/app.py:520`) still creates the database on
 purpose, as a run initialises a new installation. Tests: `tests/test_web_no_database.py`.
 
 Still open: a route added later that writes and does not pass `writing=True` is served

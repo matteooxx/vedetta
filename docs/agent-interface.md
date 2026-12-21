@@ -117,7 +117,7 @@ those four, and may replace `elapsed_ms` with its own total (operator, 2026-12-1
 | `not_found` | An id that does not exist, for `run`, `source` and `posting` (section 6) | 1 | `never` |
 | `database_missing` | The database file does not exist. Nothing is created | 1 | `never` |
 | `database_unreadable` | The file is not a readable database | 1 | `never` |
-| `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:110-113`) | 3 | `after_lock` |
+| `run_in_progress` | A run holds the lock. A lock-taking action is refused before it starts, and a command that meets the lock between the check and exec exits 3 (`cli.py:115-118`) | 3 | `after_lock` |
 | `lock_lost` | The run lock was lost during an action (Phase 3). The exit status is not fixed: see section 12 | | |
 | `interface_down` | (name only). An interface that does not answer is reported inside `health`'s answer, not as this error (section 6) | | |
 | `config_invalid` | A configuration text that does not validate; the file is untouched (Phase 3) | | |
@@ -134,7 +134,7 @@ those four, and may replace `elapsed_ms` with its own total (operator, 2026-12-1
 `retry` is one of `never`, `after_lock`, `after_deploy`, `later`.
 
 The exit codes are 0 ok, 1 failed, 2 refused by the contract, and 3 busy or lock held.
-The 3 mirrors the command line's own 3 for a held lock (`cli.py:110-113`).
+The 3 mirrors the command line's own 3 for a held lock (`cli.py:115-118`).
 
 An empty cell means the code is not yet tied to an exit code or a `retry` value.
 "(name only)" means the code is listed without a described use. The mapping in
@@ -494,7 +494,7 @@ does not choose.
    call made before the minimum interval has passed. Set when the mapping and the gate are built, then
    recorded in section 4.
 5. **The exit status of `lock_lost`.** The exit codes of this contract stop at 3, but the
-   command line itself exits 4 for a lock lost during an action (`cli.py:114-124`).
+   command line itself exits 4 for a lock lost during an action (`cli.py:119-129`).
    Whether the gate passes that 4 on, with `lock_lost`, is not fixed. No Phase 1 verb can
    lose the lock. Needed before Phase 3.
 6. **`interface_down`.** It is in the list, but no verb is described as answering it. An

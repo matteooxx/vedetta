@@ -22,7 +22,7 @@
 > three are that orphan table, its index and its autoindex. The repository keeps both
 > schemas frozen as test fixtures (`tests/fixtures/schema_ae75d5e.sql`,
 > `tests/fixtures/schema_prod_20261112.sql`, the second "read from sqlite_master on
-> 2026-11-12": `tests/test_migrate_existing_db.py:20-24`). I loaded each into an in-memory
+> 2026-11-12": `tests/test_migrate_existing_db.py:20-25`). I loaded each into an in-memory
 > SQLite: 33 and 36 objects, the extra three named `mail_observation`,
 > `mail_observation_open` and `sqlite_autoindex_mail_observation_1`. The live read itself is
 > step 0.5's and is not repeated here. Since P4 the shipped schema has 34 objects (16 tables
@@ -282,11 +282,11 @@ the rule engine read when the posting was first seen, kept whole so that `relabe
 the same words again. `origin` is `first-sight`, `title-fallback` (the adapter gave no
 text, so the title was read as the body), `backfill-greenhouse`, or `late-read` - the
 advert was read by `reread-text` after the posting had been stored with its listing row
-as its whole text (`db.py:144`; `vedetta/run.py:653-659`; `vedetta/backfill.py:29`;
+as its whole text (`db.py:144`; `vedetta/run.py:657-663`; `vedetta/backfill.py:29`;
 `vedetta/reread.py:144`). It is its own table, not a
 column of `posting`, and **a missing row means "never stored"**, which `relabel` treats
 differently from a stored title: for a posting with no row, what cannot be recomputed is
-not deleted (`db.py:139-143`; `run.py:860-864`). A row stored by first sight is never
+not deleted (`db.py:139-143`; `run.py:868-872`). A row stored by first sight is never
 overwritten by `backfill-text` (`backfill.py:93-97`).
 
 `reread-text` is the one command that overwrites a stored text, and it overwrites only a
@@ -310,7 +310,7 @@ as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
   past this adapter's own page cap, or - by the runner's guard - a poll whose keys
   all changed), and it is decided before `empty`, so a poll with no items that the
   adapter calls incomplete is `partial`, not `empty`; it is recorded with a note and blocks closure for that employer
-  (`vedetta/run.py:289-302`). `source.health` takes the same four words after a poll, and
+  (`vedetta/run.py:291-306`). `source.health` takes the same four words after a poll, and
   `unknown` before one; `suspect` is never written.
 - **`source_poll.note`**: something survivable worth saying, kept apart from `error`,
   which stays reserved for why a poll failed.

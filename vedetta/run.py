@@ -19,7 +19,7 @@ from . import places as places_mod
 from . import placetree as placetree_mod
 from .skills import SkillMatcher
 from .adapters import ADAPTERS  # the registry object itself, not a copy
-from .adapters.base import AdapterError, normalise
+from .adapters.base import AdapterError, normalise, split_trace, with_trace
 from .db import source_dict
 from .labels.engine import Label, RuleEngine, now_iso, score
 
@@ -251,7 +251,8 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
         # the silent-drop failure wearing a different hat.
         _record_poll(conn, run_id, source["id"], "error", exc.http_status, None,
                      int((time.monotonic() - started) * 1000), str(exc),
-                     "; ".join(adapter.notes) or None)
+                     with_trace("; ".join(adapter.notes) or None,
+                                getattr(adapter, "trace", None)))
         _set_health(conn, source["id"], "error")
         if recorder is not None:
             if fetched is not None:
@@ -272,7 +273,8 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
         _record_poll(conn, run_id, source["id"], "error", None, None,
                      int((time.monotonic() - started) * 1000),
                      f"{type(exc).__name__}: {exc}",
-                     "; ".join(adapter.notes) or None)
+                     with_trace("; ".join(adapter.notes) or None,
+                                getattr(adapter, "trace", None)))
         _set_health(conn, source["id"], "error")
         if recorder is not None:
             recorder.write(run_id, source, keys, budget, captured_on, transport,
@@ -297,8 +299,10 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
         outcome = "empty"
     else:
         outcome = "ok"
+    # The adapter's trace (`Adapter.trace`) is stored with the note and returned with
+    # nothing: what is returned is what the digest and the progress lines print.
     _record_poll(conn, run_id, source["id"], outcome, 200, len(items), duration,
-                 None, note=note)
+                 None, note=with_trace(note, getattr(adapter, "trace", None)))
     _set_health(conn, source["id"], outcome)
     if recorder is not None:
         recorder.write(run_id, source, keys, budget, captured_on, transport,
@@ -690,8 +694,12 @@ def _execute_in(conn, config, run_id: int, reporter=None,
             # for these keys, so there is nothing close_missing could wrongly retire,
             # while `partial` would stop this employer closing anything at all.
             note = "; ".join(part for part in (note, unplaced) if part)
+            # Before the stored trace, which stays last and out of the digest.
+            _mailed, trace = split_trace(conn.execute(
+                "SELECT note FROM source_poll WHERE run_id=? AND source_id=?",
+                (run_id, source["id"])).fetchone()[0])
             conn.execute("UPDATE source_poll SET note=? WHERE run_id=? AND source_id=?",
-                         (note, run_id, source["id"]))
+                         (with_trace(note, trace), run_id, source["id"]))
             report["polls"][-1]["note"] = note
             if reporter is not None:
                 reporter.note(f"{source['employer_name']}: {unplaced}")
