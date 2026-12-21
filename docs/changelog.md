@@ -1569,6 +1569,19 @@ outcome, the items, closures, requests and pacing are unchanged. No schema chang
 test helper changed, because the stored note is no longer the returned note. Suite 1730
 to 1744 passed, 4 skipped, 4 xfailed. Not deployed.
 
+## 2026-12-21 — a finished run's elapsed time comes from its two stamps: built, not deployed
+
+`progress.snapshot` worked out a finished run's duration as the age of `started_at`
+minus the age of `finished_at`, reading the clock twice. The result moved by the time
+between the two reads, so a five-second run could read 4 s, and when both reads fell
+in the same microsecond the zero was taken for "no value" and the run page dropped
+"0s elapsed". It is now `finished_at - started_at`, with no clock, and zero reads as
+0 seconds. A running run still counts from the clock. Unparseable stamps behave as
+before. The run page's heading had the same test of the zero, so a 0-second run read
+"Finished." beside "0s elapsed": it now reads "Finished in 0 seconds.", and a 1-second
+run "Finished in 1 second." rather than "1 seconds". No schema change. Suite 1745 to
+1750 passed, 4 skipped, 4 xfailed. Not deployed.
+
 ## 2026-12-21 — the optional AI review, off by default: built, not deployed
 
 ADR-0018's review is in the code: `vedetta/review/` (settings, verdict, prompt,

@@ -133,7 +133,7 @@ class Snapshot:
         return self.state == "running"
 
 
-def _age(stamp: str | None) -> timedelta | None:
+def _when(stamp: str | None) -> datetime | None:
     if not stamp:
         return None
     try:
@@ -142,6 +142,13 @@ def _age(stamp: str | None) -> timedelta | None:
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
+    return when
+
+
+def _age(stamp: str | None) -> timedelta | None:
+    when = _when(stamp)
+    if when is None:
+        return None
     return datetime.now(timezone.utc) - when
 
 
@@ -183,9 +190,11 @@ def snapshot(conn, run_id: int, events: int = 12) -> Snapshot | None:
 
     elapsed = _age(run.get("started_at"))
     if run.get("finished_at"):
-        start, end = _age(run["started_at"]), _age(run["finished_at"])
+        # From the two stamps alone. Two reads of the clock differ by however long
+        # passed between them, which made the figure depend on timing.
+        start, end = _when(run["started_at"]), _when(run["finished_at"])
         if start is not None and end is not None:
-            elapsed = start - end
+            elapsed = end - start
 
     return Snapshot(
         run_id=run_id, state=state, started_at=run.get("started_at"),
@@ -193,7 +202,7 @@ def snapshot(conn, run_id: int, events: int = 12) -> Snapshot | None:
         trigger=run.get("trigger") or "manual", error=run.get("error"),
         sources_total=max(total, done), sources_done=done, outcomes=outcomes,
         current=current, events=history,
-        seconds=int(elapsed.total_seconds()) if elapsed else None,
+        seconds=int(elapsed.total_seconds()) if elapsed is not None else None,
     )
 
 

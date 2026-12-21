@@ -16,7 +16,7 @@
 <p class="lede">In progress. This page refreshes itself every few seconds; you can
 close it and the run carries on.</p>
 {% elif snap.state == 'finished' %}
-<p class="lede">Finished{% if snap.seconds %} in {{ snap.seconds }}&nbsp;seconds{% endif %}.</p>
+<p class="lede">Finished{% if snap.seconds is not none %} in {{ snap.seconds }}&nbsp;second{{ 's' if snap.seconds != 1 }}{% endif %}.</p>
 {% elif snap.state == 'interrupted' %}
 <p class="lede">This run stopped reporting and is presumed dead — the process was
 probably restarted mid-run. Nothing is corrupted: postings already recorded are kept,
