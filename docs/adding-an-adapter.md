@@ -89,7 +89,7 @@ If you do not declare it:
   platform by name (`configstore.py:411`, `435-463`, test `tests/test_configstore.py:120-130`);
 - and it would not reach `fetch` anyway: sync stores only the declared parameters
   (`config.py:161-163`), as JSON in `source.params` (`db.py:46-49`), and `source_dict`
-  spreads them back (`db.py:292-310`). `job_url_pattern` and `job_url_exclude` are the two
+  spreads them back (`db.py:374-392`). `job_url_pattern` and `job_url_exclude` are the two
   declared parameters that have a column of their own (`config.py:124-126`).
 
 Declared parameters are also covered by `tests/test_source_params.py:64-76` and `:235-236`,

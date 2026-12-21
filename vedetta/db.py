@@ -246,6 +246,88 @@ CREATE TABLE IF NOT EXISTS tracker_match (
   confidence       REAL NOT NULL,
   PRIMARY KEY (posting_id, tracker_entry_id)
 );
+
+-- The optional AI review (ADR-0018), kept in three tables of its own and written
+-- only through vedetta/review/store.py, whose connection carries an authorizer that
+-- refuses a write to anything else. Nothing above this line changes: these are new
+-- tables, and CREATE TABLE IF NOT EXISTS creates them on a database that already
+-- exists as readily as on an empty one. That is also why none of them appears in
+-- MIGRATIONS below - MIGRATIONS exists for a new COLUMN on a table that is already
+-- there, which IF NOT EXISTS would silently skip.
+
+-- One row per attempt, failures included: an attempt with no row would be silence.
+CREATE TABLE IF NOT EXISTS ai_review (
+  id INTEGER PRIMARY KEY,
+  posting_id INTEGER NOT NULL REFERENCES posting(id) ON DELETE CASCADE,
+  trigger TEXT NOT NULL,            -- new | backlog | reader
+  -- requested | running | ok | unreadable | cut_off | input_cut | timeout |
+  -- interrupted | unreachable | refused | busy | misconfigured
+  -- | cancelled  -- a queued attempt the reader cleared before it started
+  --                (`vedetta ai-review --unqueue`): terminal, costs the posting no
+  --                attempt, and the reason there is still no DELETE on this table.
+  outcome TEXT NOT NULL,
+  requested_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+  error TEXT,
+  dialect TEXT, endpoint_host TEXT, hosted INTEGER, model TEXT, model_reported TEXT,
+  prompt_version INTEGER, request_hash TEXT,
+  input_hash TEXT REFERENCES ai_input(hash),  -- the block AS SENT
+  uncut_hash TEXT,                  -- title + location + full stored text, for staleness
+  input_basis TEXT,                 -- full-text | title-fallback | title-only
+  text_origin TEXT, text_chars INTEGER, sent_chars INTEGER,
+  asked TEXT,                       -- JSON snapshot: brief, criteria, weights, threshold
+  asked_hash TEXT,                  -- of what is SENT: brief, ids, questions
+  marks TEXT,                       -- JSON: id -> mark, quote, verified, why
+  reply TEXT,                       -- the model's own words, capped
+  prompt_tokens INTEGER, output_tokens INTEGER, duration_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS ai_review_posting ON ai_review(posting_id, id);
+
+-- Small named values: the baseline, the lease, the backoff, and the worker's last cycle and last error.
+CREATE TABLE IF NOT EXISTS ai_state (
+  key TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL);
+
+-- The advert block as sent, content-addressed: one row per distinct block and NOT
+-- one per attempt. It exists because `reread-text` overwrites posting_text in place
+-- (vedetta/reread.py:519-522), after which an old review's quotations could not be
+-- rechecked and guarantee G6 would rest on a stored flag instead of on evidence.
+CREATE TABLE IF NOT EXISTS ai_input (
+  hash TEXT PRIMARY KEY, text TEXT NOT NULL, stored_at TEXT NOT NULL);
+
+-- A finished attempt is never rewritten, enforced here rather than promised in a
+-- docstring: the only row an UPDATE may touch is one still requested or running.
+CREATE TRIGGER IF NOT EXISTS ai_review_never_rewritten
+BEFORE UPDATE ON ai_review
+WHEN old.outcome NOT IN ('requested', 'running')
+BEGIN
+  SELECT RAISE(ABORT, 'a finished ai_review row is never rewritten');
+END;
+
+-- And never replaced, which is a second statement and not the same one. SQLite
+-- implements REPLACE as delete-then-insert, so `INSERT OR REPLACE INTO ai_review`
+-- naming a row that exists fires no UPDATE trigger at all and would overwrite a
+-- finished attempt with a forged one. A BEFORE INSERT trigger runs before the
+-- conflict is resolved, so this one refuses first. `new.id` is NULL for an insert
+-- that does not name one - every insert this program makes - so the ordinary path
+-- is untouched; an INSERT naming an id that already exists is refused whatever its
+-- conflict clause, OR IGNORE included.
+CREATE TRIGGER IF NOT EXISTS ai_review_never_replaced
+BEFORE INSERT ON ai_review
+WHEN EXISTS (SELECT 1 FROM ai_review WHERE id = new.id)
+BEGIN
+  SELECT RAISE(ABORT, 'an ai_review row is never replaced');
+END;
+
+-- There is deliberately no BEFORE DELETE trigger here. Deleting an ai_review row is
+-- refused by the authorizer in review/store.py, on every row and not only a
+-- finished one, because nothing in the review deletes one. A trigger would also
+-- fire on the ON DELETE CASCADE from posting, through the run's own connection,
+-- and so would stop the run deleting a posting - which is not the review's business
+-- to prevent. A later change that genuinely needs to delete an attempt must reopen
+-- that decision in the authorizer, deliberately.
+-- Clearing a queue of `requested` rows did reopen it - the one caller with a real
+-- reason - and left it closed: it writes the `cancelled` outcome instead, so the
+-- record keeps what the reader asked for and then withdrew. The four reasons are in
+-- the docstring of vedetta/review/store.py.
 """
 
 

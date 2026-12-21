@@ -153,8 +153,10 @@ Decided before the review was merged, and written the same way as the notes abov
 is decided, and what is true of the code.
 
 **A7. Off means off, and the daily cap is not a bound on spending.** The review is
-optional, and an installation that never switches it on must see nothing change: no new
-file, no new write, no extra database open on any request path, and no thread.
+optional, and an installation that never switches it on must see nothing change, except
+that the review's three tables exist, empty, on every installation (they are created with
+the schema): no new file, no new write, no extra database open on any request path, and
+no thread.
 `/health` keeps opening nothing on the database file. The paragraphs below say how that
 is held, and correct one claim about spending that was too generous: that `limits.daily`
 is the most postings reviewed in one day.

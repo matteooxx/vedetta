@@ -15,13 +15,18 @@ row in every table, run the current db.connect() over it, and check:
 (d) every column a migration adds can be left out of an INSERT, so code written for
     the old schema keeps working against the new one while both run side by side.
 
-Every check runs on two frozen schemas:
+Every check runs on three frozen schemas:
 
 - repo: schema_ae75d5e.sql, what the repository declared at ae75d5e;
 - prod: schema_prod_20261112.sql, what production actually has, read from
   sqlite_master on 2026-11-12. It differs from `repo` by the orphan table
   mail_observation (docs/data-model.md), its index and its autoindex, and by the
-  column order that the real ALTER TABLE history left behind.
+  column order that the real ALTER TABLE history left behind. It is not in the
+  public repository, so where the file is absent this case skips;
+- review: schema_20261221.sql, the schema that first holds the optional AI review's
+  three tables (ADR-0018). The other two predate them, so on those IF NOT EXISTS
+  creates the three tables whole from the current SCHEMA and a column added to one of
+  them without a MIGRATIONS entry would pass; on this one only MIGRATIONS can add it.
 """
 from __future__ import annotations
 
@@ -41,6 +46,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 FROZEN_SCHEMAS = {
     "repo": (FIXTURES / "schema_ae75d5e.sql", set()),
     "prod": (FIXTURES / "schema_prod_20261112.sql", {"mail_observation"}),
+    "review": (FIXTURES / "schema_20261221.sql", set()),
 }
 
 
@@ -60,7 +66,8 @@ def _rows(n: int) -> dict[str, dict]:
                        endpoint="https://api.invalid", job_url_pattern="/jobs/",
                        job_url_exclude="/intern/", discovered_by="manifest",
                        evidence="seen on careers page", verified_on="2026-01-02",
-                       verified_note="checked by operator", enabled=0, health="ok"),
+                       verified_note="checked by operator", enabled=0, health="ok",
+                       params='{"site": "main"}'),
         "run": dict(id=n, started_at="2026-11-01T05:00:00Z",
                     finished_at="2026-11-01T05:07:00Z", trigger="cron", seeding=1,
                     digest_sent=1, state="failed", heartbeat_at="2026-11-01T05:06:00Z",
@@ -76,6 +83,9 @@ def _rows(n: int) -> dict[str, dict]:
                         published_at="2026-10-30", first_seen_run=n, last_seen_run=n,
                         closed_run=n, is_pipeline=1, dup_of=n, workable=0,
                         blocked_by="visa", is_remote=1, is_hybrid=1, raw='{"k": 1}'),
+        # Only in the `review` schema of the three: it arrived after the other two.
+        "posting_text": dict(posting_id=n, text=f"The whole advert {n}.", origin="detail",
+                             stored_at="2026-11-20T05:03:00Z"),
         "posting_place": dict(posting_id=n, place=f"Dublin-{n}"),
         "place_meta": dict(place=f"Dublin-{n}", canon="Dublin", parent="Ireland",
                            kind="place"),
@@ -95,6 +105,22 @@ def _rows(n: int) -> dict[str, dict]:
                               status="applied", applied_on="2026-11-02",
                               imported_at="2026-11-03T10:00:00Z"),
         "tracker_match": dict(posting_id=n, tracker_entry_id=n, confidence=0.9),
+        # Only in the `review` schema. ai_input before ai_review, which references it.
+        "ai_input": dict(hash=f"in{n}", text=f"Engineer {n}\nDublin\nThe advert as sent.",
+                         stored_at="2026-12-01T10:00:00Z"),
+        "ai_review": dict(id=n, posting_id=n, trigger="backlog", outcome="ok",
+                          requested_at="2026-12-01T10:00:00Z",
+                          started_at="2026-12-01T10:00:05Z",
+                          finished_at="2026-12-01T10:00:40Z", error="none kept",
+                          dialect="openai", endpoint_host="llm.invalid", hosted=1,
+                          model="model-a", model_reported="model-a-2026",
+                          prompt_version=3, request_hash=f"req{n}", input_hash=f"in{n}",
+                          uncut_hash=f"uncut{n}", input_basis="full-text",
+                          text_origin="detail", text_chars=4000, sent_chars=3000,
+                          asked='{"brief": "b"}', asked_hash=f"asked{n}",
+                          marks='{"q1": "yes"}', reply="It fits.", prompt_tokens=900,
+                          output_tokens=120, duration_ms=35000),
+        "ai_state": dict(key=f"key-{n}", value="17", at="2026-12-01T10:01:00Z"),
         # Only in the prod schema. Empty in production; filled here anyway, so that
         # (b) proves connect() leaves the rows of a table it does not know alone.
         "mail_observation": dict(id=n, message_id=f"<msg-{n}@example.invalid>",
@@ -155,10 +181,14 @@ def _build_frozen(path: Path, schema: Path) -> tuple[dict[str, dict], dict[str, 
         # The row set must cover every table and every column of the old schema, or a
         # table could lose its rows without this test having anything to compare.
         assert set(tables) <= set(known), f"no row for {set(tables) - set(known)}"
-        rows = {t: r for t, r in known.items() if t in tables}
         old_columns = {t: _columns(conn, t) for t in tables}
-        for table, row in rows.items():
-            assert set(row) == set(old_columns[table]), table
+        # A row may name a column only a later schema has (`source.params` is in
+        # `review` and not in `repo`); it is dropped for the schema that lacks it.
+        for table in tables:
+            missing = set(old_columns[table]) - set(known[table])
+            assert not missing, f"{table}: no value for {missing}"
+        rows = {t: {c: v for c, v in r.items() if c in old_columns[t]}
+                for t, r in known.items() if t in tables}
         old_objects = {t: _objects_of(conn, t) for t in tables}
         _insert(conn, rows)
         conn.commit()
@@ -171,7 +201,8 @@ def _build_frozen(path: Path, schema: Path) -> tuple[dict[str, dict], dict[str, 
 def migrated(request, tmp_path):
     """The old database after the current db.connect(), and what it held before.
 
-    Parametrised over FROZEN_SCHEMAS, so every test using it runs as [repo] and [prod].
+    Parametrised over FROZEN_SCHEMAS, so every test using it runs as [repo], [prod] and
+    [review].
     """
     schema, unknown = FROZEN_SCHEMAS[request.param]
     if not schema.is_file():
@@ -230,6 +261,38 @@ def test_b_no_row_lost_or_altered(migrated):
         got = [tuple(r) for r in conn.execute(
             f"SELECT {', '.join(cols)} FROM {table} ORDER BY rowid")]
         assert got == [tuple(row[c] for c in cols)], f"{table}: rows lost or altered"
+
+
+def test_b_the_review_tables_and_their_triggers_reach_an_existing_database(migrated):
+    """The three `ai_*` tables need no MIGRATIONS entry - CREATE TABLE IF NOT EXISTS
+    is enough for a new table, and MIGRATIONS is for a new column - but "enough" is
+    shown here rather than argued: on `repo`, which predates the tables, and on `prod`
+    where its gitignored fixture is present (elsewhere that case skips). On `review`
+    the tables were already there, and this checks that connect() leaves the triggers
+    in place.
+
+    The **two** triggers need saying twice over: (a) above compares tables and
+    columns, so a trigger that never got created would leave it green, and those two
+    are the whole of "a finished review is never rewritten and never replaced". The
+    production database is the one that matters for them: it is the one holding
+    reviews nobody can rebuild.
+    """
+    conn = migrated[0]
+    names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+    assert {"ai_review", "ai_state", "ai_input", "ai_review_posting",
+            "ai_review_never_rewritten", "ai_review_never_replaced"} <= names
+
+    cursor = conn.execute(
+        "INSERT INTO ai_review (posting_id, trigger, outcome, requested_at) "
+        "VALUES (1,'reader','ok','2026-12-01T10:00:00+00:00')")
+    with pytest.raises(sqlite3.DatabaseError, match="never rewritten"):
+        conn.execute("UPDATE ai_review SET reply = 'rewritten'")
+    with pytest.raises(sqlite3.DatabaseError, match="never replaced"):
+        conn.execute(
+            "INSERT OR REPLACE INTO ai_review (id, posting_id, trigger, outcome, "
+            "requested_at) VALUES (?,1,'reader','ok','2026-12-01T10:00:00+00:00')",
+            (cursor.lastrowid,))
+    conn.rollback()
 
 
 def test_c_second_connect_applies_nothing(migrated, tmp_path):
