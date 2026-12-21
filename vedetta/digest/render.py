@@ -14,9 +14,17 @@ from __future__ import annotations
 import textwrap
 from datetime import datetime, timezone
 
+from ..adapters.base import split_trace
+
 SEVERITY_MARK = {
     "blocking": "[blocks]", "warning": "[warn]", "positive": "[fits]", "info": "[note]",
 }
+
+
+def _mailed(poll: dict) -> str | None:
+    """A poll's note as mailed: without the adapter's trace, which is kept in
+    `source_poll.note` for whoever looks there and is not news (`base.split_trace`)."""
+    return split_trace(poll.get("note"))[0]
 
 
 def _labels_line(labels: list[dict]) -> str:
@@ -196,8 +204,8 @@ def render_text(report: dict, config=None) -> str:
         reason = poll.get("error")
         if reason:
             lines.append(f"          {reason}")
-        if poll.get("note"):
-            lines.append(f"          {poll['note']}")
+        if _mailed(poll):
+            lines.append(f"          {_mailed(poll)}")
     # The word is SILENT and never one that names a cause. run.silent_sources counts
     # runs without an `ok` or a `partial` (SHORT): an answer, even short, is not
     # silence (D27). It cannot tell a refusal from a board that moved or was switched
@@ -212,8 +220,8 @@ def render_text(report: dict, config=None) -> str:
         reason = poll.get("error") or entry.get("error")
         if reason:
             lines.append(f"          last reason: {reason}")
-        if poll.get("note"):
-            lines.append(f"          {poll['note']}")
+        if _mailed(poll):
+            lines.append(f"          {_mailed(poll)}")
     if quiet:
         # Indented like the NOT WATCHED note below and not like a reason above, because
         # it belongs to the section and not to whichever source happens to be last.
@@ -227,8 +235,8 @@ def render_text(report: dict, config=None) -> str:
     # the subject would teach the reader to ignore the subject.
     for poll in short:
         lines.append(f"  SHORT   {poll['employer']} ({poll['platform']})")
-        if poll.get("note"):
-            lines.append(f"          {poll['note']}")
+        if _mailed(poll):
+            lines.append(f"          {_mailed(poll)}")
     for poll in empty:
         lines.append(f"  EMPTY   {poll['employer']} ({poll['platform']}) - "
                      "a board with no postings, or a wrong identifier")
@@ -236,9 +244,9 @@ def render_text(report: dict, config=None) -> str:
     # such as a posting served without a title that could not be recorded. Printed
     # only here, never in the subject - it is not a failure.
     for poll in ok + empty:
-        if poll.get("note"):
+        if _mailed(poll):
             lines.append(f"  NOTE    {poll['employer']} ({poll['platform']})")
-            lines.append(f"          {poll['note']}")
+            lines.append(f"          {_mailed(poll)}")
     if report.get("unwatched"):
         lines.append("")
         lines.append("NOT WATCHED - no confirmed route exists for these employers:")

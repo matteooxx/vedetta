@@ -1545,3 +1545,26 @@ criterion is open, and if it fails the form has to be planned again. Ten points 
 open, each to be decided at the step that depends on it. The plan is working material
 and is kept outside the repository; its first step writes the public contract, an ADR
 and a document of the interface. No code, test or deployment changed.
+
+## 2026-12-20 — an Eightfold poll stores how its walk went, and never mails it: built, not deployed
+
+A scheduled run records nothing per request, so a poll that came back `ok` in 448 s on
+2026-12-20 could not be explained afterwards: how many listing answers it used, whether
+the board's `count` changed during the walk, where the time went. Every Eightfold poll,
+failed ones included, now leaves `adapter.trace`, one line apart from its notes, and the
+runner stores it at the end of `source_poll.note`: `walk: 3 listing pages read in 3 s |
+counts 25 x3 | 0 retry waits, 0 s | 25 adverts read in 31 s`. It gives the pages split
+at a restart, the declared counts in order run-length encoded (at most 8 runs per walk),
+the waits before a retry, summed from what was asked of `sleep`, and the seconds of the
+listing and of the adverts read after it. It states only what was counted: a switch met
+in the last answers of a walk is not named, and the last run shows as it was. The
+operator chose to keep it out of the email, as with the first 429 of each poll
+(2026-12-08): what `poll` returns, what the digest prints live or rebuilt, and the run's
+progress lines carry the note without it. One helper pair in `adapters/base.py`,
+`with_trace` and `split_trace`, joins and parts the two. A part counts as a trace only
+when it matches the trace's whole grammar, so a note cannot lose a sentence to it. The
+dashboard and the agent interface show the stored note, trace included. `retrying`
+tells an adapter of each wait through a hook that does nothing by default, and the
+outcome, the items, closures, requests and pacing are unchanged. No schema change. One
+test helper changed, because the stored note is no longer the returned note. Suite 1730
+to 1744 passed, 4 skipped, 4 xfailed. Not deployed.

@@ -8,7 +8,9 @@ Invented employer and `.invalid` hosts only.
 from __future__ import annotations
 
 import json
+import math
 import random
+from itertools import groupby
 
 import httpx
 import pytest
@@ -19,7 +21,9 @@ from vedetta import db as db_mod
 from vedetta import run as run_mod
 from vedetta.adapters import ADAPTERS, capture
 from vedetta.adapters import eightfold as ef
-from vedetta.adapters.base import Adapter, AdapterError
+from vedetta.adapters.base import (TRACE_GRAMMAR, TRACE_PREFIX, Adapter, AdapterError,
+                                   split_trace, with_trace)
+from vedetta.digest import rebuild, render
 
 SOURCE = {"identifier": "bottega", "domain": "bottega.invalid"}
 HOST = "bottega.eightfold.ai"
@@ -699,7 +703,11 @@ def _poll(tmp_path, closed):
     stored = conn.execute("SELECT outcome, note FROM source_poll WHERE run_id=?",
                           (run_id,)).fetchone()
     conn.close()
-    assert tuple(stored) == (outcome, note)
+    # The row holds the note and, after it, the walk's trace, which the poll does not
+    # return (since 2026-12-20): until then the row equalled the returned note.
+    mailed, trace = split_trace(stored["note"])
+    assert (stored["outcome"], mailed) == (outcome, note)
+    assert trace and trace.startswith(TRACE_PREFIX)
     return outcome, note, recorder
 
 
@@ -1738,3 +1746,277 @@ def test_a_recorded_poll_replays_identical(tmp_path, offline_config, sleeps):
     outcome = capture.replay_capture(document, "eightfold")
     assert outcome.status == "identical", outcome.details
     assert outcome.replayed[0][0].text.endswith("steady temperature & humidity.")
+
+
+# --- the walk's trace, stored but never mailed (2026-12-20) -------------------------
+#
+# Every poll leaves `adapter.trace`, one line of facts about how it went, stored after
+# the note in `source_poll.note` and kept out of the email. Time here is a fake clock:
+# a pause moves it by what was asked of `sleep`, an answer by ANSWER seconds.
+
+ANSWER = 0.25
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def monotonic(self):
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = Clock()
+    monkeypatch.setattr(ef.time, "sleep", c.sleep)
+    monkeypatch.setattr(ef.time, "monotonic", c.monotonic)
+    return c
+
+
+def timed(answer, clock):
+    """`answer`, each request taking ANSWER seconds of the clock."""
+    def respond(request):
+        clock.now += ANSWER
+        return answer(request)
+    return respond
+
+
+def traced(answer, clock, **kw):
+    adapter = ef.EightfoldAdapter()
+    adapter.transport = httpx.MockTransport(timed(answer, clock))
+    items = adapter.fetch(dict(SOURCE), **kw)
+    return adapter, items
+
+
+def test_a_plain_walk_leaves_its_trace_and_no_note(clock):
+    """Three pages: two pauses and three answers, 2.75 s. Twenty-five adverts, an
+    answer and a pause each, 31.25 s. One count, met three times."""
+    board = Board(25)
+    adapter, items = traced(board, clock, known_keys=set(), detail_budget=None)
+    assert len(items) == 25 and adapter.notes == [] and not adapter.incomplete
+    assert len(board.listed()) == 3
+    assert adapter.trace == ("walk: 3 listing pages read in 3 s | counts 25 x3 | "
+                             "0 retry waits, 0 s | 25 adverts read in 31 s")
+    assert TRACE_GRAMMAR.fullmatch(adapter.trace)
+
+
+def test_a_walk_that_restarted_says_both_walks(clock):
+    """The switch of the test above with that name: 26 pages on the old snapshot, the
+    new count on the last 16 of them, then 49 on the new one. 74 pauses and 75
+    answers, 92.75 s; one advert, 1.25 s."""
+    board = Snapshots(400, {10: FIRST_SWITCH})
+    adapter, items = traced(board, clock, known_keys=FOUR_HUNDRED, detail_budget=None)
+    assert adapter.notes == [RESTARTED] and len(items) == 388 + 5
+    assert len(board.listed()) == 26 + 49
+    assert adapter.trace == (
+        "walk: 75 listing pages read (26 before the restart, 49 after) in 93 s | "
+        "counts 400 x10, 388 x16 then 388 x49 | 0 retry waits, 0 s | 1 advert read "
+        "in 1 s")
+    assert TRACE_GRAMMAR.fullmatch(adapter.trace)
+
+
+def test_copies_answering_in_turn_write_at_most_eight_runs(clock):
+    """Two views in turn change the count on every answer: one run each. The trace
+    spells out eight and counts the rest, whatever the walk's length."""
+    world = TwoViews(400, 3, lambda i: i % 2 == 0)
+    adapter, _items = traced(world, clock, known_keys=world.recorded,
+                             detail_budget=None)
+    served = [len(view) for view in world.answered]
+    runs = [f"{count} x{len(list(group))}" for count, group in groupby(served)]
+    assert len(runs) > 8, "precondition: more runs than the cap"
+    said = ", ".join(runs[:8]) + f", ... {len(runs) - 8} more runs"
+    assert f"walk: {len(served)} listing pages read in " in adapter.trace
+    assert f" | counts {said} | " in adapter.trace
+    assert len(adapter.trace) < 200, adapter.trace
+
+
+@pytest.mark.parametrize("world, waits", [
+    ("first request", "1 retry wait, 6 s"),
+    ("429 asking 2 s, then 503", "2 retry waits, 5 s"),
+])
+def test_the_waits_before_a_retry_are_counted_and_summed(world, waits, clock):
+    """The bare 429 of a poll's first request waits FIRST_429_WAIT; a 429 asking 2 s
+    then a 503 wait 2 s and BACKOFF doubled, 3 s. A page asked again is one page:
+    the board saw one request more per wait."""
+    if world == "first request":
+        board = Board(3)
+        board.first_429 = True
+        answer = board
+    else:
+        board, answer = _answers((429, {"Retry-After": "2"}), (503, {}))
+    adapter, items = traced(answer, clock, known_keys={"1", "2", "3"},
+                            detail_budget=150)
+    assert len(items) == 3
+    assert adapter.trace.startswith("walk: 1 listing page read in ")
+    assert f" | {waits} | " in adapter.trace
+    assert len(board.listed()) == 1 + int(waits[0])
+    assert TRACE_GRAMMAR.fullmatch(adapter.trace)
+
+
+def test_a_wait_sleep_refuses_keeps_the_poll_error_and_still_leaves_a_trace(
+        clock, monkeypatch):
+    """`Retry-After: nan` passes `_retry_after` and `sleep` refuses it, as the real
+    one does. That ValueError is the poll's error and must leave `fetch` unchanged:
+    the trace, built in its `finally`, counts the wait and sums none of it."""
+    def sleep(seconds):
+        if math.isnan(seconds):
+            raise ValueError("Invalid value NaN (not a number)")
+        clock.sleep(seconds)
+    monkeypatch.setattr(ef.time, "sleep", sleep)
+    board, answer = _answers((429, {"Retry-After": "nan"}))
+    adapter = ef.EightfoldAdapter()
+    adapter.transport = httpx.MockTransport(timed(answer, clock))
+    with pytest.raises(ValueError, match=r"^Invalid value NaN \(not a number\)$"):
+        adapter.fetch(dict(SOURCE), known_keys=set(), detail_budget=150)
+    assert len(board.listed()) == 1
+    assert adapter.trace == ("walk: 0 listing pages read in 0 s | counts none | 1 "
+                             "retry wait, 0 s | 0 adverts read in 0 s")
+    assert TRACE_GRAMMAR.fullmatch(adapter.trace)
+
+
+# --- the trace through the runner: stored, never mailed ---------------------------
+
+def _bottega(conn):
+    conn.execute("INSERT INTO employer (id, key, display_name, channel, enabled) "
+                 "VALUES (70, 'bottega', 'Bottega', 'private', 1)")
+    conn.execute("INSERT INTO source (id, employer_id, platform, identifier, "
+                 "endpoint, params, enabled, verified_on) VALUES (70, 70, "
+                 "'eightfold', 'bottega', ?, ?, 1, '2026-01-01')",
+                 (f"https://{HOST}/careers", json.dumps({"domain": "bottega.invalid"})))
+    conn.commit()
+
+
+def _health(body: str) -> list[str]:
+    """The digest's SOURCE HEALTH section, up to the blank line that ends it."""
+    lines = body.splitlines()
+    start = lines.index("SOURCE HEALTH")
+    end = lines.index("", start)
+    return lines[start:end]
+
+
+def _run_traced(tmp_path, offline_config, monkeypatch, answer, history=None):
+    """One run of the runner over Bottega answered by `answer`: the report, the stored
+    note, and the digest live and rebuilt."""
+    cfg = config_mod.load(tmp_path, offline_config)
+    conn = db_mod.connect(tmp_path / "t.db")
+    if history is None:
+        _bottega(conn)
+    else:
+        _source_with_history(conn, closed=history)
+    monkeypatch.setattr(ef.EightfoldAdapter, "transport", httpx.MockTransport(answer))
+    run_id = run_mod.start_run(conn, trigger="test", seeding=False)
+    report = run_mod.execute_in(conn, cfg, run_id)
+    stored = conn.execute("SELECT note FROM source_poll WHERE run_id=?",
+                          (run_id,)).fetchone()[0]
+    rebuilt = rebuild.report_for(conn, cfg, run_id)
+    conn.close()
+    return report, stored, rebuilt
+
+
+def test_a_clean_poll_stores_its_trace_and_mails_no_note(tmp_path, offline_config,
+                                                         monkeypatch, sleeps):
+    report, stored, rebuilt = _run_traced(tmp_path, offline_config, monkeypatch,
+                                          Board(13))
+    poll = report["polls"][0]
+    assert poll["outcome"] == "ok" and poll["note"] is None
+    assert stored.startswith(TRACE_PREFIX) and TRACE_GRAMMAR.fullmatch(stored)
+    assert "| counts 13 x2 |" in stored
+    body = render.render_text(report)
+    assert "NOTE    Bottega" not in body and TRACE_PREFIX not in body
+    # Rebuilt from the row, which holds the trace: the same section as mailed.
+    assert rebuilt["polls"][0]["note"] is None
+    assert _health(render.render_text(rebuilt)) == _health(body)
+    # And a report carrying the stored note as it is prints no NOTE line either.
+    as_stored = {**report, "polls": [{**poll, "note": stored}]}
+    assert _health(render.render_text(as_stored)) == _health(body)
+
+
+def test_a_noted_poll_stores_note_then_trace_and_mails_the_note_alone(
+        tmp_path, offline_config, monkeypatch, sleeps):
+    """The SHORT poll of the top's check, through a whole run."""
+    report, stored, rebuilt = _run_traced(tmp_path, offline_config, monkeypatch,
+                                          _top_unreadable(), history={"49"})
+    poll = report["polls"][0]
+    assert poll["outcome"] == "partial"
+    assert poll["note"].startswith("the top of the board's fullest view")
+    assert stored.startswith(poll["note"] + "; " + TRACE_PREFIX)
+    assert split_trace(stored) == (poll["note"], stored[len(poll["note"]) + 2:])
+    body = render.render_text(report)
+    assert "SHORT   Bottega (eightfold)" in body and TRACE_PREFIX not in body
+    assert rebuilt["polls"][0]["note"] == poll["note"]
+    rebuilt_body = render.render_text(rebuilt)
+    assert TRACE_PREFIX not in rebuilt_body
+    assert _health(rebuilt_body) == _health(body)
+    as_stored = {**report, "polls": [{**poll, "note": stored}]}
+    assert _health(render.render_text(as_stored)) == _health(body)
+
+
+def test_a_posting_the_runner_could_not_place_keeps_the_trace_last(
+        tmp_path, offline_config, monkeypatch, sleeps):
+    """The runner adds its own note after the poll (`_unplaced_note`): it goes before
+    the stored trace, which stays last, and only it reaches the digest."""
+    board = Board(3)
+    board.positions[0]["name"] = ""
+    report, stored, _rebuilt = _run_traced(tmp_path, offline_config, monkeypatch,
+                                           board)
+    note = report["polls"][0]["note"]
+    assert note.startswith("1 new posting(s) served with no title")
+    mailed, trace = split_trace(stored)
+    assert mailed == note and trace and trace.startswith(TRACE_PREFIX)
+    assert TRACE_PREFIX not in render.render_text(report)
+
+
+def _raising(start_failing):
+    board = Board(25)
+    real = board.listing
+
+    def listing(start):
+        if start == 16:
+            return start_failing()
+        return real(start)
+    board.listing = listing
+    return board
+
+
+def _unexpected():
+    raise ValueError("a stand-in fault")
+
+
+@pytest.mark.parametrize("failing", [lambda: httpx.Response(404), _unexpected],
+                         ids=["adapter error", "unexpected error"])
+def test_a_failed_poll_stores_the_trace_of_how_far_it_got(failing, tmp_path,
+                                                          offline_config, monkeypatch,
+                                                          sleeps):
+    """Both ways a poll fails: the two pages read before the third failed are in the
+    row, and the FAILED line of the digest is as it was, without them."""
+    report, stored, rebuilt = _run_traced(tmp_path, offline_config, monkeypatch,
+                                          _raising(failing))
+    poll = report["polls"][0]
+    assert poll["outcome"] == "error" and poll["note"] is None
+    assert stored.startswith("walk: 2 listing pages read in ")
+    assert "| counts 25 x2 |" in stored and TRACE_GRAMMAR.fullmatch(stored)
+    assert TRACE_PREFIX not in render.render_text(report)
+    assert TRACE_PREFIX not in render.render_text(rebuilt)
+
+
+@pytest.mark.parametrize("stored", [
+    "walk: through the cellar",
+    "the listing at start 0 answered; walk: 3 listing pages read in 3 s | counts 25 x3"
+    " | 0 retry waits, 0 s | 25 adverts read in 31 s, and more",
+    "walk: 3 listing pages read in 3 s | counts 25 x3 | 0 retry waits, 0 s | 25 "
+    "adverts read in 31 s; and a sentence after it",
+], ids=["the prefix alone", "a trace with more after it", "not the last part"])
+def test_a_note_that_only_looks_like_a_trace_is_mailed_whole(stored):
+    """Told by the whole grammar, never by the prefix: a note loses nothing to it."""
+    assert split_trace(stored) == (stored, None)
+
+
+def test_note_and_trace_part_and_join_again():
+    trace = ("walk: 1 listing page read in 0 s | counts none | 1 retry wait, 6 s | 0 "
+             "adverts read in 0 s")
+    for note in (None, "a note", "one; two"):
+        assert split_trace(with_trace(note, trace)) == (note, trace)
+        assert split_trace(with_trace(note, None)) == (note, None)

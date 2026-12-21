@@ -34,32 +34,32 @@ does **not** prove those rules would be any good for a nurse or a chef
 ## 2. Verdicts are a cache: changing the rules is not enough
 
 A posting is judged once, when first seen, with the configuration of that moment
-(`run.py:654-661`), and the labels are stored. Edit `rules.yaml` or `profile.yaml` and
+(`run.py:658-665`), and the labels are stored. Edit `rules.yaml` or `profile.yaml` and
 postings already collected keep their old verdicts until you run:
 
 ```
 vedetta relabel
 ```
 
-`relabel` judges every stored posting again (`run.py:760`, `relabel`; loop `:860-908`); the command is
+`relabel` judges every stored posting again (`run.py:768`, `relabel`; loop `:868-916`); the command is
 `cli.py:14`, installed as `vedetta` (`pyproject.toml:20-21`). It takes the run lock, so it
 refuses while a run is in progress (`cli.py:273-282`). Triage decisions are never touched
-(`run.py:769`; test `tests/test_relabel.py:274`). The interface has a button for it
+(`run.py:777`; test `tests/test_relabel.py:274`). The interface has a button for it
 (`web/app.py:555-571`).
 
 What changed with P4:
 
 - A posting with a row in `posting_text` is judged again, whole, on the text first sight
-  read (`run.py:864-868`). **`relabel` is idempotent**: with the configuration unchanged,
+  read (`run.py:872-876`). **`relabel` is idempotent**: with the configuration unchanged,
   a second pass changes nothing (`tests/test_relabel.py:467`).
 - A posting with **no** stored text (collected before the table existed, or from a
   platform whose `raw` has no body) used to lose every label its body had given. It no
-  longer does: rule B, *what cannot be recomputed is not deleted* (`run.py:869-908`,
+  longer does: rule B, *what cannot be recomputed is not deleted* (`run.py:877-916`,
   `tests/test_relabel.py:481`). `relabel` prints how many were judged this way
   (`cli.py:293-298`).
 - **The limit of rule B for a new sector:** it keeps labels the posting *already had*
-  (`run.py:870-903`). A rule you add today does not reach the body of a posting that has
-  no stored text; it is judged on the title (`run.py:904-907`). `vedetta backfill-text`
+  (`run.py:878-911`). A rule you add today does not reach the body of a posting that has
+  no stored text; it is judged on the title (`run.py:912-915`). `vedetta backfill-text`
   (`cli.py:311`; reports only, `--apply` writes) rebuilds the text for Greenhouse
   postings alone (the opening docstring of `vedetta/backfill.py`, and the loop in
   `backfill` that counts each posting as `with_text`, `without_text` or `unreadable`).

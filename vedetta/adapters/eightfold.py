@@ -25,13 +25,14 @@ conservatively, and each such place says so.
 """
 from __future__ import annotations
 
+import math
 import re
 import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from .base import Adapter, AdapterError, RawPosting
+from .base import TRACE_PREFIX, Adapter, AdapterError, RawPosting
 from .workday import _plain, _tolerable
 
 PAGE = 10             # the server's page, whatever is asked for
@@ -81,6 +82,9 @@ FIRST_429_WAIT = 6.0
 # 16 answers take about 22 s at POLITE_DELAY 1.0 s; a switch met in a walk's last 16
 # answers is not restarted on.
 SWITCH_RUN = 16
+# How many runs of one `count` the `walk:` trace spells out per walk (`_runs`): copies
+# answering in turn would otherwise write one run per answer, hundreds into one note.
+TRACE_RUNS = 8
 
 # One DNS label: the tenant becomes `<tenant>.eightfold.ai` and nothing else.
 _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z", re.I | re.ASCII)
@@ -101,51 +105,101 @@ class EightfoldAdapter(Adapter):
     params = Adapter.params | frozenset({"domain"})
     ask_again_after_bare_429 = FIRST_429_WAIT
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._walks: list[list[int]] = []
+        self._waits: list[float] = []
+
     def fetch(self, source: dict, known_keys: set[str] | None = None,
               detail_budget: int | None = None,
               progress=None) -> list[RawPosting]:
         self.identify(source)
         base, domain = _where(source)
         known = known_keys or set()
-
-        with self.client() as client:
-            if progress is not None:
-                progress(0, None, "listing postings")
-            positions, keyless = self._list(client, base, domain, progress, known)
-            out: list[RawPosting] = []
-            spent = 0
-            to_read = sum(1 for p in positions if _key(p) not in known)
-            for entry in positions:
-                key = _key(entry)
-                url = _url(base, entry.get("positionUrl"))
-                if key in known:
-                    out.append(RawPosting(platform_key=key, title="", url=url,
-                                          resighting=True))
-                    continue
-                # Past the budget a new posting is left out and declared, never
-                # recorded from the listing alone - as on Workday, and for its
-                # reasons: a listing-only text is judged on a title, and the posting
-                # is not new again when its advert is read on a later poll.
-                if detail_budget is not None and spent >= detail_budget:
-                    self.deferred(url or key, detail_budget)
-                    continue
-                spent += 1
-                posting, _status = self._read_entry(client, base, domain, entry,
-                                                    key, url)
-                out.append(posting)
+        # What the poll's `walk:` trace says (`_walk_trace`), gathered as it goes:
+        # the `count` of every listing answer, walk by walk, and every retry wait.
+        self._walks, self._waits = [], []
+        began, listed, spent = time.monotonic(), None, 0
+        try:
+            with self.client() as client:
                 if progress is not None:
-                    progress(spent, to_read, "adverts read")
-        if keyless:
-            if not positions:
-                raise AdapterError(
-                    f"all {keyless} postings came without an 'id', the only thing "
-                    f"this adapter takes a key from - the response has changed shape")
-            # `incomplete`: the listing returned is shorter than the board, and a
-            # posting recorded earlier that comes keyless today must not be closed.
-            self.note(f"{keyless} {'posting came' if keyless == 1 else 'postings came'}"
-                      f" without an 'id' and not recorded: without it there is no key "
-                      f"to record a posting under", incomplete=True)
-        return out
+                    progress(0, None, "listing postings")
+                positions, keyless = self._list(client, base, domain, progress, known)
+                listed = time.monotonic()
+                out: list[RawPosting] = []
+                to_read = sum(1 for p in positions if _key(p) not in known)
+                for entry in positions:
+                    key = _key(entry)
+                    url = _url(base, entry.get("positionUrl"))
+                    if key in known:
+                        out.append(RawPosting(platform_key=key, title="", url=url,
+                                              resighting=True))
+                        continue
+                    # Past the budget a new posting is left out and declared, never
+                    # recorded from the listing alone - as on Workday, and for its
+                    # reasons: a listing-only text is judged on a title, and the
+                    # posting is not new again when its advert is read on a later poll.
+                    if detail_budget is not None and spent >= detail_budget:
+                        self.deferred(url or key, detail_budget)
+                        continue
+                    spent += 1
+                    posting, _status = self._read_entry(client, base, domain, entry,
+                                                        key, url)
+                    out.append(posting)
+                    if progress is not None:
+                        progress(spent, to_read, "adverts read")
+            if keyless:
+                if not positions:
+                    raise AdapterError(
+                        f"all {keyless} postings came without an 'id', the only thing "
+                        f"this adapter takes a key from - the response has changed "
+                        f"shape")
+                # `incomplete`: the listing returned is shorter than the board, and a
+                # posting recorded earlier that comes keyless today must not be closed.
+                self.note(f"{keyless} "
+                          f"{'posting came' if keyless == 1 else 'postings came'}"
+                          f" without an 'id' and not recorded: without it there is no "
+                          f"key to record a posting under", incomplete=True)
+            return out
+        finally:
+            # On every way out, a failed poll included: its trace is the account of
+            # how far it got. Never a note: notes reach the email (`base.with_trace`).
+            self.trace = self._walk_trace(began, listed, spent)
+
+    def _waited(self, seconds: float) -> None:
+        self._waits.append(seconds)
+
+    def _walk_trace(self, began: float, listed: float | None, adverts: int) -> str:
+        """How the poll went, in one line kept apart from the notes (`Adapter.trace`):
+        what a scheduled run, which records nothing per request, explains itself with.
+
+        Facts only, each counted where it happens. The listing pages read, split at
+        the restart when there was one: one per answer the walk used, each with its
+        `count`, so a request asked again after a retry is one page, and one whose
+        answer raised is none (the poll's error says it). The counts in the order
+        they came, a run of one count as `count xN`, walk by walk. The waits
+        `retrying` made, summed from what it asked of `sleep`; a wait that is not a
+        finite number (`Retry-After: nan`, which `sleep` refuses) is counted and left
+        out of the sum, so the trace cannot raise in `fetch`'s `finally` and replace
+        the poll's own error. The seconds of the listing and of the adverts read
+        after it, each including any wait in it. It never names a switch it did not
+        restart on: a run shorter than `SWITCH_RUN` cannot be told from stale
+        answers, and the last run is printed as it was."""
+        now = time.monotonic()
+        listing = (now if listed is None else listed) - began
+        reading = 0.0 if listed is None else now - listed
+        asked = [len(counts) for counts in self._walks]
+        split = (f" ({asked[0]} before the restart, {asked[1]} after)"
+                 if len(asked) == 2 else "")
+        counts = " then ".join(_runs(c) for c in self._walks) or "none"
+        waits = len(self._waits)
+        waited = sum(w for w in self._waits if math.isfinite(w))
+        pages = sum(asked)
+        return (f"{TRACE_PREFIX}{pages} listing page{'' if pages == 1 else 's'} read"
+                f"{split} in {round(listing)} s | counts {counts} | {waits} retry "
+                f"wait{'' if waits == 1 else 's'}, {round(waited)} s | "
+                f"{adverts} advert{'' if adverts == 1 else 's'} read in "
+                f"{round(reading)} s")
 
     # -------------------------------------------------------------------- listing
     def _list(self, client: httpx.Client, base: str, domain: str,
@@ -234,6 +288,7 @@ class EightfoldAdapter(Adapter):
         keyless = 0
         start = 0
         counts: list[int] = []
+        self._walks.append(counts)          # the trace's, read when the poll ends
         unlinked: list[int] = []
         # The furthest position read, counted in the poorest view seen so far, and
         # that view's count when it was worked out (see the step below).
@@ -659,6 +714,22 @@ def _switched(counts: list[int]) -> bool:
             break
         run += 1
     return SWITCH_RUN <= run < len(counts) and last not in counts[:-run]
+
+
+def _runs(counts: list[int]) -> str:
+    """One walk's counts for the trace: `2065 x212, 2056 x48`, a run per change of
+    count, at most `TRACE_RUNS` of them and then how many more."""
+    runs: list[list[int]] = []
+    for declared in counts:
+        if runs and runs[-1][0] == declared:
+            runs[-1][1] += 1
+        else:
+            runs.append([declared, 1])
+    said = ", ".join(f"{declared} x{n}" for declared, n in runs[:TRACE_RUNS])
+    more = len(runs) - TRACE_RUNS
+    if more > 0:
+        said += f", ... {more} more run{'' if more == 1 else 's'}"
+    return said or "none"
 
 
 def _linked(page: list, start: int, seen: dict) -> bool:

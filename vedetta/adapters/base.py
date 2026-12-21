@@ -200,6 +200,10 @@ class Adapter:
         # The line `client()` wrote into `notes` for a non-default profile, kept so
         # a caller that does not read `notes` - re-read - can still say it.
         self.identity_note: str | None = None
+        # How the poll went, as a line apart from `notes` (`with_trace`): stored with
+        # the poll's note, never mailed. None but on an adapter that writes one
+        # (Eightfold's `walk:`). The runner reads it with getattr: stand-ins have none.
+        self.trace: str | None = None
 
     def identify(self, source: dict) -> None:
         """Choose the profile this source's requests are sent under.
@@ -407,6 +411,7 @@ class Adapter:
                     if (self.ask_again_after_bare_429 is not None and challenge is None
                             and self.BARE_429 not in shrugged_off):
                         shrugged_off.append(self.BARE_429)
+                        self._waited(self.ask_again_after_bare_429)
                         time.sleep(self.ask_again_after_bare_429)
                         continue
                     # Otherwise a refusal, not a throttle (RETRY_ON): the status is
@@ -421,6 +426,7 @@ class Adapter:
                 shrugged_off.append(f"HTTP {response.status_code}")
                 wait = asked_to_wait or delay
 
+            self._waited(wait)
             time.sleep(wait)
             delay = min(delay * 2, BACKOFF_CAP)
 
@@ -499,6 +505,11 @@ class Adapter:
         An adapter whose listing already carries everything ignores all three.
         """
         raise NotImplementedError
+
+    def _waited(self, seconds: float) -> None:
+        """Told of each wait `retrying` makes before asking again, just before it
+        sleeps. Does nothing here; an adapter that accounts for its time overrides it
+        (Eightfold's trace). The sleep is not in it, so no override can change it."""
 
     # Seconds to wait before asking ONCE more after a 429 that carries neither
     # `Retry-After` nor `cf-mitigated` (`retrying`). None - every adapter but one -
@@ -593,3 +604,32 @@ def _challenge(response) -> str | None:
 def _challenged(value: str) -> str:
     return (f"a bot challenge (response header {CHALLENGE_HEADER}: \"{value}\") - a "
             f"refusal of this address or client, not a request to wait")
+
+
+# A trace (`Adapter.trace`) is stored as the last "; "-separated part of
+# `source_poll.note` and kept out of everything mailed: the digest, live or rebuilt,
+# and the run's progress lines. A part is taken for one only when it is the whole of
+# this grammar, so a note can never lose a sentence to it; a trace that drifted from
+# the grammar would show in the email, the loud way to be wrong. It holds no "; ".
+TRACE_PREFIX = "walk: "
+_TRACE_RUNS = r"(?:none|-?\d+ x\d+(?:, -?\d+ x\d+)*(?:, \.\.\. \d+ more runs?)?)"
+TRACE_GRAMMAR = re.compile(
+    rf"{TRACE_PREFIX}\d+ listing pages? read(?: \(\d+ before the restart, \d+ after\))?"
+    rf" in \d+ s \| counts {_TRACE_RUNS}(?: then {_TRACE_RUNS})* \| \d+ retry "
+    rf"waits?, \d+ s \| \d+ adverts? read in \d+ s")
+
+
+def with_trace(note: str | None, trace: str | None) -> str | None:
+    """What `source_poll.note` stores: the note, then the trace."""
+    return "; ".join(part for part in (note, trace) if part) or None
+
+
+def split_trace(stored: str | None) -> tuple[str | None, str | None]:
+    """A stored note as (what is mailed, the trace): the inverse of `with_trace`, the
+    one place a trace is told from a note."""
+    if not stored:
+        return stored, None
+    head, _sep, last = stored.rpartition("; ")
+    if TRACE_GRAMMAR.fullmatch(last):
+        return head or None, last
+    return stored, None

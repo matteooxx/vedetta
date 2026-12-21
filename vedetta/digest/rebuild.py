@@ -26,6 +26,7 @@ as a live one.
 """
 from __future__ import annotations
 
+from ..adapters.base import split_trace
 from ..labels.engine import Label, score
 
 
@@ -123,7 +124,8 @@ def report_for(conn, config, run_id: int) -> dict:
         "rebuilt": True,
         "polls": [{"employer": p["employer"], "platform": p["platform"],
                    "outcome": p["outcome"], "count": p["item_count"] or 0,
-                   "note": p["note"], "error": p["error"],
+                   # Without the trace, as the live report carried it.
+                   "note": split_trace(p["note"])[0], "error": p["error"],
                    "seeding": seeding} for p in polls],
         "new": [] if seeding else new,
         "seeded": rebuilt if seeding else [],

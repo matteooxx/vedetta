@@ -273,11 +273,11 @@ the rule engine read when the posting was first seen, kept whole so that `relabe
 the same words again. `origin` is `first-sight`, `title-fallback` (the adapter gave no
 text, so the title was read as the body), `backfill-greenhouse`, or `late-read` - the
 advert was read by `reread-text` after the posting had been stored with its listing row
-as its whole text (`db.py:144`; `vedetta/run.py:653-659`; `vedetta/backfill.py:29`;
+as its whole text (`db.py:144`; `vedetta/run.py:657-663`; `vedetta/backfill.py:29`;
 `vedetta/reread.py:144`). It is its own table, not a
 column of `posting`, and **a missing row means "never stored"**, which `relabel` treats
 differently from a stored title: for a posting with no row, what cannot be recomputed is
-not deleted (`db.py:139-143`; `run.py:860-864`). A row stored by first sight is never
+not deleted (`db.py:139-143`; `run.py:868-872`). A row stored by first sight is never
 overwritten by `backfill-text` (`backfill.py:93-97`).
 
 `reread-text` is the one command that overwrites a stored text, and it overwrites only a
@@ -301,7 +301,7 @@ as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
   past this adapter's own page cap, or - by the runner's guard - a poll whose keys
   all changed), and it is decided before `empty`, so a poll with no items that the
   adapter calls incomplete is `partial`, not `empty`; it is recorded with a note and blocks closure for that employer
-  (`vedetta/run.py:289-302`). `source.health` takes the same four words after a poll, and
+  (`vedetta/run.py:291-306`). `source.health` takes the same four words after a poll, and
   `unknown` before one; `suspect` is never written.
 - **`source_poll.note`**: something survivable worth saying, kept apart from `error`,
   which stays reserved for why a poll failed.
