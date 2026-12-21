@@ -170,3 +170,96 @@ def test_percent_is_zero_rather_than_an_error_with_no_sources(tmp_path):
 def test_an_unknown_run_is_none_rather_than_an_exception(db):
     path, conn = db
     assert progress.snapshot(conn, 9999) is None
+
+
+# --- elapsed time -----------------------------------------------------------
+
+def _clock(monkeypatch, *readings):
+    """Replace the module's clock with one that returns `readings` in turn, the last
+    one for ever after."""
+    ticks = list(readings)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return ticks.pop(0) if len(ticks) > 1 else ticks[0]
+
+    monkeypatch.setattr(progress, "datetime", Clock)
+
+
+def _run_row(conn, state, started_at, finished_at=None):
+    cur = conn.execute(
+        """INSERT INTO run (started_at, finished_at, trigger, seeding, state,
+                heartbeat_at) VALUES (?,?,'manual',0,?,?)""",
+        (started_at, finished_at, state, finished_at or started_at))
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_a_finished_runs_elapsed_time_comes_from_its_stamps_not_the_clock(db, monkeypatch):
+    """Reading the clock twice put the time between the two reads into the result."""
+    path, conn = db
+    run_id = _run_row(conn, "finished", "2026-12-21T05:00:00+00:00",
+                      "2026-12-21T05:00:05+00:00")
+    base = datetime(2026, 12, 21, 6, 0, 0, tzinfo=timezone.utc)
+    # Every reading seven seconds after the one before.
+    _clock(monkeypatch, *(base + timedelta(seconds=7 * i) for i in range(10)))
+    first = progress.snapshot(conn, run_id).seconds
+    _clock(monkeypatch, base + timedelta(days=30), base + timedelta(days=31))
+    second = progress.snapshot(conn, run_id).seconds
+    assert first == second == 5
+
+
+def test_a_run_that_took_no_time_reads_zero_seconds_not_none(db):
+    path, conn = db
+    stamp = "2026-12-21T05:00:00+00:00"
+    run_id = _run_row(conn, "finished", stamp, stamp)
+    assert progress.snapshot(conn, run_id).seconds == 0
+
+
+def _run_page(tmp_path, monkeypatch, offline_config, started_at, finished_at):
+    """The run page, as the route serves it, for one finished run."""
+    from vedetta import config as config_mod
+    monkeypatch.setenv("VEDETTA_ROOT", str(tmp_path))
+    monkeypatch.setenv("VEDETTA_CONFIG_DIR", offline_config)
+    import importlib
+
+    from vedetta.web import app as app_module
+    importlib.reload(app_module)
+
+    cfg = config_mod.load(tmp_path, offline_config)
+    conn = db_mod.connect(cfg.db_path)
+    config_mod.sync_watchlist(conn, cfg.watchlist)
+    run_id = _run_row(conn, "finished", started_at, finished_at)
+    conn.close()
+
+    application = app_module.create_app()
+    application.config.update(TESTING=True)
+    response = application.test_client().get(f"/runs/{run_id}")
+    assert response.status_code == 200
+    return response.data.decode("utf-8")
+
+
+def test_the_run_page_says_zero_seconds_elapsed(tmp_path, monkeypatch, offline_config):
+    stamp = "2026-12-21T05:00:00+00:00"
+    body = _run_page(tmp_path, monkeypatch, offline_config, stamp, stamp)
+    assert "Finished in 0&nbsp;seconds." in body
+    assert "0s elapsed" in body
+
+
+def test_the_run_page_says_one_second_in_the_singular(tmp_path, monkeypatch, offline_config):
+    body = _run_page(tmp_path, monkeypatch, offline_config,
+                     "2026-12-21T05:00:00+00:00", "2026-12-21T05:00:01+00:00")
+    assert "Finished in 1&nbsp;second." in body
+    assert "1s elapsed" in body
+
+
+def test_a_running_runs_elapsed_time_still_comes_from_the_clock(db, monkeypatch):
+    path, conn = db
+    run_id = _run_row(conn, "running", "2026-12-21T05:00:00+00:00")
+    started = datetime(2026, 12, 21, 5, 0, 0, tzinfo=timezone.utc)
+    _clock(monkeypatch, started + timedelta(seconds=42))
+    assert progress.snapshot(conn, run_id).seconds == 42
+    _clock(monkeypatch, started + timedelta(seconds=43))
+    snap = progress.snapshot(conn, run_id)
+    assert snap.state == "running" and snap.seconds == 43
