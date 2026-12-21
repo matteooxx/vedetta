@@ -316,11 +316,9 @@ kills = [
 id = "H7-network"
 why = "the network block is never installed: tests and fixtures without `site` reach the real network"
 file = "tests/conftest.py"
-old = '''def pytest_configure(config):
-    global _NETWORK_BLOCK
+old = '''    global _NETWORK_BLOCK
     _NETWORK_BLOCK = _block_network()'''
-new = '''def pytest_configure(config):
-    pass'''
+new = '''    pass'''
 kills = [
     "tests/test_fakesite.py::test_h7_guard_blocks_the_network_before_any_fixture",
     "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect]",
@@ -335,10 +333,12 @@ kills = [
 id = "H7-network-fixture"
 why = "the network block is a session autouse fixture: an earlier-named one runs before it, uncovered"
 file = "tests/conftest.py"
-old = '''def pytest_configure(config):
-    global _NETWORK_BLOCK
+old = '''    global _NETWORK_BLOCK
     _NETWORK_BLOCK = _block_network()'''
-new = '''@pytest.fixture(scope="session", autouse=True)
+new = '''    pass
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _no_real_network():
     global _NETWORK_BLOCK
     _NETWORK_BLOCK = _block_network()
@@ -381,6 +381,71 @@ file = "tests/conftest.py"
 old = 'patcher.setattr(socket.socket, "connect_ex", refuse("socket.socket.connect_ex"))'
 new = 'pass'
 kills = ["tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect_ex]"]
+
+# The one exemption from the network block: the call of a test marked `loopback` may
+# reach numeric 127.0.0.1, and nothing else may.
+
+[[mutant]]
+id = "H8-any-address"
+why = "the `loopback` marker lets every address through, names and other hosts included"
+file = "tests/conftest.py"
+old = 'if _LOOPBACK_CALL and _numeric_loopback(what, args, kwargs):'
+new = 'if _LOOPBACK_CALL:'
+kills = [
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[localhost]",
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[127.0.0.2]",
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[10.0.0.1]",
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[::1]",
+]
+
+[[mutant]]
+id = "H8-connect-any-address"
+why = "under the `loopback` marker, connect and connect_ex let any address through"
+file = "tests/conftest.py"
+old = 'host = address[0] if isinstance(address, tuple) and address else None'
+new = 'host = LOOPBACK_ADDRESS'
+kills = [
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[localhost]",
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[127.0.0.2]",
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[10.0.0.1]",
+    "tests/test_fakesite.py::test_h8_a_marked_test_is_still_refused_every_other_address[::1]",
+]
+
+[[mutant]]
+id = "H8-ignored"
+why = "the `loopback` marker is ignored: a marked test cannot reach its own loopback server"
+file = "tests/conftest.py"
+old = '_LOOPBACK_CALL = item.get_closest_marker("loopback") is not None'
+new = '_LOOPBACK_CALL = False'
+kills = ["tests/test_fakesite.py::test_h8_a_marked_test_reaches_a_server_on_numeric_loopback"]
+
+[[mutant]]
+id = "H8-unmarked"
+why = "every test gets the `loopback` exemption, marked or not"
+file = "tests/conftest.py"
+old = '_LOOPBACK_CALL = item.get_closest_marker("loopback") is not None'
+new = '_LOOPBACK_CALL = True'
+kills = [
+    "tests/test_fakesite.py::test_h8_an_unmarked_test_is_refused_numeric_loopback",
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect]",
+    "tests/test_fakesite.py::test_h7_guard_blocks_the_network_for_a_test_without_site[forgot-site-connect_ex]",
+]
+
+[[mutant]]
+id = "H8-never-closed"
+why = "the `loopback` exemption outlives the marked call, into the next test's setup"
+file = "tests/conftest.py"
+old = '''        _LOOPBACK_CALL = False'''
+new = '''        pass'''
+kills = ["tests/test_fakesite.py::test_h8_an_unmarked_test_is_refused_numeric_loopback"]
+
+[[mutant]]
+id = "H8-whole-test"
+why = "the `loopback` exemption covers the whole test, so its fixtures of any scope too"
+file = "tests/conftest.py"
+old = 'def pytest_runtest_call(item):'
+new = 'def pytest_runtest_protocol(item, nextitem):'
+kills = ["tests/test_fakesite.py::test_h8_a_marked_test_reaches_a_server_on_numeric_loopback"]
 
 # -- X: the rest of the harness contract ---------------------------------------
 

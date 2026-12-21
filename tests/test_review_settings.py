@@ -561,15 +561,6 @@ def test_a_reserved_key_under_extra_is_refused_before_it_is_ever_sent(
     assert "Remove it from 'extra'" in found[0], "the message must say what to change"
 
 
-# `vedetta.review.providers` is not in this tree yet. Strict, and only for a failed
-# import: any other failure is a failure, and the day the module arrives these pass,
-# which a strict xfail reports as a failure until this mark is removed.
-_NEEDS_PROVIDERS = pytest.mark.xfail(
-    strict=True, raises=ImportError,
-    reason="vedetta.review.providers is not in this tree yet")
-
-
-@_NEEDS_PROVIDERS
 def test_the_four_reserved_names_are_the_ones_the_client_itself_refuses():
     """Duplicated by value so that this module needs no `httpx`; this is what keeps
     the two tuples from drifting into disagreement about what is usable."""
@@ -629,7 +620,6 @@ def test_the_reply_cap_boundary_is_exact_and_no_limit_at_all_is_honoured():
     assert settings.problems(doc) == []
 
 
-@_NEEDS_PROVIDERS
 def test_the_bar_and_the_reading_are_both_the_client_s_own():
     """**The whole point of this test is that neither number is copied from
     `settings`.** The bar is recomputed from the client's two constants, and the

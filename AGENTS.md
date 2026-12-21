@@ -43,7 +43,9 @@ The sitemap adapter's fetch path is tested against a fake careers site,
 The same conftest blocks the network for the whole session: from `pytest_configure`
 on, `socket.getaddrinfo`, `socket.socket.connect` and `connect_ex` fail the caller,
 so a test or fixture that would go out fails instead of passing on an "unreachable"
-it expected (the limits are listed in `_block_network`). The mutants that prove those
+it expected (the limits are listed in `_block_network`). The one exemption is a test
+marked `@pytest.mark.loopback`, whose own call may reach numeric `127.0.0.1` and
+nothing else, for a real server it starts there itself. The mutants that prove those
 tests can fail are in `tests/mutations/sitemap_fetch.toml`; run them with
 `python tools/mutation-check.py` (works on a temporary copy, prints one verdict per
 mutant and `ALL MUTANTS KILLED` when every one is caught). Its baseline includes the

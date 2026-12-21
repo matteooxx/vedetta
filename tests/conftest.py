@@ -70,6 +70,13 @@ site = pytest.fixture(name="site")(_site_session)
 # The network block, held from `pytest_configure` to `pytest_unconfigure`.
 _NETWORK_BLOCK: pytest.MonkeyPatch | None = None
 
+# The one address a test marked `loopback` may reach, spelled the one way it may be
+# reached: numeric, so no name is ever looked up.
+LOOPBACK_ADDRESS = "127.0.0.1"
+
+# True only while the call of a test marked `loopback` runs; see `pytest_runtest_call`.
+_LOOPBACK_CALL = False
+
 
 def _block_network() -> pytest.MonkeyPatch:
     """`socket.getaddrinfo`, `socket.socket.connect` and `connect_ex` fail whoever
@@ -89,6 +96,16 @@ def _block_network() -> pytest.MonkeyPatch:
     one for that test, and the test's `monkeypatch` puts this one back afterwards.
     Time is not touched (some tests sleep for real on purpose).
 
+    One exemption, opt-in: while a test marked `@pytest.mark.loopback` runs its own
+    call, `getaddrinfo("127.0.0.1", ...)` and `connect`/`connect_ex` to
+    `("127.0.0.1", port)` go through. Nothing else does: not "localhost" (a name,
+    looked up), not ::1 or any other 127.x address, not the test's fixtures of any
+    scope (they are set up and torn down outside the call), not an unmarked test.
+    Why: a few tests must prove against a real server what a mock transport bypasses
+    (a watchdog, a deadline, proxy variables ignored), and they start that server on
+    numeric loopback themselves. The exemption is process-wide, so during that call
+    any thread may reach 127.0.0.1, and only 127.0.0.1.
+
     Known limits, measured:
     - an `xfail` test (not strict) that reaches the network ends XFAIL, not red;
     - on Windows `asyncio.run` fails under the block, because `socket.socketpair`
@@ -99,10 +116,18 @@ def _block_network() -> pytest.MonkeyPatch:
     - `--import-mode=importlib` is not supported and fails at collection;
     - only these three Python-level calls are covered (not `_socket`, subprocesses,
       UDP `sendto`, or `pytest.fail` raised in another thread).
-    Tested by H7 in tests/test_fakesite.py.
+    Tested by H7, and the exemption by H8, in tests/test_fakesite.py.
     """
+    real = {"socket.getaddrinfo": socket.getaddrinfo,
+            "socket.socket.connect": socket.socket.connect,
+            "socket.socket.connect_ex": socket.socket.connect_ex}
+
     def refuse(what):
+        original = real[what]
+
         def blocked(*args, **kwargs):
+            if _LOOPBACK_CALL and _numeric_loopback(what, args, kwargs):
+                return original(*args, **kwargs)
             pytest.fail(f"fakesite guard: the network was reached ({what}) outside "
                         f"the `site` fixture", pytrace=False)
         return blocked
@@ -114,7 +139,22 @@ def _block_network() -> pytest.MonkeyPatch:
     return patcher
 
 
+def _numeric_loopback(what, args, kwargs) -> bool:
+    """Whether a blocked call names exactly `LOOPBACK_ADDRESS`, as the real call
+    would receive it: the host of `getaddrinfo(host, ...)`, or the first item of the
+    address tuple of `sock.connect(address)`."""
+    if what == "socket.getaddrinfo":
+        host = args[0] if args else kwargs.get("host")
+    else:
+        address = args[1] if len(args) > 1 else kwargs.get("address")
+        host = address[0] if isinstance(address, tuple) and address else None
+    return type(host) is str and host == LOOPBACK_ADDRESS
+
+
 def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "loopback: the test's own call may reach numeric 127.0.0.1 "
+                   "through the network block in tests/conftest.py, and nothing else")
     global _NETWORK_BLOCK
     _NETWORK_BLOCK = _block_network()
 
@@ -122,6 +162,18 @@ def pytest_configure(config):
 def pytest_unconfigure(config):
     if _NETWORK_BLOCK is not None:
         _NETWORK_BLOCK.undo()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """Open the `loopback` exemption of the network block for the call of a marked
+    test, and close it however the call ends."""
+    global _LOOPBACK_CALL
+    _LOOPBACK_CALL = item.get_closest_marker("loopback") is not None
+    try:
+        return (yield)
+    finally:
+        _LOOPBACK_CALL = False
 
 
 # The one module allowed to install a site by hand: it tests the harness itself.
