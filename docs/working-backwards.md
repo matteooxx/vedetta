@@ -9,6 +9,17 @@ belong in the first release.
 The app has no name yet. It is called "the watcher" throughout; naming is an open
 item.
 
+**Amendment, 2026-12-21.** ADR-0018 (2026-11-30) amends what this draft says about
+model calls: an optional AI review, off by default, may mark a workable posting against
+criteria the reader wrote and show a score on a page of its own. It is built and has
+not been deployed. Pointed at a hosted provider, it sends the advert's text with the
+reader's brief and criteria to that provider (ADR-0018, G7), so "nothing leaves the
+user's own machines" holds only while it is off or pointed at a model on the reader's
+own network. Everything below - the press release, the FAQ, and the table of what the
+first release does not include - is left as written, as the record of step B of the
+design method rather than a statement of what the program does today. This project
+corrects a record by dating a note, not by rewriting it.
+
 ---
 
 ## Press release

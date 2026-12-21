@@ -52,6 +52,12 @@ idea in this review.
 > any kind**. The digest goes out through the machine's own mail configuration, so
 > there is nothing to create, rotate or leak.
 
+**Amendment, 2026-12-21.** The credential sentence inside the quote above is the record
+of 2026-10-07 and is left as written. ADR-0018 changes the answer: the application holds
+no credential **by default**, and one if the reader switches on the optional AI review
+and points it at a hosted provider. It lives in the environment, pinned to one host,
+never in a file the interface edits. The mail path is unchanged and still needs none.
+
 **The gap it fills is real and measurable.** The operator's private-sector tracker has
 **50 rows sitting at "Candidato" with no recorded outcome** out of 92. Some of those
 are silent rejections, some are still live, and from the tracker alone there is no way
@@ -147,7 +153,8 @@ do not appear in the operator's CV.
 
 Worth taking because **it stops at showing**, which keeps it inside ADR-0006. Cheap
 version: a term list in `profile.yaml`, diffed against capitalised and known-technology
-tokens in the posting. No model, no judgement, auditable.
+tokens in the posting. No model, no judgement, auditable; it shows and does not score,
+so it stays clear of the ADR-0018 boundary.
 
 ### R6 — Repost and staleness detection — **DONE 2026-10-07**
 
@@ -173,7 +180,7 @@ this is a named-bookmark feature rather than new machinery.
 
 | From | Why not |
 | --- | --- |
-| **AI fit score 0–100** (JobOps) | ADR-0006. A label can be argued with; a score has to be trusted. The one documented failure in this whole workflow came from trusting a filter. |
+| **AI fit score 0–100** (JobOps) | **Still not taken in this form.** ADR-0006, amended by ADR-0018: a score that orders, filters or marks the list or the digest stays forbidden. What exists instead is optional and off by default: a score on a page of its own, added up by visible arithmetic from marks each shown with the advert's words where it has them, and no "not recommended" without a quotation found in the advert. A label can be argued with; a score on the list has to be trusted. The one documented failure in this whole workflow came from trusting a filter. |
 | **Automatic CV tailoring** (JobOps, Teal) | The operator already has a careful, honest CV workflow that declares gaps by name rather than hiding them. A generated rewrite would be a downgrade, and it is out of scope by design: the tool notices, the human decides and acts. |
 | **Application autofill** (Huntr, Simplify) | Same boundary. It also means holding credentials for dozens of ATS accounts. |
 | **Aggregator and social-network scraping** (JobOps, JobFunnel) | ADR-0005, plus a standing rule against automating one particular network because the account is worth more than the coverage. |

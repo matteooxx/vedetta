@@ -246,6 +246,10 @@ the review page can press the Queue button, once for every 25 postings left. Whe
 that is acceptable, and what access the page needs if it is not, is decided when the
 review is first switched on; until then it is an open point, and switching the review on
 exposes that spend to whoever can reach the interface.
+Whoever can reach the interface can also edit `review.yaml` in the browser, `provider.url`
+included. With no key configured, the adverts and the brief then go to that address; with
+a key, the pin refuses to send anything. This is part of the access decision taken when
+the review is first switched on.
 
 ---
 

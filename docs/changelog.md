@@ -1545,3 +1545,108 @@ criterion is open, and if it fails the form has to be planned again. Ten points 
 open, each to be decided at the step that depends on it. The plan is working material
 and is kept outside the repository; its first step writes the public contract, an ADR
 and a document of the interface. No code, test or deployment changed.
+
+## 2026-12-21 — the optional AI review, off by default: built, not deployed
+
+ADR-0018's review is in the code: `vedetta/review/` (settings, verdict, prompt,
+providers, store, worker), the command `vedetta ai-review`, a page of its own at
+`/ai-review`, and three tables. A model marks each of the reader's criteria against one
+posting's advert and quotes the advert for each mark; the program adds the marks up by
+the rule written in full in ADR-0018 (G6) and shows its working. The digest, the
+postings page, the facets, the labels, the triage and `workable` are untouched. Nothing
+here is validated against the reader's own decisions, and the two hosted dialects are
+exercised against mocks only (ADR-0018, A6). **Nothing is deployed.**
+
+**Off by default, and what off means** (ADR-0018, A7). The review is on only when
+`config/review.yaml` exists and says `enabled: true`. Whether the file exists is asked
+with a `stat`, before anything of `vedetta.review` is imported; the shipped
+`config/review.example.yaml` is never read in its place. With the review off there is
+no thread, no connection, no new file and no new write; the navigation link, the
+dashboard line and the Configuration tab are absent, and `/config/review`,
+`/ai-review` and its three buttons each answer Flask's plain 404, sent before any
+database open. They appear only
+when the file exists and is either enabled or has problems to report. `/health` gains
+nothing from the review and still opens nothing on the database file, so no probe
+watches the review:
+a failing worker shows on the dashboard line, on the review page and in the
+interface's log. Switching the review on is done on the host, by creating
+`config/review.yaml` from the example, and takes effect when the interface is
+restarted.
+
+**The page.** Every open workable posting appears on it exactly once, whatever its score
+(G4), and one not reviewed, or whose review failed, is never shown as not recommended
+(G5). "Queue 25 older" queues the newest 25 postings nobody has asked about; "Clear
+queue" cancels what has not started, and keeps the rows with the outcome `cancelled`
+rather than deleting them. A posting is retired after three failures since its latest
+`ok` review (A2); "Try again", beside a retired posting whose current text has no `ok`
+review and which has nothing queued or running, opens one row for it, which buys at
+most one attempt (A8). It is refused, with the reason on the page, when the
+posting is not retired, already has a queued or running row, is no longer open and
+workable, or already has an `ok` review of its current text; and while
+`config/review.yaml` has problems, as Queue is.
+
+**The command.** `vedetta ai-review` alone is a report and sends nothing.
+`--probe` sends one fixed request, with no advert and none of the reader's brief or
+criteria, and writes no row;
+`--show ID` prints the exact request for one posting and sends nothing;
+`--queue N`, `--unqueue` and `--retry POSTING_ID` are previews unless `--apply` is given;
+`--drain --limit N` works the queue, then unasked postings, up to N, in the foreground. `--queue` and `--retry`, previews
+included, are refused with exit 1 while the review is off or its file has problems.
+`--unqueue --apply` is allowed whatever the configuration says, so rows queued before
+the review was switched off can still be cleared. No form creates the database: with
+none, every form but `--probe` exits 1 and creates nothing. Everything of the review is
+imported inside the command's own function, so `vedetta run` completes in a process
+where `vedetta.review` cannot be imported at all.
+
+**The worker.** `vedetta-web` starts the review's thread at start-up only if, at that
+moment, `config/review.yaml` exists, can be used and is enabled. Each cycle reads the
+file before it opens any connection, and opens none while the database file does not
+exist. A cycle that finds the review switched off lets the attempt in flight finish and
+close its own row - a call already sent cannot be recalled, and what it cost is spent -
+then closes the connection and returns, writing nothing further. Switching the review
+on again, or repairing a file that could not be used, takes a restart; until then the
+page and the dashboard line say that no worker is running. A foreground
+`--drain --limit N` reads the file once, when it starts, so switching the review off
+does not stop one already running.
+
+**What it can spend.** `limits.daily` bounds the automatic path only: the attempts the
+thread starts on its own that reached a model on that UTC day. Queue (the page's
+button and `--queue N --apply`), Try again (and `--retry ID --apply`),
+`--drain --limit N` and `--probe` are outside it - a person's queued rows are worked
+even when the day's automatic budget is spent, and a probe writes no row, so no count
+shows it. So the daily cap is not a bound on what the review spends (ADR-0018, A7 and
+A8). The interface has no login, and who may spend is not decided: that is decided when
+the review is first switched on, and until then switching it on exposes the spend to
+whoever can reach the interface (backlog D39).
+
+**The schema.** The three tables `ai_review`, `ai_state` and `ai_input` are in
+`db.SCHEMA`, so they exist, empty, on every installation, whether or not the review is
+ever switched on: new tables, so `CREATE TABLE IF NOT EXISTS` creates them on an
+existing database at its next connection, with no entry in `MIGRATIONS`. With them come
+an index, two automatic indexes and two triggers, eight objects in all: the object count
+`/health` reports on a fresh database goes from 34 to 42, and so does the one
+`vedetta api v1 check` reports.
+
+**The agent interface never exposes `review.yaml`**, enabled or not: `config review` and
+`config-check review` are a `bad_request`, as is any name outside the four files of the
+contract (`docs/agent-interface.md`, section 6), although the web interface's editor
+serves it.
+
+**The write boundary** (G2). The review writes only through `vedetta/review/store.py`,
+whose connection carries a SQLite authorizer that refuses a write to any table but its
+three, every DDL statement, ATTACH and every PRAGMA that assigns. It also refuses a
+DELETE of an `ai_review` row, and an UPDATE of its id under any of its names: `id`, and
+the rowid aliases `rowid`, `_rowid_` and `oid`, which the authorizer reports as
+`ROWID`. Refusing `id` alone left `UPDATE OR REPLACE ai_review SET rowid = <a finished
+id>` on an open row deleting the finished attempt in silence; that alias is now closed,
+with tests. Two triggers in the schema hold through any connection: a finished attempt
+is never rewritten, and never replaced by an `INSERT OR REPLACE`. One way through
+remains, outside the review's own connection (backlog D40).
+
+**The network block's `loopback` marker.** `tests/conftest.py` blocks the network for
+the whole session. A test marked `@pytest.mark.loopback` may, during its own call, reach
+numeric `127.0.0.1` and nothing else, for a real server it starts there itself; some of
+the review's provider tests need one, to prove what a mock transport bypasses. The
+harness's own tests cover the exemption.
+
+Known limits, written down rather than fixed: backlog D37 to D44.
