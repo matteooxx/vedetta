@@ -519,9 +519,9 @@ def _disagreements(groups) -> dict:
     than written out here, so this cannot drift from the ladder. `rejected` is in
     neither: the employer said no, which is not the reader disagreeing with anything.
 
-    A percentage is refused on purpose. Production holds two triage rows; an
-    agreement rate over two decisions is a number that would be believed and means
-    nothing, and no figure here is an accuracy claim.
+    A percentage is refused on purpose. With only a handful of triage decisions, an
+    agreement rate is a number that would be believed and means nothing, and no
+    figure here is an accuracy claim.
 
     **This reads the verdict and not the group**, which is why
     `RECOMMENDED_UNCHECKED` is read here beside `recommended`. A posting in that
