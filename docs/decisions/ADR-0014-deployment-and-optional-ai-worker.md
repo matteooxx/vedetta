@@ -3,6 +3,7 @@
 **Date:** 2026-10-07
 **Status:** Accepted
 **Amends:** ADR-0006, which anticipated this question and named the condition
+**Amended by:** ADR-0018
 
 ## Context
 
@@ -55,6 +56,13 @@ That condition is now partly met, so the boundary is stated explicitly:
 >
 > **Still forbidden:** a model producing a fit verdict, a ranking score, or any
 > judgement that cannot be inspected and argued with.
+
+**Amended by ADR-0018:** that prohibition continues to bind the extraction worker
+described here. A score and recommendation are permitted only inside the boundary
+ADR-0018 draws: an optional review, off by default, whose score and recommendation are
+computed by visible arithmetic from a model's marks, each mark shown with the words of
+the advert it rests on, and appear on one page of their own, never ordering, filtering
+or labelling the postings list, the digest or any other page.
 
 The distinction is that extraction can be checked — a title is present or absent, a
 date parses or does not — while a verdict cannot. ADR-0006 is amended, not reversed.
