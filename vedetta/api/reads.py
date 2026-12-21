@@ -491,8 +491,8 @@ def posting(db_path, posting_id, *, text: bool = False) -> dict:
 # The four files of the contract (section 6 of docs/agent-interface.md), written out
 # rather than read from `configstore.EDITABLE`. That list also carries `review`, the
 # optional AI review's file, which the agent interface never exposes, enabled or not
-# (ADR-0018): `config review` and `config-check review` are `bad_request`, as any
-# name outside these four, and the refusal names these four.
+# (docs/agent-interface.md, section 6): `config review` and `config-check review` are
+# `bad_request`, as any name outside these four, and the refusal names these four.
 CONFIG_NAMES = ("profile", "watchlist", "rules", "settings")
 
 

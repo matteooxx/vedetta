@@ -1228,8 +1228,9 @@ def test_config_example_answers_the_shipped_example(env, name):
 @pytest.mark.parametrize("verb", ["config", "config-check"])
 def test_the_agent_interface_never_answers_for_the_review_file(env, verb):
     """`review.yaml` is a file the web interface edits (`configstore.EDITABLE`) and
-    never one the agent interface answers for, enabled or not (ADR-0018): `config
-    review` and `config-check review` are refused exactly as a name the interface
+    never one the agent interface answers for, enabled or not (`CONFIG_NAMES` in
+    `vedetta/api/reads.py`; docs/agent-interface.md, section 6): `config review`
+    and `config-check review` are refused exactly as a name the interface
     has never heard of, and the refusal names the four files of section 6.
 
     A live `review.yaml` that enables the review is written first, so the refusal
