@@ -602,8 +602,8 @@ def _spent(failures_since_ok) -> bool:
     The way back for a retired posting is a person's (ADR-0018, A8): "Try again" on
     the review page, or `vedetta ai-review --retry POSTING_ID --apply`, opens one
     `reader` row for that one posting, which buys at most one attempt and is not
-    charged to the daily cap. A failure leaves the posting retired; a success is a
-    new latest `ok` row, and so clears the count.
+    charged to the daily cap; who may ask is `retry_refusal`'s rule. A failure leaves
+    the posting retired; a success is a new latest `ok` row, and so clears the count.
     """
     return (failures_since_ok or 0) >= MAX_ATTEMPTS
 
@@ -770,3 +770,81 @@ def coverage(conn) -> dict:
         else:
             out["waiting"] += 1
     return out
+
+
+def retry_refusal(conn, posting_id) -> str | None:
+    """Why a person may not try this posting again (ADR-0018, A8), or None if they may.
+
+    The rule about the posting, written once for the two ways a person asks - `vedetta
+    ai-review --retry` and the review page's "Try again" - so that the two cannot
+    disagree about which posting may be asked for. It **only reads**: `retry` asks it
+    inside the transaction that opens the one `reader` row, and a preview asks it and
+    writes nothing.
+
+    What it does not ask is whether the review is switched on and its file usable.
+    Each caller refuses those itself, before it opens any database (the page answers a
+    plain 404 while the review is off, A7), so they cannot live in a function that is
+    handed a connection.
+
+    The facts are `_population`'s - the same `spent`, `in_flight` and current hash that
+    `candidates` and `coverage` use - so "retired" here is exactly what is counted as
+    `failed`, or as `stale` with its attempts spent, everywhere else.
+    """
+    rec = next((r for r in _population(conn) if r["id"] == posting_id), None)
+    if rec is None:
+        known = conn.execute("SELECT 1 FROM posting WHERE id = ?",
+                             (posting_id,)).fetchone()
+        if known is None:
+            return f"there is no posting {posting_id}."
+        return (f"posting {posting_id} is no longer open and workable, so no worker "
+                f"would ever take a row for it.")
+    return _refusal(rec)
+
+
+def _refusal(rec) -> str | None:
+    """`retry_refusal` for one record of `_population`, so that a page listing every
+    open workable posting can ask it of each row from one read, not one read a row.
+
+    A posting that has no record - closed, unworkable, unknown - is `retry_refusal`'s
+    to answer: only it has the connection to tell those apart.
+    """
+    posting_id = rec["id"]
+    if rec["in_flight"]:
+        return (f"posting {posting_id} already has a requested or running attempt: it "
+                f"will be worked without being asked for again.")
+    if rec["hash"] in rec["ok_hashes"]:
+        return (f"posting {posting_id}'s current text already has an ok review: there "
+                f"is nothing to try again, and a call would spend on words already "
+                f"reviewed.")
+    if not rec["spent"]:
+        return (f"posting {posting_id} is not retired: it is still a candidate: "
+                f"queueing it, or the automatic path, reaches it.")
+    return None
+
+
+def retry(conn, posting_id, *, now) -> tuple[int | None, str | None]:
+    """Ask again for one retired posting: (the new `reader` row's id, None), or
+    (None, why not) having written nothing (ADR-0018, A8).
+
+    **The check and the write are one transaction**, for the reason `lease_take` is
+    one. Checked first and written after, two presses of "Try again", or the page and
+    `--retry --apply` at once, both pass the check before either writes, and the
+    posting gets two `reader` rows - two attempts where a person asked for one. BEGIN
+    IMMEDIATE takes SQLite's write lock before the read, so the second asker waits on
+    it (up to `BUSY_TIMEOUT_MS`, then "database is locked" is raised to the caller),
+    reads the row the first committed, and is refused as in flight.
+
+    Whether the review is on and its file usable is the caller's to refuse, before it
+    connects (A7): see `retry_refusal`. Precondition: no transaction is open on
+    `conn`, since BEGIN inside one raises.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        why = retry_refusal(conn, posting_id)
+        if why is not None:
+            return None, why
+        # request commits, which closes the transaction opened above.
+        return request(conn, posting_id, "reader", now=now), None
+    finally:
+        if conn.in_transaction:
+            conn.rollback()

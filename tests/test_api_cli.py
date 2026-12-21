@@ -485,5 +485,5 @@ def test_help_lists_api_after_the_other_commands(capsys):
     assert raised.value.code == 0
     out = capsys.readouterr().out
     assert ("{init,run,relabel,outbox,digest,dedupe,backfill-text,reread-text,replay,"
-            "check,api}") in out
+            "check,ai-review,api}") in out
     assert re.search(r"^    api +the agent interface", out, re.MULTILINE), out

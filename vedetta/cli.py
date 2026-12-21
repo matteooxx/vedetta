@@ -16,6 +16,10 @@
     vedetta reread-text   re-read the advert of postings whose stored text is
                           only their listing row
     vedetta digest --run N  rebuild and queue a run's digest that never went out
+    vedetta ai-review     the optional AI review: report, probe, show, queue, retry,
+                          drain (everything of it is imported inside that one
+                          function, so that a broken or missing review package cannot
+                          stop a run)
     vedetta api v1 VERB   the agent interface's reads: one JSON answer on stdout
                           (docs/agent-interface.md)
 """
@@ -25,6 +29,7 @@ import argparse
 import dataclasses
 import json
 import re
+import sqlite3
 import sys
 import time
 from datetime import datetime, timezone
@@ -551,6 +556,435 @@ def cmd_check(args) -> int:
     return 0 if status.get("ok") else 1
 
 
+# ---- the optional AI review ------------------------------------------------------
+
+# What `--probe` sends, fixed and public and held here rather than read from
+# `review.yaml`. The probe answers one question - can this container reach that model,
+# with that dialect - so it carries **nothing** of the reader's: not the brief, not a
+# criterion, not an advert. Only the `provider` group of the file is used, because
+# that group is the thing being tested. `prompt.build` refuses an empty list of
+# criteria (a review with no question is a mistake), so the probe brings its own.
+PROBE_BRIEF = ("This is a connection test from vedetta. No job advert is attached and "
+               "nothing is being judged.")
+PROBE_CRITERION = {
+    "id": "probe",
+    "ask": ("Nothing is attached to read, so answer this one with the mark "
+            "'unstated', an empty quote, and 'connection test' as the reason."),
+}
+# The probe's advert block is empty - no title, no location, no text - and this limit
+# is its own, so that not even `limits.max_advert_chars` from the file reaches the
+# request. It only has to be a positive number large enough for an empty block.
+PROBE_ADVERT_CHARS = 200
+
+
+def cmd_ai_review(args) -> int:
+    """The optional AI review from the command line: report, probe, show, queue,
+    retry, drain.
+
+        vedetta ai-review                      a report; no network, no writes
+        vedetta ai-review --probe              one fixed request; the only form
+                                               that sends without a queued row
+        vedetta ai-review --show ID            the exact request for one posting
+        vedetta ai-review --queue N [--apply]  queue the N newest unasked postings
+        vedetta ai-review --unqueue [--apply]  cancel what has not started
+        vedetta ai-review --retry ID [--apply] ask again for one retired posting
+        vedetta ai-review --drain --limit N    work the queue in the foreground
+
+    **Everything of the review is imported inside this function, and that is the whole
+    point of the command.** The hard guarantee (ADR-0018 G1, and G10 carried to the
+    command line) is that `vedetta run` completes in a process where `vedetta.review`
+    cannot be imported at all and where `review.yaml` is invalid YAML. A single
+    top-level import of `vedetta.review` here would break that guarantee while leaving
+    the suite green, because every machine that runs the tests has a working review
+    package - so there are two subprocess tests in `tests/test_review_cli.py` whose
+    only job is to measure it, and the mutation that moves these imports to the top of
+    the file must turn them red.
+
+    **No form creates the database.** Every form but `--probe` opens it, through
+    `store.connect`, which is `db.connect`: it makes the directory and the file and
+    runs the schema. So a missing or empty database is refused before that one
+    connection, with exit 1, as `vedetta check` reports one: an empty root must not
+    come away with an empty database that every later check passes against.
+
+    **`--show`, and `--queue`, `--unqueue` and `--retry` without `--apply`, send
+    nothing and write nothing.** A preview that quietly sends, or quietly writes, is
+    worse than no preview; the tests prove it by counting rows and by making
+    `socket.socket` and `providers.send` raise.
+
+    **Three functions of the review are reached through their private names** -
+    `worker._now`, `worker._compose` and `worker._host` - and deliberately, because
+    the alternative is worse. A second clock, a second assembly of the request, or a
+    second way of taking the host out of a URL could each silently disagree with the
+    worker's, and two implementations of one thing that can drift apart is the defect
+    most often found in this feature. `--show` promises the request **exactly as it
+    would be sent**, which is a promise only `_compose` can keep.
+
+    The exit code, one rule for every form so that a cron can read it:
+
+    * **1** when `settings.load` reports a problem with `review.yaml` (every problem is
+      printed), when there is no database, when a `--show` cannot build a request,
+      when `--probe` did not get an answer or had no `review.yaml` to test, when
+      `--queue` or `--retry`, previews included, is asked while the review is off or
+      its file has problems (ADR-0018, A7), and when `--retry` refuses (A8);
+    * **3** when a drain was held back by `run.lock`, by a live run, or by another
+      worker's lease, and when `--retry --apply` found the database locked for the
+      whole busy timeout - somebody else is working, try later. The same code `run`,
+      `relabel`, `backfill-text` and `reread-text` already use for "skipped";
+    * **0** otherwise. A review that is switched off is not a fault, and neither is a
+      day whose budget is spent: both say so in words and exit 0.
+    """
+    from .review import prompt as prompt_mod
+    from .review import providers as providers_mod
+    from .review import settings as review_settings
+    from .review import store as review_store
+    from .review import worker as review_worker
+
+    cfg = _load(args)
+    cdir = (Path(args.config_dir) if args.config_dir
+            else Path(cfg.root) / config_mod.DEFAULT_CONFIG_DIR)
+    loaded = review_settings.load(cdir)
+    # 1 whenever the file cannot be used, whatever else happened: a cron that gets a 0
+    # from a broken configuration learns nothing.
+    broken = 1 if loaded.problems else 0
+
+    # With no review.yaml the review is off, and the example beside it is never read
+    # in its place (ADR-0018, A7): `settings.load` returns no path and an empty doc.
+    where = (str(loaded.path) if loaded.path else
+             f"none - there is no {cdir / 'review.yaml'}, so the review is off (the "
+             f"example beside it is never read in its place)")
+    print(f"file     : {where}")
+    print(f"enabled  : {'yes' if loaded.enabled else 'no'}")
+    if loaded.problems:
+        print(f"problems : {len(loaded.problems)} - nothing is reviewed until they "
+              f"are fixed")
+        for problem in loaded.problems:
+            print(f"  - {problem}")
+    if (args.apply and args.queue is None and not args.unqueue
+            and args.retry is None):
+        # Said out loud rather than ignored: a flag that quietly means nothing is how
+        # a reader comes away believing they applied something.
+        print("note     : --apply means something only with --queue, --unqueue or "
+              "--retry, so nothing is applied by this form.")
+
+    if args.probe:
+        if not loaded.exists:
+            # Said, rather than sent as a request with no address: an empty `provider`
+            # group would only come back as a "misconfigured" that names no cause.
+            print(f"probe    : nothing sent. There is no {cdir / 'review.yaml'}, so "
+                  f"there is no 'provider' group to test. Copy review.example.yaml "
+                  f"beside it to review.yaml and fill in 'provider' first.")
+            print("No row was written: a probe is not an attempt.")
+            return 1
+        # Built by hand, from the constants above. The `provider` group is passed
+        # through as the file left it, because that is what is under test; a group
+        # that is not a mapping is `providers.send`'s own "misconfigured".
+        provider = (loaded.doc.get("provider") if isinstance(loaded.doc, dict)
+                    else None)
+        advert = prompt_mod.advert_block("", "", "", "", PROBE_ADVERT_CHARS)
+        request = prompt_mod.build(advert, PROBE_BRIEF, [dict(PROBE_CRITERION)])
+        host = review_worker._host(
+            provider.get("url") if isinstance(provider, dict) else "")
+        print(f"probe    : one request to {host or '(no host configured)'}, dialect "
+              f"{(provider or {}).get('dialect')!r}, model "
+              f"{(provider or {}).get('model')!r}")
+        print("           it carries no advert, no brief of yours and no criterion of "
+              "yours: only the 'provider' group of the file, which is what is being "
+              "tested")
+        result = providers_mod.send(provider, request,
+                                    ids=(PROBE_CRITERION["id"],))
+        if isinstance(result, providers_mod.Refusal):
+            print(f"result   : {result.outcome} after {result.seconds:.2f}s")
+            print(f"           {result.error}")
+            print("No row was written: a probe is not an attempt.")
+            return 1
+        print(f"result   : answered {result.status} in {result.seconds:.2f}s")
+        print(f"           the server named model "
+              f"{result.model_reported or '(it did not say)'}")
+        print(f"           tokens: prompt {result.prompt_tokens}, output "
+              f"{result.output_tokens}")
+        print(f"           stopped: {result.stopped or '(not said)'}; cut off by the "
+              f"server: {bool(result.cut_off)}; cut by our own byte cap: "
+              f"{bool(result.capped)}")
+        print(f"           reply, first 200 characters: {result.text[:200]!r}")
+        print("No row was written: a probe is not an attempt.")
+        return broken
+
+    if args.retry is not None or args.queue is not None:
+        # Refused before any database is opened, as the page refuses before its first
+        # connection (ADR-0018, A7 and A8): off means off, and a row written while
+        # the file has problems would never be worked. The previews are refused too:
+        # a list of what "would be queued" by a review that is off promises a row the
+        # --apply would not write. `--unqueue` is not here, on purpose (see below).
+        why = None
+        if loaded.problems:
+            why = (f"review.yaml has {len(loaded.problems)} problem(s), listed above, "
+                   f"so no worker would take a row")
+        elif not loaded.enabled:
+            why = ("there is no review.yaml" if not loaded.exists else
+                   "'enabled' is not true in review.yaml") + ", so the review is off"
+        if why is not None:
+            what = (f"posting {args.retry}" if args.retry is not None
+                    else f"--queue {args.queue}")
+            print(f"nothing done for {what}: {why}. Nothing was written.",
+                  file=sys.stderr)
+            return 1
+
+    db_file = Path(cfg.db_path)
+    if not db_file.exists() or db_file.stat().st_size == 0:
+        # Before the one connection, which would create what it is about to read
+        # (`vedetta check` says the same thing as "missing or empty").
+        print(f"no database at {db_file} (missing or empty). Nothing was created "
+              f"and nothing was written: this command reads and queues on an "
+              f"existing database and never makes one. `vedetta init` makes it on a "
+              f"new installation; otherwise the volume that holds it is probably not "
+              f"mounted.", file=sys.stderr)
+        return 1
+
+    conn = review_store.connect(cfg.db_path)
+    try:
+        lock_path = Path(cfg.db_path).parent / review_worker.LOCK_NAME
+
+        if args.show is not None:
+            try:
+                row, advert, request = review_worker._compose(conn, args.show, loaded)
+            except ValueError as exc:
+                print(f"no request could be built for posting {args.show}: {exc}",
+                      file=sys.stderr)
+                return 1
+            print(f"posting  : {args.show}  {row['title']}")
+            print(f"basis    : {advert.basis}; {advert.chars} character(s) stored, "
+                  f"{advert.sent_chars} sent"
+                  f"{' - CUT to limits.max_advert_chars' if advert.cut else ''}")
+            print(f"reference: {request.reference} (the model must copy it back)")
+            print(f"asked    : {request.asked_hash}  the brief and the questions as "
+                  f"they are sent")
+            print(f"input    : {request.input_hash}  the block AS SENT - the only "
+                  f"bytes a quotation may be checked against")
+            print(f"uncut    : {request.uncut_hash}  title, location and the WHOLE "
+                  f"stored text - what staleness compares, and what does NOT move "
+                  f"when limits.max_advert_chars moves")
+            print()
+            print("--- system: the first message, exactly as it would be sent ---")
+            print(request.system)
+            print("--- user: the second message, the advert block and nothing else ---")
+            print(request.user)
+            print("--- end. Nothing was sent and nothing was written. ---")
+            return broken
+
+        if args.retry is not None:
+            # Who may be asked for again is `store.retry_refusal`'s rule, the one the
+            # page's "Try again" asks too. The preview asks it and writes nothing; the
+            # --apply asks it again inside `store.retry`'s one transaction, so that a
+            # press of the page's button in between cannot make it two rows.
+            why = review_store.retry_refusal(conn, args.retry)
+            if why is not None:
+                print(f"nothing done: {why} Nothing was written.", file=sys.stderr)
+                return 1
+            title = conn.execute("SELECT title FROM posting WHERE id = ?",
+                                 (args.retry,)).fetchone()["title"]
+            if not args.apply:
+                print(f"retry    : posting {args.retry}  {title} is retired, and "
+                      f"would get one requested row, trigger 'reader'")
+                print("           at most one attempt, not charged to limits.daily; "
+                      "a failure leaves it retired, a success clears its count")
+                print("Nothing written at all - not a row, not a timestamp. Re-run "
+                      "with --apply to ask for it.")
+                return 0
+            try:
+                review_id, why = review_store.retry(conn, args.retry,
+                                                    now=review_worker._now())
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc):
+                    raise
+                print(f"nothing done: the database stayed locked for "
+                      f"{review_store.BUSY_TIMEOUT_MS // 1000}s - something else is "
+                      f"writing to it. Nothing was written; try again later.",
+                      file=sys.stderr)
+                return 3
+            if why is not None:
+                print(f"nothing done: {why} Nothing was written.", file=sys.stderr)
+                return 1
+            print(f"retry    : posting {args.retry}  {title}")
+            print(f"1 requested row written (ai_review {review_id}), trigger "
+                  f"'reader': at most one attempt, not charged to limits.daily. "
+                  f"**No model was called here**: the worker takes it on its next "
+                  f"cycle, or `vedetta ai-review --drain --limit N` works the queue, "
+                  f"oldest row first, in the foreground.")
+            return 0
+
+        if args.queue is not None:
+            try:
+                found = review_worker.queue(conn, limit=args.queue,
+                                            trigger="backlog",
+                                            now=review_worker._now, apply=args.apply)
+            except review_worker.PartlyQueued as exc:
+                # Each row is committed on its own precisely so that a partial queue
+                # is a real queue. Saying nothing about it would invite the reader to
+                # queue them all again.
+                print(f"stopped after writing {len(exc.rows)} of "
+                      f"{len(exc.postings)} requested row(s), which ARE queued: "
+                      f"{exc}", file=sys.stderr)
+                print(f"{len(exc.rows)} requested row(s) written, trigger 'backlog'. "
+                      f"Re-run --queue to see what is left; nothing is queued twice.")
+                return 1
+            except ValueError as exc:
+                print(f"nothing queued: {exc}", file=sys.stderr)
+                return 1
+            verb = "queued" if found["wrote"] else "would be queued"
+            print(f"queue    : {len(found['postings'])} posting(s) {verb}, newest "
+                  f"first (there is deliberately no 'all': N is explicit)")
+            for posting_id in found["postings"]:
+                title = conn.execute("SELECT title FROM posting WHERE id = ?",
+                                     (posting_id,)).fetchone()
+                print(f"  posting {posting_id}  {title['title'] if title else ''}")
+            if not found["postings"]:
+                print("  nothing: every open workable posting is already reviewed, "
+                      "already in flight, or out of attempts")
+            if found["wrote"]:
+                print(f"{len(found['rows'])} requested row(s) written, trigger "
+                      f"'backlog'. **No model was called here**: the worker takes one "
+                      f"a cycle, or `vedetta ai-review --drain --limit N` works them "
+                      f"in the foreground.")
+            else:
+                print("Nothing written at all - not a row, not a timestamp. Re-run "
+                      "with --apply to queue them.")
+            return broken
+
+        if args.unqueue:
+            # No `enabled` check, deliberately: while the review is off the page's
+            # clear button answers a plain 404, so this is the one way left to clear
+            # rows queued before it was switched off (ADR-0018, A7).
+            #
+            # **Read before the write, and that order is the whole of it.** `_queued`
+            # is "the rows a worker could take" - the report's `queued` - and after
+            # `unqueue(apply=True)` there are none of them left, so asking afterwards
+            # answered 0 every time and labelled every row as stranded, two of three
+            # of them falsely, on the production copy.
+            takeable = {review_id for review_id, _posting_id, _trigger
+                        in review_worker._queued(conn)}
+            found = review_worker.unqueue(conn, now=review_worker._now,
+                                          apply=args.apply)
+            stranded = [review_id for review_id, _pid, _trig in found["rows"]
+                        if review_id not in takeable]
+            print(f"clearable: {len(found['rows'])} attempt(s) asked for and not "
+                  f"started, which is what this form cancels")
+            print(f"           {len(takeable)} of them a worker could take next, "
+                  f"which is the report's 'queued'")
+            if stranded:
+                print(f"           the other {len(stranded)} have a posting that has "
+                      f"been closed or made unworkable since it was queued: no worker "
+                      f"will ever reach them, and only this form can clear them")
+            for review_id, posting_id, trigger in found["rows"]:
+                why = ("" if review_id in takeable else
+                       "  - no worker will ever reach this one")
+                print(f"  ai_review {review_id}  posting {posting_id}  trigger "
+                      f"{trigger}{why}")
+            print("A running attempt is never cancelled here: the call is in flight, "
+                  "the minutes are already spent, and an answer may still arrive.")
+            if found["wrote"]:
+                print(f"{len(found['cancelled'])} cancelled. The rows are KEPT, with "
+                      f"outcome 'cancelled': nothing is deleted, so the record shows "
+                      f"what was asked for and withdrawn. It costs each posting none "
+                      f"of its three attempts, and they are candidates again at once.")
+                started = len(found["rows"]) - len(found["cancelled"])
+                if started:
+                    # The statement's own guard refused these, which is the only
+                    # honest outcome: they were being made while this was clearing.
+                    print(f"{started} left alone: a worker had started them between "
+                          f"the moment this read the queue and the moment it wrote, "
+                          f"so they are attempts in flight and not queued rows.")
+            else:
+                print("Nothing changed. Re-run with --apply to cancel them.")
+            return broken
+
+        if args.drain:
+            if args.limit < 1:
+                # Accepted silently, this reported "reviewed 0, stopped limit" and
+                # exited 0: a cron with a typo would do nothing and call it success.
+                print(f"--drain needs --limit N with N at least 1; it is "
+                      f"{args.limit}, so nothing would be worked.", file=sys.stderr)
+                return 1
+            # `loaded` was read once, above, and the drain keeps it to the end: a
+            # foreground drain is not the interface's thread, and switching the review
+            # off does not stop one already running (ADR-0018, A7).
+            report = review_worker.drain(
+                conn, cfg=cfg, loaded=loaded, lock_path=lock_path, limit=args.limit,
+                trigger="backlog", now=review_worker._now, send=None)
+            print(f"reviewed : {report['reviewed']} posting(s) "
+                  f"{report['ids'] or ''}")
+            for outcome, count in sorted(report["outcomes"].items()):
+                print(f"  {outcome:<14} {count}")
+            if report["skipped"]:
+                print(f"skipped  : {report['skipped']} queued row(s) cancelled while "
+                      f"this drain was working them - somebody cleared the queue, "
+                      f"which is a button and not a fault. Nothing was sent for them "
+                      f"and nothing is recorded as an error.")
+            print(f"stopped  : {report['stopped']}")
+            print(f"left     : {report['left']} attempt(s) still pending")
+            guard = report["blocked"]
+            if guard is not None:
+                print(f"blocked  : {guard.reason}")
+                print(f"           {guard.detail}")
+                if guard.reason in ("run-lock", "live-run", "lease"):
+                    return 3
+            return broken
+
+        state = review_worker.status(conn, loaded=loaded, lock_path=lock_path,
+                                     now=review_worker._now)
+        guard = state["blocked"]
+        print(f"day      : {state['day']} (UTC, which is what the cap counts)")
+        print(f"baseline : {state['baseline']} - postings first seen in a later run "
+              f"are the automatic trigger's work; everything at or below it is the "
+              f"standing set, which only --queue reaches")
+        print(f"cap.used : {state['cap']['used']} of {state['cap']['limit']} "
+              f"({state['cap']['remaining']} left) - **charged**, not attempted: an "
+              f"endpoint failure charges nothing")
+        print(f"attempts : new {state['triggers']['new']}, backlog "
+              f"{state['triggers']['backlog']}, reader {state['triggers']['reader']} "
+              f"- attempts that reached a model today, failures of the endpoint "
+              f"included. A queued or cancelled row is not an attempt and is not "
+              f"here: those are the two figures below")
+        print(f"queue    : {state['queue']} posting(s) the automatic trigger may take "
+              f"next")
+        print(f"queued   : {state['queued']} requested row(s) a worker could take "
+              f"next (what --queue writes)")
+        print(f"clearable: {state['clearable']} requested row(s) --unqueue would "
+              f"cancel")
+        stranded = state["clearable"] - state["queued"]
+        if stranded:
+            # Printed only when it is true, and never left as two bare numbers that
+            # disagree: this is the one case where the button reaches rows the worker
+            # cannot, and a reader who is not told why reads it as a miscount.
+            print(f"           {stranded} more than queued, because their postings "
+                  f"have been closed or made unworkable since they were queued: no "
+                  f"worker will ever reach those rows, and only --unqueue can clear "
+                  f"them")
+        cover = state["coverage"]
+        print(f"coverage : reviewed {cover['reviewed']}, stale {cover['stale']}, "
+              f"failed {cover['failed']}, waiting {cover['waiting']} "
+              f"(in flight {cover['in_flight']}, which is beside the four and not "
+              f"one of them)")
+        print(f"           coverage waiting ({cover['waiting']}) is NOT queue "
+              f"({state['queue']}): waiting counts every open workable posting with "
+              f"no review and nothing spent, the standing set included, while queue "
+              f"is only what the automatic trigger may take next")
+        print(f"backoff  : {state['backoff_until'] or 'none'}")
+        print(f"cycle    : {state['cycle'] or 'the worker has never finished a cycle'}")
+        print(f"error    : {state['error'] or 'none recorded'}")
+        print(f"error_at : {state['error_at'] or '-'} (an error is never cleared by a "
+              f"later good cycle: a stranding that happened once would otherwise be "
+              f"invisible five seconds later)")
+        if guard is not None:
+            print(f"blocked  : {guard.reason}")
+            print(f"           {guard.detail}")
+        else:
+            print("blocked  : nothing is holding a review back")
+        print("Nothing was sent and nothing was written: this is a report.")
+        return broken
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------ vedetta api v1
 #
 # The agent interface's reads (docs/agent-interface.md, sections 3 to 7):
@@ -921,6 +1355,48 @@ def main(argv=None) -> int:
     replay_parser.set_defaults(func=cmd_replay)
 
     sub.add_parser("check").set_defaults(func=cmd_check)
+
+    ai_parser = sub.add_parser(
+        "ai-review", help="the optional AI review: report, probe, show the exact "
+                          "request, queue the backlog, retry one retired posting, "
+                          "drain the queue")
+    # Mutually exclusive, because two of these at once has no meaning: the report, the
+    # probe, the preview, the two queue buttons, the retry and the drain are seven
+    # forms of one command, not six flags that compose. Without a form it is the
+    # report.
+    ai_form = ai_parser.add_mutually_exclusive_group()
+    ai_form.add_argument("--probe", action="store_true",
+                         help="send ONE fixed request - no advert, no brief, no "
+                              "criterion - to answer 'can this machine reach that "
+                              "model'. Besides --drain, which works queued rows, the "
+                              "only form that sends anything")
+    ai_form.add_argument("--show", type=int, metavar="ID",
+                         help="print the exact request for one posting, as it would "
+                              "be sent; sends nothing")
+    ai_form.add_argument("--queue", type=int, metavar="N",
+                         help="queue the N newest unasked postings, the standing set "
+                              "included (reports only without --apply; refused while "
+                              "the review is off)")
+    ai_form.add_argument("--unqueue", action="store_true",
+                         help="cancel every queued attempt that has not started; a "
+                              "running one is left alone (reports only without "
+                              "--apply)")
+    ai_form.add_argument("--retry", type=int, metavar="POSTING_ID",
+                         help="ask again for one retired posting: one 'reader' row, "
+                              "at most one attempt, not charged to limits.daily "
+                              "(reports only without --apply)")
+    ai_form.add_argument("--drain", action="store_true",
+                         help="work the queue here, in the foreground, instead of "
+                              "waiting for the interface's thread. It reads "
+                              "review.yaml once, when it starts: switching the "
+                              "review off does not stop a drain already running")
+    ai_parser.add_argument("--apply", action="store_true",
+                           help="make the change (--queue, --unqueue and --retry "
+                                "report only without it)")
+    ai_parser.add_argument("--limit", type=int, default=1, metavar="N",
+                           help="postings for --drain to work, which is up to N model "
+                                "calls of up to ten minutes each (default 1)")
+    ai_parser.set_defaults(func=cmd_ai_review)
 
     sub.add_parser(
         "api", verbatim=True, add_help=False,
