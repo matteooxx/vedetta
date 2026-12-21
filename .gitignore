@@ -102,3 +102,17 @@ CONSEGNA.md
 # regola: ogni file che `run --record` scrive finisce con questo suffisso
 # (vedetta/adapters/capture.py, CAPTURE_SUFFIX), dovunque si trovi la cartella.
 *.vedetta-capture.json
+
+# --- AI review (ADR-0018) ---
+
+# Il file della revisione AI contiene il brief e i criteri del lettore: cosa cerca,
+# con parole sue. Questo repository e pubblico. Le righe in cima nominano i file di
+# configurazione uno per uno e non c'e un config/*.yaml, quindi senza questa riga
+# config/review.yaml verrebbe tracciato appena scritto, e nulla fallirebbe.
+# tests/test_review_settings.py verifica che la riga ci sia, da sola.
+config/review.yaml
+
+# configstore.save scrive prima config/<nome>.yaml.tmp e poi lo rinomina: un crash in
+# mezzo lascia sul disco una copia completa del file, brief compreso (e vale anche per
+# profile.yaml). Questa riga copre il file temporaneo di tutti e cinque.
+config/*.yaml.tmp

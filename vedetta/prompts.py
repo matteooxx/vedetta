@@ -189,8 +189,8 @@ WHAT TO DO WITH THE THREE PARTS, AND WHAT TO LEAVE
   `ai_worker`. Those describe the machine this runs on and the techniques it is
   allowed to use. Getting them wrong stops the program working, and none of them can
   be worked out from my CV.
-- Never write a password, token or app password into this file. The program is built
-  to hold no credential of any kind, and this file is edited in a browser.""",
+- Never write a password, token or app password into this file. The program keeps
+  no credential in any file the interface edits, and this file is edited in a browser.""",
 }
 
 # The files an assistant can usefully write. The watchlist is deliberately absent -

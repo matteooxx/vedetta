@@ -43,7 +43,7 @@ def test_only_the_shallowest_unknown_key_is_reported():
     assert [path for path, _ in reported] == ["location"]
 
 
-@pytest.mark.parametrize("name", ["profile", "rules", "settings", "watchlist"])
+@pytest.mark.parametrize("name", ["profile", "rules", "settings", "watchlist", "review"])
 def test_every_shipped_example_validates(name):
     """The drift test, and it caught a real one: `extract` had become a list of
     patterns while this validator still compiled it as a single string, so from that
@@ -54,7 +54,7 @@ def test_every_shipped_example_validates(name):
         configstore.validate(name, fh.read())
 
 
-@pytest.mark.parametrize("name", ["profile", "rules", "settings", "watchlist"])
+@pytest.mark.parametrize("name", ["profile", "rules", "settings", "watchlist", "review"])
 def test_every_key_in_an_example_is_a_key_the_code_reads(name):
     """The same drift, from the other side: a key documented in an example but absent
     from KNOWN_KEYS would make the example itself unsaveable."""
