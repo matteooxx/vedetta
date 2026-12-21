@@ -9,10 +9,10 @@ digest:
   # How the digest is delivered.
   #
   #   host  - hand it to the machine's own mail configuration (the default).
-  #           The application needs no credential of its own: nothing to create,
-  #           nothing to rotate, nothing to leak. It writes the digest to an outbox
-  #           and the host's runner script delivers it, which also means an
-  #           undelivered digest is retried rather than lost.
+  #           On this path the application needs no credential of its own:
+  #           nothing to create, nothing to rotate, nothing to leak. It writes
+  #           the digest to an outbox and the host's runner script delivers it,
+  #           which also means an undelivered digest is retried rather than lost.
   #
   #   smtp  - send it directly. Needs a mailbox and an app password in the runtime
   #           environment file. Use this when there is no host mail to borrow.

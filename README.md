@@ -12,7 +12,9 @@ sends you one email.
 not decide what the signal means.
 
 It watches employers' own boards, not job aggregators. No account anywhere, no API
-key, no paid service, nothing published to the internet.
+key, no paid service, nothing published to the internet. The one exception is opt-in:
+the optional AI review, off by default, needs an account and a key, and may cost money,
+only if you point it at a hosted model.
 
 ## The one idea worth knowing
 
@@ -67,7 +69,8 @@ cp .env.example .env            # then chmod 600 .env
 
 The shipped `*.example.yaml` files are used as a fallback when their real
 counterparts are absent, so a fresh clone runs immediately against two real public
-job boards.
+job boards. `review.example.yaml` is the exception: it is never read in place of
+`review.yaml` (see the optional AI review, below).
 
 ```sh
 vedetta init             # create the database, load the watchlist
@@ -82,6 +85,7 @@ vedetta digest --list    # runs that found postings and reported none
 vedetta dedupe           # postings stored twice, reported before anything changes
 vedetta backfill-text    # store the text of postings collected before it was kept (Greenhouse; --apply writes)
 vedetta reread-text      # re-read the advert of postings stored with only their listing row (Workday, SmartRecruiters; --apply writes)
+vedetta ai-review        # the optional AI review: a report; --probe, --show ID, --drain --limit N (--queue N, --unqueue, --retry ID: --apply writes)
 ```
 
 The first run after a watchlist change **seeds silently**: it records what already
@@ -123,6 +127,42 @@ Run it behind whatever you already trust. It has no authentication of its own, a
 the author's own deployment binds it to localhost and publishes it over a private
 network only.
 
+## The optional AI review
+
+**It ships off**, and an installation that never switches it on sees no change but
+three empty tables in its database. It is on only when `config/review.yaml` exists and
+says `enabled: true`: copy `config/review.example.yaml` to `config/review.yaml`, fill
+in the `provider` group, a `brief` and at least one criterion, set `enabled: true`, and
+restart the interface. The example itself is never read in place of `review.yaml`.
+
+What it is: a second reading of each workable posting, **on a page of its own**. A
+model marks each of your criteria against the advert and quotes the advert for each
+mark; the program adds the marks up by arithmetic it shows. A mark whose quotation is
+not in the advert as sent is never treated as verified. The digest, the postings page,
+your triage and what is workable are untouched, and no score orders, filters or marks
+anything outside that page. Nothing about it is validated against your own judgement.
+
+What it sends: the program's fixed instructions, your brief and criteria, and each
+posting's title, location and stored text (ADR-0018, G7), with the request settings
+of the `provider` group — anything you put in `provider.extra` is sent as written.
+Where: to the one server at `provider.url`. With `provider.hosted: false` an address
+that resolves to the public internet is refused before anything is sent, with one
+limit: the name is resolved again when the connection is made, and an answer that
+changes in between is not caught. A hosted provider is reached over https; its key
+lives in the environment, never in a file the interface edits, and is sent only to the
+host it is pinned to (`.env.example`). The two hosted dialects have been exercised
+against mocks only. The scheduled run never calls the model, and needs neither its
+address nor its key (G8).
+
+`limits.daily` is **not** a bound on what it spends: it bounds only the reviews the
+program starts by itself. The page's Queue and Try again buttons, `vedetta ai-review
+--queue N --apply`, `--retry ID --apply`, `--drain` and `--probe` are outside it, and
+the interface has no login, so whoever can reach it can spend. Whoever can reach it can
+also edit `review.yaml` in the browser, `provider.url` included: with no key
+configured, the adverts and your brief then go where that address says; with a key, the
+pin refuses to send anything. The decision, with what it guarantees and what it does not
+claim, is [ADR-0018](docs/decisions/ADR-0018-optional-ai-review.md).
+
 ## Configuration
 
 Code holds mechanism; configuration holds your case. There is nothing about any
@@ -134,6 +174,7 @@ particular person or job market in the source.
 | `config/watchlist.yaml` | which employers, on which platforms, with which identifiers and verification dates |
 | `config/rules.yaml` | what counts as a blocker, a warning or a good sign |
 | `config/settings.yaml` | database path, digest time and recipients, ranking weights, which discovery techniques are enabled |
+| `config/review.yaml` | the optional AI review: off unless this file exists and enables it; where the model is, your brief and your criteria |
 | `.env` | credentials only, never committed |
 
 ### Rules are data
@@ -203,15 +244,18 @@ employer whose jobs live at `/careers/<uuid>`.
 ## What it deliberately does not do
 
 - **Apply to anything.** It does not write CVs, fill forms or submit applications.
-- **Judge fit.** It extracts and labels facts. Whether a posting is worth an
-  application is a decision it leaves to you, because a label can be argued with and
-  a verdict can only be trusted.
+- **Judge fit on the list.** It extracts and labels facts, and the list and the
+  digest carry no verdict. Whether a posting is worth an application is a decision it
+  leaves to you, because a label can be argued with and a verdict can only be trusted.
+  The optional AI review is the one exception, kept to a page of its own and off by
+  default.
 - **Scrape aggregators or social networks.** Employers' own boards only.
 - **Expose anything.** It is a scheduled batch job that sends mail.
 
 An optional external worker can be pointed at for *extraction and labelling* on
 pages that resist deterministic parsing. It is off by default, the program is fully
-functional without it, and it is never allowed to produce a verdict.
+functional without it, and it is never allowed to produce a verdict. The optional AI
+review is a separate thing, on a page of its own (ADR-0018).
 
 ## Being a good citizen
 

@@ -550,14 +550,14 @@ proves it starts a process per seed, since one process cannot change its own.
 
 ### D2 — `discovered_by` is never updated and `evidence` is never written
 
-**Closed 2026-11-13: both fields now travel in both branches of the upsert** (`vedetta/config.py`, `sync_watchlist`: `evidence` added to the `INSERT`, `discovered_by` and `evidence` added to `DO UPDATE`). `evidence` was already an admitted watchlist key (`configstore.py:183`), so nothing about the shape of the configuration changed. It appears in no source of the live watchlist yet, so the column stays empty in production until the operator writes it. Test: `test_discovered_by_and_evidence_reach_the_database_on_insert_and_update` (`tests/test_source_params.py`); the older test that pinned the old behaviour ("a photograph, not an endorsement") now expects the new value.
+**Closed 2026-11-13: both fields now travel in both branches of the upsert** (`vedetta/config.py`, `sync_watchlist`: `evidence` added to the `INSERT`, `discovered_by` and `evidence` added to `DO UPDATE`). `evidence` was already an admitted watchlist key (`configstore.py:188`), so nothing about the shape of the configuration changed. It appears in no source of the live watchlist yet, so the column stays empty in production until the operator writes it. Test: `test_discovered_by_and_evidence_reach_the_database_on_insert_and_update` (`tests/test_source_params.py`); the older test that pinned the old behaviour ("a photograph, not an endorsement") now expects the new value.
 
 `sync_watchlist` inserts `discovered_by` (`vedetta/config.py:165-166`, `:180`) but leaves it
 out of the `DO UPDATE` list (`:169-176`), so an edit in the watchlist never reaches an
 existing row; a test pins this and calls it "a photograph, not an endorsement"
 (`tests/test_source_params.py:201-204`). `evidence` is a column (`vedetta/db.py:41`) that
 appears nowhere in the insert (`config.py:164-185`) at all. The watchlist validator
-accepts both keys (`configstore.py:181-182`), so an operator can write them, see them
+accepts both keys (`configstore.py:187-188`), so an operator can write them, see them
 saved, and believe the database follows. **P3 does not fix either.**
 
 ### D3 — Workday and SmartRecruiters, with the detail budget spent, record the posting without its body **partly addressed 2026-11-29, not done: a spent budget now defers a new posting, three residues stay open**
@@ -1158,7 +1158,7 @@ rather than a second defect. `active_sources` requires `enabled = 1 AND verified
 NULL` (`run.py:58-64`), so an unverified source is never polled: it produces no error line
 and no empty poll. It does not therefore go quiet. The employer now has no source that is
 both enabled and verified, so `unwatched` lists it (`run.py:68-84`), and that list reaches
-both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:250`,
+both the digest (`digest/render.py:198-201`) and the dashboard (`web/app.py:275`,
 `templates/dashboard.html:59`). Its docstring states the rule this satisfies: *an employer
 we cannot watch must appear as 'unwatched', never as 'nothing new'.*
 
@@ -1800,7 +1800,7 @@ one entry each.
 R1 (`boundary.py:154`) looks only at the items that are not re-sightings. Two things
 therefore still merge with no error and no note. A new opening that reuses a key already
 on record arrives as an item with a title, finds that key through `reconcile`'s first
-rule (`run.py:341-350`) and is read as the old posting. And two postings carrying one
+rule (`run.py:345-354`) and is read as the old posting. And two postings carrying one
 **fallback** key - Workday builds the key from the title when an entry has no path
 (`_key`, `workday.py:361-381`) - with the same title, location and url are the same shape to R1
 (`boundary.py:166-170` compares sets of shapes) and are merged, which is right if they
@@ -1841,7 +1841,7 @@ code change.
 ### D23 — 150 of 2,744 past polls returned more items than sightings were written, and the dropped duplicates are not stored **open, found 2026-12-08**
 
 Measured read-only on a copy of production while building R1. A sighting is unique per
-run, source and key and is written with `INSERT OR IGNORE` (`run.py:432`), so an item
+run, source and key and is written with `INSERT OR IGNORE` (`run.py:436`), so an item
 repeating a key costs nothing and leaves no trace. Whether any of the dropped copies
 differed in content - which is what R1 would call a collision - cannot be known from the
 data. None of the 35 captures of the record run has a repeated key, so today there is
@@ -1865,8 +1865,8 @@ Greenhouse, SmartRecruiters, Ashby and Workday skip a record without its key, co
 one note and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
 `ashby.py:79-88`, `120-135`, `workday.py:87-98`, `126-141`), and raise only when every
 record is keyless. A poll marked
-incomplete is recorded `partial` (`run.py:294`), and `close_missing` closes nothing for an
-employer with a `partial` poll (`run.py:530-531`). So a board that serves one keyless
+incomplete is recorded `partial` (`run.py:296`), and `close_missing` closes nothing for an
+employer with a `partial` poll (`run.py:534-535`). So a board that serves one keyless
 posting on **every** poll reads SHORT every day, and nothing of that employer is closed
 for as long as it lasts.
 
@@ -1998,14 +1998,14 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
   refusal, if any (`capture.py:272-294`); R3 is computed again at replay from the
   recorded known keys. So a capture says nothing of what the runner decided at the time.
 - **`run.poll`'s generic `except` writes the full exception message** into
-  `source_poll.error` (`run.py:271-276`), which can carry a path. Pre-existing, not
+  `source_poll.error` (`run.py:272-278`), which can carry a path. Pre-existing, not
   introduced by this work; the guard's own messages quote keys cut to 60 characters
   (`boundary.py:88`) for the same reason.
 
 ### D30 — The Sample route in the web interface calls `fetch` directly, so the guard does not cover it **open, found 2026-12-08**
 
-`vedetta/web/app.py:321-354`: the route builds the adapter and calls
-`adapter_cls().fetch(source)` (`app.py:348`), outside `run.poll`, so nothing from
+`vedetta/web/app.py:354-387`: the route builds the adapter and calls
+`adapter_cls().fetch(source)` (`app.py:381`), outside `run.poll`, so nothing from
 `boundary.check` applies to what it shows: a key collapse reads as a longer list of
 titles, and a keyless response reads as a short one. It already records nothing and
 discards the adapter's notes (ADR-0019, consequences). It is a preview for a human who
@@ -2022,7 +2022,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
 - **The run lock did not last a first reading: closed 2026-12-09, deployed
   2026-12-09.** The lock is now stale 30 minutes after its last refresh, not its start
   (`runlock.py:107-119`); every request a run sends refreshes it, at most once a
-  minute (`run.py:204`, `base.py:323-324`, `runlock.py:221-227`),
+  minute (`run.py:204`, `base.py:327-328`, `runlock.py:221-227`),
   so no silent stretch can reach 30 minutes but one request hanging that long. The
   holder is known by a random token, not a pid; a new lock is linked into place whole,
   a refresh or a take-over replaces it whole, and a take-over is claimed by a marker
@@ -2030,7 +2030,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   exactly one wins (`:166-190`). A holder that finds the lock no longer its own
   stops at its next request (`LockLost`, `:80`): the run is marked failed with
   the reason, its finished polls stay, no digest is composed for it, the command exits
-  4 (`run.py:960-981`). Release removes the lock only if it is still ours
+  4 (`run.py:968-989`). Release removes the lock only if it is still ours
   (`runlock.py:251-271`), read before it is moved aside, so a lock already taken
   over is never away for a moment in which a third run could start (`:256`). A
   holder silent past the stale window that finds the lock gone stops rather than put
@@ -2040,9 +2040,9 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   contender that died after claiming its marker otherwise refused every later start
   for good. A FRESH marker of a dead claimant still costs up to 30 minutes of refused
   starts, then is cleared. `relabel` and `backfill-text` refresh the lock per posting
-  (`run.py:861`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
+  (`run.py:869`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
   if it is lost; `vedetta run` names the stopped run and `vedetta digest --run N`,
-  which rebuilds it (`run.py:980`). A lock of the version before is judged by its
+  which rebuilds it (`run.py:988`). A lock of the version before is judged by its
   start, as it was. Tests: `tests/test_runlock.py`. What it was: `runlock.STALE_AFTER` was 30
   minutes counted from the lock's `started_at`, never refreshed. A
   first reading of the measured board took 80 minutes on the trial of 2026-12-09 (about
@@ -2278,8 +2278,8 @@ nothing is installed or deployed, and entry criterion E1 is still not confirmed.
 - **A fact the arbiter verified in the code, which holds at commit `db3d615`.** The
   interface has no
   authentication, and its actions work for whoever reaches it: nothing is checked before
-  a run is started (`vedetta/web/app.py:460-493`), a relabel (`app.py:555-571`) or a
-  configuration save (`app.py:396-437`). That is why the "Deliberately not doing" row on
+  a run is started (`vedetta/web/app.py:520-553`), a relabel (`app.py:615-631`) or a
+  configuration save (`app.py:438-497`). That is why the "Deliberately not doing" row on
   authentication holds only while the private network is the only way in, and why the
   design below does not put the agents' surface in the interface. The row still says what
   is true and is unchanged.
@@ -2410,19 +2410,131 @@ or empty", and the first page anybody opened to see why created an empty databas
 which `/health` checked that one. A triage made in that state would have been written
 into the new empty file instead of the real one.
 
-Now `open_db` (`web/app.py:136`) never creates the database. With none, a reading route
+Now `open_db` (`web/app.py:142`) never creates the database. With none, a reading route
 gets an empty database in memory - the schema and no rows - and the page renders empty
 with a notice; a route that changes something passes `writing=True` and gets no
 connection: it is refused before any write, and the reader is told their change was not
 saved. The writers are triage and relabel; Sample and the configuration Check write
-nothing and stay readers. The banner (`web/app.py:192`) asks an empty database in memory
-when there is none. `POST /run` (`web/app.py:460`) still creates the database on
+nothing and stay readers. The banner (`web/app.py:198`) asks an empty database in memory
+when there is none. `POST /run` (`web/app.py:520`) still creates the database on
 purpose, as a run initialises a new installation. Tests: `tests/test_web_no_database.py`.
 
 Still open: a route added later that writes and does not pass `writing=True` is served
 the empty database in memory, and its write is lost; the rule is in `open_db`'s
 docstring. Between the existence check and the connection the file could disappear and
 be created again; that window is the time between two calls, and was not measured.
+
+### D37 — While the review is on, its worker holds one connection to the database for as long as it runs **open, recorded 2026-12-21, not built**
+
+The worker thread of the optional AI review (`loop` in `vedetta/review/worker.py`) opens
+one read-write connection on the first cycle that finds the database file and keeps it
+until it stops. That is the shape D34 declined for `/health`: there, with a read-only
+connection held, a writer that closed left its WAL in place, not checkpointed
+(measured). The same is expected of this connection; it was not measured for it. With
+the review off there is no thread and no connection (ADR-0018, A7), so an installation
+that never switches the review on pays nothing. An option: one connection per cycle,
+at the price of an open every five seconds, each of which could meet D34's stall
+(inferred, not measured).
+
+### D38 — The review's held connection survives a replaced database file **open, recorded 2026-12-21, not built**
+
+The connection of D37 is opened once, by path, and nothing checks afterwards that the
+file at that path is still the one it opened: the worker has nothing like the identity
+check `/health` gained in D32. A database file replaced by another while the interface
+runs - a restore that renames a copy into place, say - leaves the worker reading the old
+file's postings and writing its reviews into a file nothing else reads, until it stops
+or the interface is restarted. Not measured; at best that, and at worst a corrupted new
+file, since the WAL and shared-memory files are found by name and SQLite lists renaming
+a database in use among the ways to corrupt one. Options: compare the file's identity (inode and device)
+on every cycle and reconnect when it changes, as `/health` does; or state that a restore
+of the database takes a restart of the interface.
+
+### D39 — What the review can spend, and who may spend it **open; decided when the review is first switched on**
+
+The daily cap, `limits.daily`, bounds the automatic path only: the attempts the
+worker starts on its own that reached a model on that UTC day (ADR-0018, A7). Outside
+it: "Queue 25 older" on the review page, 25 postings per press;
+`vedetta ai-review --queue N --apply`, N per run; `--retry ID --apply`, as Try again;
+"Try again", at most one
+attempt per press (A8); `vedetta ai-review --drain --limit N`, bounded by its N; and
+`vedetta ai-review --probe`, one request each time it is run, which writes no row and so
+shows in no count. What bounds the spend is the number of open workable postings with no
+`ok` review of their current text, plus the retries each may take before it is retired
+(A2), plus one attempt per press of "Try again", plus one request per probe, plus, while D42
+is open, a second call for a posting queued twice at once. For a
+hosted provider that is money; for a model on the reader's own network, the machine's
+time.
+
+The interface has no login, so whoever can reach the review page can press Queue,
+once for every 25 postings left, and Try again. Whether that is acceptable, and what
+access the page needs if it is not, is decided when the review is first switched on;
+until then it is open, and switching the review on exposes that spend to whoever can
+reach the interface. D43 widens "whoever can reach it".
+
+### D40 — A finished attempt can still be removed through a connection without the review's authorizer **open, recorded 2026-12-21, not built**
+
+The review's own connection refuses an UPDATE of an `ai_review` row's id under any of
+its names (`vedetta/review/store.py`, `_authorizer`), and the two triggers in
+`db.SCHEMA` refuse rewriting a finished row and replacing one by INSERT. Neither covers
+an UPDATE of an **open** row's id through a connection opened by `db.connect` alone,
+which carries no authorizer. Measured on 2026-12-21, on a fresh database with SQLite
+3.55.0: `UPDATE OR REPLACE ai_review SET rowid = 1 WHERE id = 2`, row 1 finished `ok`
+and row 2 `requested`, was accepted; SQLite deleted row 1 to resolve the conflict, and
+row 2 took its id. The finished attempt is gone, with no error. Nothing in the program
+writes `ai_review` except through `store.py`, so it takes hand-written SQL or a future
+bug in another module. Closing it needs a schema trigger: a BEFORE UPDATE on `ai_review`
+that refuses a new id different from the old one. Not built, and whether it fires before
+SQLite resolves the conflict is not measured.
+
+### D41 — A `--drain` can have its attempt in flight closed by the interface's worker **open, recorded 2026-12-21, not built**
+
+On every cycle the worker closes, as `interrupted`, any `running` row older than its
+lease, `2 × provider.timeout_seconds + 60` seconds, reading `timeout_seconds` from
+`review.yaml` that cycle (`_recover` and `_lease_seconds` in
+`vedetta/review/worker.py`). A foreground `vedetta ai-review --drain` reads the file
+once, when it starts. If `timeout_seconds` is lowered while a drain runs, a call the drain
+still has in flight can be older than the worker's bound and be closed under it: the
+drain's own `finish` is then refused by the trigger `ai_review_never_rewritten`, the
+model's answer is lost after it was paid for, and the posting is charged a failure. Read from the code; not measured. It
+needs both an edited timeout and a call that outlasts the worker's shorter bound. An
+option, not tried: judge a row by the lease its holder took rather than by this
+worker's reading of the file.
+
+### D42 — Two "Queue 25 older" at once can queue a posting twice **open, recorded 2026-12-21, not built**
+
+`worker.queue` reads its candidates, then writes one `requested` row per posting, each
+committed on its own, with nothing holding the read and the writes together. Two presses
+at the same moment - two tabs, or a press and `vedetta ai-review --queue N --apply` - can
+read the same candidates before either writes, and queue each of those postings twice.
+Nothing in `drain` skips a posting reviewed since its row was queued, so as the code
+reads, the second row is a second model call on the same words (not measured). "Try
+again" does not have this: `store.retry` checks and writes in one transaction. The same
+shape would close this one.
+
+### D43 — No POST route of the interface carries a token against cross-site requests **open, recorded 2026-12-21, not built**
+
+None of the interface's POST routes (`vedetta/web/app.py`, `vedetta/web/review_page.py`)
+carries a token or checks where the request came from, so a page on another site, opened
+in a browser that can reach the interface, can submit a form to any of them. That was
+already true of triage, Run, relabel, the saved views and the configuration editors. For
+the optional AI review it is spending, which D39 leaves to whoever can reach the
+interface and this extends to whoever can make that browser send a form: each forged
+"Try again" costs at most one attempt, each forged "Queue 25 older" queues up to 25
+postings. A forged save of `/config/review` can also point `provider.url` at another
+host: with no key configured the adverts and the brief are sent there; with a key the
+pin refuses every request (`vedetta/review/providers.py`). Options: a token in every form, or refusing a POST whose `Origin` names
+another site.
+
+### D44 — The worker's record of the attempts it opened is shared by the whole process **open, latent, recorded 2026-12-21, not built**
+
+`_OPENED` in `vedetta/review/worker.py` holds the ids of the attempts this process opened
+and has not finished, and every cycle's `_close_tracked` closes any still open as
+`interrupted`. It is one set for the process, not one per thread. Today only the
+worker's thread works attempts inside the interface's process - the page's buttons write
+rows and send nothing, and `--drain` and `--retry` run in a process of their own - so
+nothing meets it. If a second thread of that process ever worked an attempt, the
+worker's next cycle would close it under that thread, as D41 describes for another
+process. Keying the record by the thread that opened each attempt would close it.
 
 ## Deliberately not doing
 
@@ -2431,5 +2543,5 @@ be created again; that window is the time between two calls, and was not measure
 | Authentication on the interface | Unnecessary while it is reachable only through the tailnet, which is already authenticated. Needed the moment it binds to the LAN. |
 | Automatic application / autofill | What Simplify does. Out of scope by design: the tool notices, the human decides and acts. |
 | Scraping aggregators or social networks | ADR-0005, plus a standing rule against automating one particular network. |
-| A fit score from a model | ADR-0006. A label can be argued with; a score has to be trusted. |
+| A fit score from a model on the list or in the digest | ADR-0006, amended by ADR-0018. A label can be argued with; a score on the list has to be trusted. What exists instead is optional and off by default: a score and a recommendation on a page of their own and nowhere else, added up by visible arithmetic from marks each shown with the advert's words where it has them (ADR-0018). |
 | Kanban drag-and-drop | The stages are worth stealing (B6); the drag interaction is not, and it would need keyboard alternatives for no real gain. |

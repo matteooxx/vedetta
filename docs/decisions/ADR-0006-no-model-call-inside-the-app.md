@@ -2,6 +2,7 @@
 
 **Date:** 2026-10-06
 **Status:** Accepted
+**Amended by:** ADR-0014, ADR-0018
 
 ## Context
 
@@ -57,3 +58,13 @@ workflow was caused by trusting a filter.
   question 4 with "none".
 - If labelling later proves insufficient, the right next step is to prepare
   material for the assistant more deliberately — not to put a model in the loop.
+
+## Amendment
+
+**2026-11-30.** The decision stands for the run, the digest and the postings list: "It
+does not call a language model" continues to hold for all three. ADR-0018 permits an
+optional review beside them, off unless the reader switches it on: a model marks a
+posting against criteria the reader wrote, on a page of its own, and nothing it produces
+orders, filters, labels or annotates the list, the digest or any other page. The call
+is made by a thread of the interface process or by a person at a terminal, never by the
+run. The credential answer is now "none unless the reader adds one".

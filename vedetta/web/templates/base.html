@@ -290,6 +290,13 @@ a.tag:hover{background:var(--accent-soft)}
        {%- if active == 'insights' %} class="on" aria-current="page"{% endif %}>Signals</a>
     <a href="{{ url_for('sources') }}"
        {%- if active == 'sources' %} class="on" aria-current="page"{% endif %}>Sources</a>
+    {#- The review's page, offered only when `review.yaml` enables it or has problems
+        to report (`review_nav` in app.py). Written so that with the link absent not
+        one byte differs from the navigation of an installation without the review. -#}
+    {% if review_link %}
+    <a href="{{ url_for('review_page.page') }}"
+       {%- if active == 'review' %} class="on" aria-current="page"{% endif %}>AI review</a>
+    {%- endif %}
     <a href="{{ url_for('config_edit', name='profile') }}"
        {%- if active == 'config' %} class="on" aria-current="page"{% endif %}>Configuration</a>
   </nav>

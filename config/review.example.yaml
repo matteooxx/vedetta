@@ -1,0 +1,155 @@
+# Vedetta's optional AI review (ADR-0018). Copy to review.yaml and edit. This example
+# does not count: while review.yaml does not exist the review is off, whatever this
+# file says, and the program never reads this file in its place.
+#
+# The review reads each workable posting against a brief and a list of criteria you
+# write here, and shows its marks on a page of its own. It never changes what the
+# digest says, which postings are workable, or anything on the postings page.
+#
+# What is sent to the model: the fixed instructions (public, in the program's
+# code), the `brief` and `criteria` you write in this file, and each posting's
+# title, location and stored text if it has any, up to the `limits.max_advert_chars`
+# limit - together with the request settings under `provider` below, such as the
+# model's name, and anything you put in `extra`, which is sent exactly as written.
+# Nothing from profile.yaml is sent, nor the rules, the watchlist, the labels, your
+# triage or its notes, or the posting's URL: the review package never reads them.
+#
+# review.yaml is never committed: it holds your own description of what you want.
+
+# Off until you switch it on. Switching it on with the file half-written is refused:
+# it needs a dialect, an address, a model, the model's context size, whether that
+# model is hosted, a brief and at least one criterion. Switching it on takes effect
+# when the interface is next restarted. Switching it off stops the interface's own
+# reviews at its next cycle, after the one already in flight, which runs to its end
+# and is paid for; a `vedetta ai-review --drain` already running read this file when
+# it started and is not stopped (ADR-0018 A7).
+enabled: false
+
+# Where the reviews are sent, and how to talk to the model there.
+#
+# No key, token or password belongs in this file. The interface edits it in a
+# browser with no login in front of it, so anything written here can be read by
+# anyone who can open the page. A key named like a credential - api_key, x-api-key,
+# token, password, secret, authorization and the like - is refused wherever it
+# appears, `extra` below included, and so is an address with user:password@ in it.
+# A hosted model's key lives in the environment variable
+# VEDETTA_AI_API_KEY, or in an owner-only file named by VEDETTA_AI_API_KEY_FILE,
+# and it is pinned with VEDETTA_AI_API_HOST: the key is only sent when that host
+# equals the host in `url` below, so editing the address in a browser cannot
+# redirect the key elsewhere.
+provider:
+  # The kind of server at `url`: ollama for an Ollama server, openai for OpenAI or
+  # any server that copies its interface, anthropic for Anthropic. With the wrong
+  # one the server does not understand the requests, and nothing is reviewed.
+  #
+  # Written out here, and required once `enabled` is true: it is not filled in for
+  # you. A request with no dialect is refused rather than guessed at, so leaving this
+  # line out would be a file that saves and then refuses every request.
+  dialect: ollama            # ollama | openai | anthropic
+  # The address of the model's server, starting with http:// or https://. Empty on
+  # purpose: there is no address that would be right for everyone, and one that
+  # looks right and is not fails on every request.
+  #
+  # Vedetta usually runs in a container, and localhost inside a container is the
+  # container itself. A model running elsewhere on the same machine is NOT at
+  # localhost from in here: use the address the container can reach it by.
+  url: ""
+  # The model's name exactly as the server knows it. A name the server does not
+  # have is an error on every request.
+  model: ""
+  # false: the model runs on your own network, and nothing is sent unless the
+  # address resolves to one that is not on the public internet. true: a service
+  # on the internet, which must be reached over https. Once `enabled` is true
+  # this has no default - you must say which, because it decides where your
+  # brief and the adverts may go.
+  hosted: false
+  # How much text, in tokens, the model is run with room for: question and answer
+  # together. A request larger than that is not handled the same way everywhere:
+  # some servers refuse it, and some cut part of it without saying so. That is why
+  # a configuration whose requests could not fit is refused when you save it.
+  #
+  # Left out on purpose, like `url` and `model`: once `enabled` is true it has no
+  # default and must be written. It must match the model and the machine it runs on;
+  # with the ollama dialect it is also sent to the server, so it must be a context
+  # the machine can hold. Look it up rather than copying the number below.
+  #
+  # context_tokens: 8192
+
+  # The longest answer allowed, in tokens. Too small and answers are cut off and
+  # recorded as such; every token here is a token the advert cannot use.
+  #
+  # **2560 is the most this program accepts here, and raising it past that is
+  # refused when you save.** It reads back a bounded reply - 8192 bytes - because
+  # the reply is parsed by the same process that serves the pages, and parsing a
+  # long reply made of nothing but '{' costs seconds of it: measured at about one
+  # second for the first such reply after a restart and about eight for later ones
+  # in a process that has been up a while, and over two minutes for a reply four
+  # times the size of the cap.
+  # 2560 tokens is what fits under that bound at three characters a token with room
+  # for the envelope the server wraps the answer in. An answer longer than that
+  # would be cut off unread, so the configuration is refused instead.
+  max_output_tokens: 900
+  # How long one review may take, in seconds, before it is given up. A small model
+  # on a busy machine can be slow; too short and every review times out.
+  timeout_seconds: 600
+  # Parameters added to every request as they are, for a server that needs one the
+  # program does not send, or rejects one it does. A key set to null removes that
+  # parameter. A typo here is sent to the server as written, because this program
+  # does not know what your server accepts.
+  #
+  # Three things here ARE checked, and each is refused when you save:
+  #   - a key named like a credential - api_key, token, password and the like - as
+  #     everywhere else in this file;
+  #   - messages, system, model and stream, set or null. Those four are not
+  #     parameters of the request, they are the request: they carry the
+  #     instructions, your brief and criteria, and the advert. Replacing one would
+  #     make the preview of a request, and what a stored review says was sent, both
+  #     untrue;
+  #   - an answer limit above the 2560 stated above, wherever it is
+  #     written: `max_tokens`, `max_completion_tokens`, or `options.num_predict` for
+  #     the ollama dialect. Writing it here is the same request as writing it above,
+  #     so it meets the same bound.
+  extra: {}
+
+limits:
+  # How many reviews the program may send to the model by itself in one day (UTC);
+  # one that fails to reach the model is not counted. It bounds that automatic path
+  # only: postings a person asks for, from the review page or the command line, are
+  # not counted against it and are reviewed even when the day's allowance is spent.
+  # So it is not the most postings reviewed in a day, nor a limit on what the review
+  # spends (ADR-0018 A7).
+  daily: 40
+  # How many characters of an advert are sent. A longer advert is cut here, by
+  # this program, and the page says how much was read; raising it makes every
+  # request bigger, which `context_tokens` must still have room for.
+  max_advert_chars: 16000
+
+# The work you are looking for, in your own words: the kind of role, what the days
+# consist of, what you will not do. Every criterion below is read in its light.
+# Write several lines with `brief: |` followed by indented text. Required before
+# `enabled` can be true.
+brief: ""
+
+# The questions the model answers about every advert. For each one it says met,
+# partly, not met or unstated, and quotes the advert's own words; a mark whose quote
+# is not really in the advert counts as unstated.
+#
+# Phrase each one so that `met` is good for you: "Is it open to someone with my
+# experience?", not "Does it require more experience than I have?".
+#
+#   id      a short name, shown beside the mark; unique, ignoring case
+#   weight  how much it counts in the score: a positive number, such as 1, 2 or 3
+#   must    optional, true or false: a checked "not met" here is enough on its own
+#           to make a posting not recommended
+#   ask     the question itself
+#
+# criteria:
+#   - { id: work,  weight: 3, ask: "Is the day-to-day work the kind described above?" }
+#   - { id: level, weight: 3, must: true, ask: "Is it open to someone with my experience?" }
+criteria: []
+
+# The bar, from 0 to 100. A posting with a checked "not met" is not recommended when
+# even its best case - every unstated mark counted as met - falls below this number.
+# Everything else is recommended. Changing it takes effect at once, with no new
+# review.
+recommend_at: 60

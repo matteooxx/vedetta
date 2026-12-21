@@ -65,8 +65,8 @@ from .myplatform import MyPlatformAdapter
 ```
 
 Nothing else is edited. The docstring says it (`__init__.py:3-4`) and the readers confirm
-it: the runner (`run.py:186`), the watchlist validator (`configstore.py:126-128`,
-`configstore.py:186`, `configstore.py:450`) and the watchlist sync (`config.py:121`,
+it: the runner (`run.py:186`), the watchlist validator (`configstore.py:130-132`,
+`configstore.py:190`, `configstore.py:501`) and the watchlist sync (`config.py:121`,
 `config.py:160`) all read
 that one dictionary. **Never copy or rebuild it** (`__init__.py:6-10`); a test fails if
 `run.ADAPTERS` or `configstore.ADAPTERS` stops being the same object
@@ -85,11 +85,11 @@ adapter with no keys of its own declares nothing and inherits the base's.
 If you do not declare it:
 
 - the watchlist refuses the key on save. A key no adapter declares is an unknown key
-  (`configstore.py:205-228`); a key some *other* adapter declares is refused on your
-  platform by name (`configstore.py:411`, `435-463`, test `tests/test_configstore.py:120-130`);
+  (`configstore.py:234-259`); a key some *other* adapter declares is refused on your
+  platform by name (`configstore.py:462`, `486-514`, test `tests/test_configstore.py:120-130`);
 - and it would not reach `fetch` anyway: sync stores only the declared parameters
   (`config.py:161-163`), as JSON in `source.params` (`db.py:46-49`), and `source_dict`
-  spreads them back (`db.py:292-310`). `job_url_pattern` and `job_url_exclude` are the two
+  spreads them back (`db.py:374-392`). `job_url_pattern` and `job_url_exclude` are the two
   declared parameters that have a column of their own (`config.py:124-126`).
 
 Declared parameters are also covered by `tests/test_source_params.py:64-76` and `:235-236`,
@@ -240,7 +240,7 @@ it already gets.
   never removes a source that is already in the database, so a shorter watchlist on a
   copy of the database does not shorten the run.
 - **Replay:** `vedetta replay DIR`. It runs the **current** adapters on the recorded
-  answers, with no network and no database (`cli.py:501-514`), and says per source
+  answers, with no network and no database (`cli.py:506-519`), and says per source
   `identical`, `differs` (with the lines that differ, and any recorded request the
   adapter no longer asks for) or `not replayable` (`capture.py:347`, `:501-521`). Workday
   turns "Posted 3 days ago" into a date counted from the day it runs, so on a day other
@@ -248,17 +248,17 @@ it already gets.
   says `identical except fields not comparable` (`capture.py:75`, `:504-521`). The exit
   status is 0 only if every source is `identical`.
 - **Guard:** `vedetta replay DIR --guard` also evaluates `boundary.check` on each replayed
-  poll (`cli.py:511-537`): sources it would refuse (R1, R2) and sources it would record
+  poll (`cli.py:516-542`): sources it would refuse (R1, R2) and sources it would record
   `partial` (R3), each on a line of its own; any of them makes the exit status 1. R4
   is reported as not evaluated, because it reads the database
-  (`cli.py:525-528`). A poll the guard refused during `--record` keeps the adapter's own
+  (`cli.py:530-533`). A poll the guard refused during `--record` keeps the adapter's own
   output in its capture, with the refusal beside it, so a later repair can be proven on
   it (`run.py:258-265`, `capture.py:291`).
 - **Where captures live, and that they are never committed.** A capture holds real
   employer data: every request and response of a poll, and what the adapter made of
   them. They are kept on the PC, **outside the repository**. `run --record` refuses a
-  directory inside the project root (`cli.py:85-89`), and one it cannot write to or that
-  already holds captures, before anything is polled (`cli.py:92-95`,
+  directory inside the project root (`cli.py:90-94`), and one it cannot write to or that
+  already holds captures, before anything is polled (`cli.py:97-100`,
   `capture.py:307-340`). That refusal is a convenience, not the protection: under Docker
   the only root the program knows is the container's. The protection is the
   `.gitignore` rule `*.vedetta-capture.json` (`.gitignore:104`), because every file
@@ -411,7 +411,7 @@ copy (not visible in this repository):
    `endpoint` is not read, so it may stay as the board's `/careers` page for the human.
 3. Nothing a sitemap reads: once the adapter is registered the watchlist editor refuses
    `job_url_pattern`, `language` and the other sitemap keys on this source, by name
-   (`configstore.py:435-463`), and sync drops them (`config.py:160-163`). Read the entry
+   (`configstore.py:486-514`), and sync drops them (`config.py:160-163`). Read the entry
    before the next save.
 4. **`verified_on`**, after a trial on a copy of the data with `--stdout` (runbook
    section 2.3) shows real postings. The trial is done (2026-12-09): 2,120 postings

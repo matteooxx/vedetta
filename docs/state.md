@@ -83,7 +83,7 @@ posting IDs and publication dates, so no headless browser is needed. Evidence in
 | 0003 | Language: English for documents, Italian for conversation |
 | 0004 | Design method: A → B → E → D, with C in reserve |
 | 0005 | Sources: employer careers pages only in the first release, via per-platform adapters |
-| 0006 | The app labels deterministically; no model call inside it, and no fit verdict |
+| 0006 | The app labels deterministically; no model call inside it, and no fit verdict. Amended by 0018 |
 | 0007 | Existing trackers are read one-way; the app never writes to them |
 | 0008 | One email digest per day at a fixed hour; silent first run; nothing ever hidden |
 | 0009 | The project is named **Vedetta** — the lookout who sights and signals, and does not decide |
@@ -92,9 +92,10 @@ posting IDs and publication dates, so no headless browser is needed. Evidence in
 | 0011 | `ats-scrapers` is a reference implementation and discovery aid, not a dependency |
 | 0012 | **Redundant by design** — every technique runs, disagreements are surfaced, silence is impossible |
 | 0013 | **Generic from the first line** — mechanism in code, the case in configuration; publishable |
-| 0014 | The server is the only host; AI is an optional external worker. Amends ADR-0006 |
+| 0014 | The server is the only host; AI is an optional external worker. Amends ADR-0006; amended by 0018 |
 | 0015 | The PC copy is temporary; the server becomes the only home. Supersedes part of ADR-0002 |
 | 0017 | Published under MIT with the documents; pushed from the server by a deploy key; nothing publishes automatically |
+| 0018 | An optional AI review on a page of its own: the model marks, the code adds up. Amends 0006 and 0014. Built, not deployed; off unless `config/review.yaml` exists and switches it on |
 | 0019 | Per-source identification: honest User-Agent by default, a browser string only where a source names it, always on the record. Built and deployed 2026-12-09; enabled on no source |
 | 0020 | No second translation layer: `RawPosting` is the layer; a loud boundary and record-and-replay are built instead. Built; deployed 2026-12-09 |
 | 0021 | Agents operate Vedetta through `vedetta api v1`, a versioned JSON command group reached only through a gate on the host; Phase 1 is the read contract (`agent-interface.md`). Accepted 2026-12-15; being built in the repository, not installed; conditional on E1, not confirmed |
@@ -125,7 +126,7 @@ the EU directive is not live on any European portal yet.
 
 
 `improvements-backlog.md` holds the proposed improvements in priority order (the B and C
-series, and the D series found since, to D36). Six adapters are written — Greenhouse,
+series, and the D series found since, to D44). Six adapters are written — Greenhouse,
 sitemap, SmartRecruiters, Workday, Ashby and Eightfold - all six in production as of 2026-12-09. As of 2026-10-09, four of them were in use,
 covering 36 confirmed sources across 39 employers; the current count is not in the
 repository. As of that date, next were **B2b** (country-less schema.org
@@ -137,7 +138,7 @@ request-volume reasons.
 
 1. **Nothing is blocked.** Mail needed no credential in the end: the digest is
    delivered through the machine's own mail configuration, which already works and
-   already sends the server's alerts. The application holds no secret of any kind —
+   already sends the server's alerts. The mail path holds no secret of any kind —
    nothing to create, rotate or leak.
 2. **Three queued digests are waiting for the next scheduled run** to deliver them:
    runs 18 and 19, rebuilt after the fact because they were never reported, and run 20,

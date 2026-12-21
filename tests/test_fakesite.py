@@ -6,9 +6,10 @@ gets a test here, and each test a mutant in `tests/mutations/sitemap_fetch.toml`
 
 H1-H4 are the four layers (closed world, socket guard, every adapter's client served
 and identified, a client that bypasses `Adapter.client()` caught), and H7 the run-time
-guard that keeps any other `site` from reaching a test; X1-X4 cover the rest of the
-contract (clock, ceiling, robots default, transport errors) with the same discipline,
-X5-X9 the fixture's own teardown.
+guard that keeps any other `site` from reaching a test, H8 the one exemption from the
+network block (numeric 127.0.0.1, for a test marked `loopback`); X1-X4 cover the rest
+of the contract (clock, ceiling, robots default, transport errors) with the same
+discipline, X5-X9 the fixture's own teardown.
 
 H6, the check that every mutant's anchor still occurs exactly once in its file, is
 not here: it lives in `tests/mutations/check_anchors.py`, which the normal suite does
@@ -669,6 +670,77 @@ def test_h7_guard_blocks_the_network_before_any_fixture(feed_run):
     assert ("fakesite guard: the network was reached (socket.getaddrinfo) outside "
             "the `site` fixture") in text, text
     assert set(feed_run["reports"]) == {FEED_NODE}, sorted(feed_run["reports"])
+
+
+# -- H8: the `loopback` marker lets through numeric 127.0.0.1 and nothing else --
+
+# Run here and not in a generated project: the exemption is a property of the network
+# block this very module runs under, and the mutants change that block in place.
+
+@pytest.fixture()
+def loopback_at_setup():
+    """What numeric loopback does at a test's setup, which is outside its call."""
+    try:
+        socket.getaddrinfo("127.0.0.1", 9)
+    except Failed:
+        return "refused"
+    return "reached"
+
+
+@pytest.mark.loopback
+def test_h8_a_marked_test_reaches_a_server_on_numeric_loopback(loopback_at_setup):
+    assert loopback_at_setup == "refused"  # its fixtures get no exemption
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(2)
+    server.settimeout(2.0)
+    port = server.getsockname()[1]
+    client = probe = None
+    try:
+        assert socket.getaddrinfo("127.0.0.1", port, socket.AF_INET,
+                                  socket.SOCK_STREAM)[0][4] == ("127.0.0.1", port)
+        client = socket.create_connection(("127.0.0.1", port), timeout=2.0)
+        server.accept()[0].close()
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        probe.settimeout(2.0)
+        assert probe.connect_ex(("127.0.0.1", port)) == 0
+        server.accept()[0].close()
+    finally:
+        for sock in (client, probe, server):
+            if sock is not None:
+                sock.close()
+
+
+# Each refused address is tried on a socket that is already CLOSED: the block must
+# refuse it before the real call, and if it ever let one through, the real call fails
+# on the closed socket (OSError, not the guard's failure) without sending a packet.
+@pytest.mark.loopback
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.2", "10.0.0.1", "::1"])
+def test_h8_a_marked_test_is_still_refused_every_other_address(host):
+    with pytest.raises(Failed, match=r"\(socket\.getaddrinfo\) outside"):
+        socket.getaddrinfo(host, 9)
+    ipv6 = ":" in host
+    sock = socket.socket(socket.AF_INET6 if ipv6 else socket.AF_INET)
+    sock.close()
+    address = (host, 9, 0, 0) if ipv6 else (host, 9)
+    with pytest.raises(Failed, match=r"\(socket\.socket\.connect\) outside"):
+        sock.connect(address)
+    with pytest.raises(Failed, match=r"\(socket\.socket\.connect_ex\) outside"):
+        sock.connect_ex(address)
+
+
+def test_h8_an_unmarked_test_is_refused_numeric_loopback(loopback_at_setup):
+    """Defined after the marked tests, so its setup also shows that their exemption
+    ended with their call."""
+    assert loopback_at_setup == "refused"
+    with pytest.raises(Failed, match=r"\(socket\.getaddrinfo\) outside"):
+        socket.getaddrinfo("127.0.0.1", 9)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.close()
+    with pytest.raises(Failed, match=r"\(socket\.socket\.connect\) outside"):
+        sock.connect(("127.0.0.1", 9))
+    with pytest.raises(Failed, match=r"\(socket\.socket\.connect_ex\) outside"):
+        sock.connect_ex(("127.0.0.1", 9))
 
 
 # -- X1-X4: the rest of the contract -----------------------------------------

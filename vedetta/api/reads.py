@@ -468,7 +468,7 @@ def posting(db_path, posting_id, *, text: bool = False) -> dict:
 # - `rebuild.report_for` only selects; `dispatch.compose` only renders. What
 #   `vedetta digest --run N` does after them, `dispatch.dispatch`, is the part that
 #   queues, sends and marks a digest sent, and it is not called here.
-# - `configstore.read` reads one file of the four in `configstore.EDITABLE`.
+# - `configstore.read` reads one file of the four in `CONFIG_NAMES` below.
 # - `configstore.validate` parses and checks the candidate text, and `predict` reads
 #   the open postings: together the body of the web interface's Check
 #   (`_check_config`, inside `web.app.create_app`), which is a closure opening the
@@ -487,7 +487,13 @@ def posting(db_path, posting_id, *, text: bool = False) -> dict:
 
 # The digest of a configuration file is `configstore`'s, the one the web interface
 # shows and a later `config-save --expected` is checked against.
-CONFIG_NAMES = configstore.EDITABLE
+#
+# The four files of the contract (section 6 of docs/agent-interface.md), written out
+# rather than read from `configstore.EDITABLE`. That list also carries `review`, the
+# optional AI review's file, which the agent interface never exposes, enabled or not
+# (docs/agent-interface.md, section 6): `config review` and `config-check review` are
+# `bad_request`, as any name outside these four, and the refusal names these four.
+CONFIG_NAMES = ("profile", "watchlist", "rules", "settings")
 
 
 def _config_name(name) -> str:

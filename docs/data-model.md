@@ -22,11 +22,20 @@
 > three are that orphan table, its index and its autoindex. The repository keeps both
 > schemas frozen as test fixtures (`tests/fixtures/schema_ae75d5e.sql`,
 > `tests/fixtures/schema_prod_20261112.sql`, the second "read from sqlite_master on
-> 2026-11-12": `tests/test_migrate_existing_db.py:20-24`). I loaded each into an in-memory
+> 2026-11-12": `tests/test_migrate_existing_db.py:20-25`). I loaded each into an in-memory
 > SQLite: 33 and 36 objects, the extra three named `mail_observation`,
 > `mail_observation_open` and `sqlite_autoindex_mail_observation_1`. The live read itself is
 > step 0.5's and is not repeated here. Since P4 the shipped schema has 34 objects (16 tables
 > and 18 indexes, counted the same way), the new one being `posting_text`.
+>
+> **And since ADR-0018 it has 42: 19 tables, 21 indexes and the first 2 triggers this
+> schema has ever had.** Counted the same way, by loading `db.SCHEMA` into an in-memory
+> SQLite and reading `sqlite_master` (2026-12-21). The eight new objects are the three
+> tables of the optional AI review, described in their own section below, the index
+> `ai_review_posting`, the two autoindexes SQLite makes for the two `TEXT PRIMARY KEY`
+> columns, and the two triggers that refuse a rewrite or a replacement of a finished
+> attempt. The sentence above is left as it was written: it was true of P4, and a record
+> that is rewritten each time it goes stale is no record.
 >
 > The event storming below needed no revision, which is the part worth noticing: the
 > sixteen domain events in time order survived implementation unchanged.
@@ -261,10 +270,10 @@ authority. Two things arrived in Phase 2 that it does not show.
 
 **`source.params`**, a nullable `TEXT` column holding a JSON object: the source keys the
 platform's adapter declares in `Adapter.params` that have no column of their own
-(`vedetta/db.py:46-49`; added to existing databases by `MIGRATIONS`, `db.py:262-264`).
+(`vedetta/db.py:46-49`; added to existing databases by `MIGRATIONS`, `db.py:344-346`).
 `sync_watchlist` writes it, `NULL` when there are none (`vedetta/config.py:162-163`,
 `:186`), and `source_dict` spreads it back into the dict `fetch` receives, refusing a stored
-key that collides with another field of the row (`db.py:292-310`). `job_url_pattern` and
+key that collides with another field of the row (`db.py:374-392`). `job_url_pattern` and
 `job_url_exclude` stay columns of their own (`config.py:124-126`).
 
 **`posting_text`**, one row per posting: `posting_id` (primary key, references `posting`,
@@ -292,7 +301,7 @@ writes neither `posting.location` nor `posting.location_norm`: those belong to
 
 The SQL above is not amended; `vedetta/db.py` is. What it holds that the SQL does not,
 as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
-(`db.py:256-274`), some in `CREATE TABLE`:
+(`db.py:338-356`), some in `CREATE TABLE`:
 
 - **`source_poll.outcome` has four values, not three: `ok`, `empty`, `partial`, `error`.**
   `partial` means the platform answered and the postings are usable, but the listing was
@@ -322,6 +331,93 @@ as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
 
 Tables that exist and are not above: `run_event`, `posting_text`, `posting_place`,
 `posting_skill`, `place_meta`, `triage_event` (sixteen in all, the header counts them).
+
+### Three tables after the design (the optional AI review, ADR-0018)
+
+Additive, and `vedetta/db.py` is still the authority — these are described here because
+a reader of this file would otherwise meet three tables it never mentions, which bring
+the count to nineteen. They are written **only** through `vedetta/review/store.py`, whose
+connection installs a SQLite authorizer that refuses an INSERT, UPDATE or DELETE on every
+other table, every DDL statement, `ATTACH`, and every PRAGMA that assigns. So a wrong
+UPDATE in the review, or in anything holding that connection, raises instead of reaching
+`posting` or `triage`: the reader's triage decisions cannot be rewritten by a bug in a
+feature that is meant to be optional.
+
+None of the three appears in `MIGRATIONS`, and that is not an oversight.
+`CREATE TABLE IF NOT EXISTS` creates a table on a database that already exists as
+readily as on an empty one; `MIGRATIONS` exists for a new **column** on a table that is
+already there, which `IF NOT EXISTS` would silently skip. The three tables are created
+on every installation, whether or not the review is ever switched on, so `objects` in
+`/health` and in `vedetta api v1 check` counts them (42 on a fresh database); they stay
+empty while the review is off.
+
+**`ai_review`** — one row per attempt, **failures included**, because an attempt with no
+row would be silence. `outcome` is `requested` or `running` while it is open, and then
+one of `ok`, `unreadable`, `cut_off`, `input_cut`, `timeout`, `interrupted`,
+`unreachable`, `refused`, `busy`, `misconfigured` or `cancelled`. The split between
+those last groups is the whole retry policy: a failure *of the posting* counts towards
+the three that retire it (ADR-0018, A2), a failure *of the endpoint* counts for nothing —
+a model that could not be reached has said nothing about the advert — and `cancelled`
+counts as neither, because nothing was sent. `trigger` is `new`, `backlog` or `reader`;
+a person's "Try again" on a retired posting opens a `reader` row (A8). The row also
+keeps what was asked (`asked`, a JSON snapshot of the brief, criteria, weights and
+threshold) and what came back (`marks`, `reply`, the token counts, `model_reported` as
+the **server** named it, not as the configuration did).
+
+**`ai_state`** — key, value, timestamp. Six keys live in it: the baseline run id that
+stops switching the feature on from reviewing the whole history (`baseline`), the
+one-call-at-a-time lease (`lease`), the endpoint's backoff (`backoff`), and the
+worker's last cycle and last error with its time (`worker-cycle`, `worker-error`,
+`worker-error-at`).
+
+**`ai_input`** — the advert block **as sent**, content-addressed: `hash` is the primary
+key, so there is **one row per distinct block and not one per attempt**; three attempts
+on the same advert share one row. It is **never pruned**: nothing in the review deletes
+from it, and it is what makes a stored review's quotations checkable a year later. The
+review's authorizer does allow a DELETE there; what protects a block some attempt points
+at is the foreign key from `ai_review.input_hash`, so on any connection opened by
+`db.connect`, which sets `PRAGMA foreign_keys=ON`, that block cannot be deleted - not by
+a mistake, and not by a future pruning job that has not thought about it. A block no
+attempt references can be.
+
+It exists because `reread-text` overwrites `posting_text` in place. Without it, the words
+a model was shown are gone as soon as that command runs, and a quotation could no longer
+be rechecked: guarantee G6 would rest on a flag stored at the time rather than on
+evidence anyone can re-derive.
+
+**Two hashes of one advert, and which decides what.** Substituting one for the other is
+the defect the docstring of `review/store.py` exists to prevent, so it is written here
+too:
+
+- **`uncut_hash`** — of the title, the location and the **whole stored text** — decides
+  **eligibility, staleness and coverage**. It does not move when
+  `limits.max_advert_chars` moves, which is the entire point: changing how much of an
+  advert is sent must re-review **nothing** automatically.
+- **`input_hash`** — of the block **as sent**, cut to that limit — decides **quote
+  verification** only, because a quotation is evidence against the bytes the model saw
+  and against nothing else. It is the key of `ai_input`.
+
+Compare `input_hash` where `uncut_hash` is meant and every advert longer than either
+limit becomes an automatic candidate for ever, re-reviewed on every cycle because of a
+configuration edit nobody connected to it.
+
+**Two triggers, which are the first in this schema.** They state one rule each, and they
+are two statements rather than one because a different mechanism defeats each:
+
+- `ai_review_never_rewritten`, BEFORE UPDATE: the only row an UPDATE may touch is one
+  still `requested` or `running`. In the trigger and not in a WHERE clause, so a
+  hand-written UPDATE through any connection is refused too.
+- `ai_review_never_replaced`, BEFORE INSERT: SQLite implements REPLACE as
+  delete-then-insert, so `INSERT OR REPLACE` naming an existing row fires **no** UPDATE
+  trigger at all and would overwrite a finished attempt with a forged one. A BEFORE
+  INSERT trigger runs before the conflict is resolved, so this one refuses first.
+
+There is deliberately **no** BEFORE DELETE trigger. Deleting an `ai_review` row is
+refused by the authorizer instead, on every row and not only a finished one, because a
+trigger would also fire on the `ON DELETE CASCADE` from `posting` — and so would stop the
+run deleting a posting, which is not the review's business to prevent. Clearing a queue
+writes the `cancelled` outcome rather than deleting the rows, so the record keeps what
+the reader asked for and then withdrew.
 
 ## Reconciliation
 

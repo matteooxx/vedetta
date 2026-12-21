@@ -18,7 +18,7 @@ repository is public (ADR-0013).
 
 a. **Nothing is tried against production.** Every trial is a run on a coherent copy of
    the database and the configuration, with `--stdout`, which prints the digest and
-   returns before anything is queued or sent (`cli.py:127-133`). A coherent copy of
+   returns before anything is queued or sent (`cli.py:132-138`). A coherent copy of
    the database is not a file copy: it runs in WAL mode (`db.py:18`), so the `-wal` file
    carries committed data. Copy with SQLite's own backup, which reads a consistent
    snapshot and is safe while the database is in use. Before any `run` on a copy, read the
@@ -76,7 +76,7 @@ Every source may also carry `identify_as` (`base.py:150`). Absent, it sends the 
 own User-Agent, which says what vedetta is (`DEFAULT_IDENTITY`, `base.py:60`); the
 browser profiles are for a source that refuses that, and are decided case by case under
 ADR-0019. The web interface's editor refuses, by name, a key nothing reads and a key the source's
-adapter does not read, when the watchlist is saved (`configstore.py:205-228`, `435-463`).
+adapter does not read, when the watchlist is saved (`configstore.py:234-259`, `486-514`).
 A file edited by hand is **not** checked: `init` and `run` sync it as it is and drop a key
 they do not know without a word (`config.py:160-163`). Check a hand-edited file before
 using it:
@@ -90,7 +90,7 @@ python -c "from vedetta import configstore; configstore.validate('watchlist', op
 The watchlist is `config/watchlist.yaml`; the shipped `config/watchlist.example.yaml` is
 the model. An employer is a `key`, a `display_name` and a list of `sources`; a source is
 `platform`, `identifier` and the keys above, and optionally `discovered_by`, `evidence`,
-`verified_on`, `verified_note` and `enabled` (`configstore.py:177-188`). Invented
+`verified_on`, `verified_note` and `enabled` (`configstore.py:181-191`). Invented
 example:
 
 ```yaml
@@ -106,19 +106,19 @@ employers:
 
 **`verified_on` is the line between stored and polled.** A source without it is written
 to the database and never polled; its employer is listed as not watched in the digest when it has no other enabled,
-verified source (`config.py:114-119`, `run.py:52-66`, `run.py:69-85`, `cli.py:55-68`). It is a date on
+verified source (`config.py:114-119`, `run.py:52-66`, `run.py:69-85`, `cli.py:60-73`). It is a date on
 which a human looked at real postings from the source and confirmed they belong to this
 employer - not a formality, because identifiers can resolve to the wrong company. Set it
 only after step 2.4 below, and say what you checked in `verified_note`. The Sources page
 of the web interface has a Sample button that fetches a few live postings so a human can
-read titles (`web/app.py:321-354`); it calls `fetch` outside `run.poll`, so the guard does
+read titles (`web/app.py:354-387`); it calls `fetch` outside `run.poll`, so the guard does
 not apply to it (backlog D30), and it is no substitute for the trial below.
 
 A source can also be added in the web interface: `/config/watchlist` is an editor for the
-same file, which validates before it saves (`web/app.py:396-443`,
-`configstore.py:47`). Either way the file is the single source of truth, and the database
+same file, which validates before it saves (`web/app.py:438-503`,
+`configstore.py:51`). Either way the file is the single source of truth, and the database
 is synced from it at the start of every `vedetta init` and `vedetta run`
-(`cli.py:58`, `cli.py:99`).
+(`cli.py:63`, `cli.py:104`).
 
 ### 2.3 The trial: one source, on a copy, recorded
 
@@ -141,7 +141,7 @@ copy of an existing database does **not** shorten the run. Two ways that do:
   ```
 
   `DIR` must be outside `TRIAL` (the program refuses a directory inside its root,
-  `cli.py:85-89`) and must be empty or new (`capture.py:307-340`). The first poll of a
+  `cli.py:90-94`) and must be empty or new (`capture.py:307-340`). The first poll of a
   source is a seeding poll (below), which is exactly what a new source will be in
   production. Rules and profile fall back to the example files in the config directory,
   or to nothing if the directory has none; for a trial that only reads postings that is
@@ -210,7 +210,7 @@ Before trusting the source, check:
   careers page shows, counted by hand once.
 - **`vedetta replay DIR --guard` reports the source as `identical` and the guard as
   `passes`**, with no refusal and no mark; `not evaluated` for field drift is expected,
-  because a replay has no database (`cli.py:525-528`).
+  because a replay has no database (`cli.py:530-533`).
 - **The second poll on the copy creates nothing.** Run it again, into a new directory
   (a directory that already holds a capture is refused, `capture.py:337-339`):
   `vedetta --root TRIAL --config-dir TRIAL/config run --record DIR2 --stdout`. The digest

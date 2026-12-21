@@ -32,6 +32,12 @@ from .. import triage as triage_mod
 from .. import db as db_mod
 from .. import run as run_mod
 from . import health as health_mod
+# The optional AI review's page and its hooks. Importing it imports **nothing** of
+# `vedetta.review`: neither it nor this file imports that package at module level,
+# because `app = create_app()` runs at import and one such import would make
+# /postings and /health stop answering on an installation where the review package
+# is broken or absent (guarantee G10 of ADR-0018).
+from . import review_page
 from ..runlock import LockLost, RunInProgress, acquire
 
 ROOT = Path(os.environ.get("VEDETTA_ROOT", "."))
@@ -210,6 +216,25 @@ def create_app() -> Flask:
             active = None
         return {"active_run": active}
 
+    @app.context_processor
+    def review_nav():
+        """Whether the navigation, and the Configuration page's tabs, offer the
+        optional AI review.
+
+        Only when `review_page.offered` says so: `review.yaml` exists **and** enables
+        the review or has problems to report (ADR-0018, A7). Its first step is a
+        `stat`, so with no `review.yaml` - the installation that never switched the
+        review on - nothing of the review is imported, nothing is opened, and the
+        templates render exactly what they rendered before the review existed. With
+        the package unimportable there is nothing to link to and no link; the
+        dashboard line says so.
+        """
+        try:
+            offer = review_page.offered(CONFIG_DIR) is not None
+        except Exception:
+            offer = False
+        return {"review_link": offer}
+
     # ------------------------------------------------------------------ dashboard
     @app.route("/")
     def dashboard():
@@ -261,11 +286,19 @@ def create_app() -> Flask:
             "version": __import__("vedetta").__version__,
         }
         conn.close()
+        # The optional AI review's one line. `glance` asks `review.yaml` with a `stat`
+        # first and never raises; this catches anything anyway, because a dashboard
+        # that fails over an optional feature is the defect the review's package
+        # boundary exists to prevent.
+        try:
+            review = review_page.glance(cfg, CONFIG_DIR, have_database)
+        except Exception:
+            review = None
         return render_template("dashboard.html", last=last, polls=polls,
                                counts=counts, unwatched=unwatched, cfg=cfg,
                                build=build, silent=silent,
                                silent_after=run_mod.SILENT_AFTER,
-                               unseen_view=unseen_view.as_params())
+                               unseen_view=unseen_view.as_params(), review=review)
 
     # ------------------------------------------------------------------- postings
     @app.route("/postings")
@@ -356,6 +389,15 @@ def create_app() -> Flask:
 
 
 
+    def _review_offered() -> bool:
+        """Whether the optional AI review's pieces are offered (`review_page.offered`);
+        False also when its package cannot be imported, since nothing of it can work
+        then."""
+        try:
+            return review_page.offered(CONFIG_DIR) is not None
+        except Exception:
+            return False
+
     def _prompt_context(name: str) -> dict:
         """The generator prompt for this file, or nothing for a file that has none."""
         if name not in prompts_mod.GENERATED:
@@ -397,6 +439,15 @@ def create_app() -> Flask:
     def config_edit(name: str):
         if name not in configstore.EDITABLE:
             abort(404)
+        # `review.yaml`'s editor is one of the optional AI review's pieces, so while
+        # the review is off it is not reachable (ADR-0018, A7): the same plain 404 as
+        # a name this interface does not edit, before any render, and with no
+        # `review.yaml` before any import of the review. It also means the editor
+        # never shows `review.example.yaml` as though it were the reader's file -
+        # `configstore.read` falls back to the example for a file that does not
+        # exist. Switching the review on is done on the host.
+        if name == "review" and not _review_offered():
+            abort(404)
         if request.method == "POST":
             text = request.form.get("text", "")
             expected = request.form.get("digest") or None
@@ -432,6 +483,15 @@ def create_app() -> Flask:
                 return render_template("config.html", name=name, text=text,
                                        digest=expected, conflict=None, path=None,
                                        is_example=False)
+            if name == "review" and not _review_offered():
+                # Saved with the review switched off: its editor is now a 404, so the
+                # reader is not sent to it.
+                flash(f"Saved {saved.path.name}. A timestamped backup was kept beside "
+                      f"it. The AI review is now switched off, so its page and this "
+                      f"editor are no longer offered; to switch it on again, set "
+                      f"'enabled: true' in config/review.yaml on the host and restart "
+                      f"the interface.", "ok")
+                return redirect(url_for("dashboard"))
             flash(f"Saved {saved.path.name}. A timestamped backup was kept beside it.",
                   "ok")
             return redirect(url_for("config_edit", name=name))
@@ -681,6 +741,13 @@ def create_app() -> Flask:
                 f"scheduled run, so past {STALE_AFTER_HOURS}h a delivery has failed")
         return (json.dumps(status), 200 if status.get("ok") else 503,
                 {"Content-Type": "application/json"})
+
+    # The optional AI review's page, in a module of its own. Registered whatever the
+    # configuration says, so that `url_for('review_page.page')` always resolves; each
+    # of its routes answers a plain 404 while the review is off. Nothing of the review
+    # is in `health()` above (ADR-0018, A7).
+    app.register_blueprint(review_page.blueprint(load_config, CONFIG_DIR,
+                                                 have_database))
 
     return app
 

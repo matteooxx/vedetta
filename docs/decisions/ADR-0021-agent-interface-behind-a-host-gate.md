@@ -30,10 +30,10 @@ unable to write. The contract itself is in [`../agent-interface.md`](../agent-in
 
 The web interface was the obvious place for agents and was read first. It has no
 authentication, and its POST routes act for whoever reaches them: a run
-(`vedetta/web/app.py:460-493`), a relabel (`app.py:555-571`), a configuration save
-(`app.py:396-437`). When this record was written, every page opened the database
-read-write in a context processor (`app.py:191-211`, through `db.connect`,
-`db.py:313-322`), and a deploy recreated it (until D36, which stops pages from
+(`vedetta/web/app.py:520-553`), a relabel (`app.py:615-631`), a configuration save
+(`app.py:438-497`). When this record was written, every page opened the database
+read-write in a context processor (`app.py:197-217`, through `db.connect`,
+`db.py:395-404`), and a deploy recreated it (until D36, which stops pages from
 creating the database).
 
 ## Decision
@@ -85,7 +85,7 @@ copy of the database. What stops that process from writing production:
 
 1. **The connection.** SQLite opens the file with `mode=ro` and the connection sets
    `PRAGMA query_only`. `db.connect` is never used on the read path, because it creates the
-   directory and the file and migrates the schema (`db.py:313-322`). A missing database is
+   directory and the file and migrates the schema (`db.py:395-404`). A missing database is
    answered `database_missing` and nothing is created.
 2. **The container.** `--network none`, a read-only root file system, every capability
    dropped, the image's unprivileged user, the configuration mounted read-only, and the

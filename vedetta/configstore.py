@@ -44,7 +44,11 @@ try:  # comment-preserving round trip, used only by the editor
 except Exception:  # pragma: no cover - the daily run never needs it
     _ruamel = None
 
-EDITABLE = ("profile", "watchlist", "rules", "settings")
+# The files the web interface's editor serves. `review` is the optional AI review's,
+# and its editor is offered only while the review is (ADR-0018, A7: `config_edit` in
+# `web/app.py`). The agent interface does not follow this list: its four names are
+# `CONFIG_NAMES` in `vedetta/api/reads.py`.
+EDITABLE = ("profile", "watchlist", "rules", "settings", "review")
 
 
 class ConfigError(ValueError):
@@ -185,6 +189,31 @@ KNOWN_KEYS = {
         "employers[].sources[].verified_note", "employers[].sources[].enabled",
         *(f"employers[].sources[].{name}" for name in _adapter_params()),
     },
+    # Read by vedetta/review/settings.py (validation) and by the review package
+    # itself. Never by config.load: see that module's docstring.
+    "review": {
+        "enabled",
+        "provider", "provider.dialect", "provider.url", "provider.model",
+        "provider.hosted", "provider.context_tokens", "provider.max_output_tokens",
+        "provider.timeout_seconds", "provider.extra",
+        "limits", "limits.daily", "limits.max_advert_chars",
+        "brief",
+        "criteria", "criteria[].id", "criteria[].weight", "criteria[].must",
+        "criteria[].ask",
+        "recommend_at",
+    },
+}
+
+# Subtrees whose keys nothing here can check, by file. The prefix itself is a known
+# key (it is in KNOWN_KEYS above); only what lies beneath it is skipped.
+#
+# `provider.extra` is merged into the body of every request to the model, and a key
+# set to null removes a parameter the program would otherwise send. Its keys are the
+# provider's, not this program's: they cover a server that needs a parameter, or
+# rejects one, without a code change. Checking them against a list would refuse the
+# very thing the key exists for. A key outside these subtrees is still refused.
+FREE_FORM = {
+    "review": ("provider.extra",),
 }
 
 
@@ -212,9 +241,13 @@ def unknown_keys(name: str, doc: dict) -> list[tuple[str, str | None]]:
     known = KNOWN_KEYS.get(name)
     if not known:
         return []
+    free = FREE_FORM.get(name, ())
     out: list[tuple[str, str | None]] = []
     for path in dict.fromkeys(key_paths(doc)):
         if path in known:
+            continue
+        if any(path == prefix or path.startswith(prefix + ".")
+               or path.startswith(prefix + "[]") for prefix in free):
             continue
         # Only report the shallowest unknown: a typo in a parent would otherwise
         # report every child under it as well.
@@ -241,6 +274,24 @@ def validate(name: str, text: str) -> dict:
     # message that does not say where the number went.
     if name == "profile":
         _refuse_moved_keys(doc)
+
+    # Imported here and not at the top of this module, on purpose: saving a saved view
+    # validates the whole settings file and must not be able to import the review
+    # package. A top-level import would make every save of profile, rules, watchlist
+    # or settings depend on vedetta.review being present and importable.
+    #
+    # Before the unknown-key check, like _refuse_moved_keys above, so a key written
+    # into this file is refused with a message saying where it belongs. A known
+    # consequence: an ENABLED file with a typo in a key name (`critera:`) is answered
+    # by the enabled-file complaint ("'criteria' is empty") rather than by "nothing
+    # reads this key". A DISABLED file with a typo - the common case while writing it -
+    # still gets the stray-key message. Do not "fix" this by reordering without
+    # keeping the credential refusal first.
+    if name == "review":
+        from .review.settings import problems as _review_problems  # lazy: see above
+        found = _review_problems(doc)
+        if found:
+            raise ConfigError("\n".join(found))
 
     strays = unknown_keys(name, doc)
     if strays:
