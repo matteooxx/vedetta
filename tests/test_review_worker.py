@@ -880,10 +880,6 @@ def test_importing_the_web_app_starts_no_thread(tmp_path, offline_config):
     assert "APP True" in done.stdout
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="the interface's entry point starts the review together with the review "
-           "page; until then `vedetta.web.__main__` does not call `worker.start`")
 @pytest.mark.parametrize("review_breaks", [True, False])
 def test_the_entry_point_serves_with_the_review_unimportable(
         tmp_path, offline_config, review_breaks):
@@ -917,6 +913,70 @@ def test_the_entry_point_serves_with_the_review_unimportable(
         assert "ImportError" in done.stderr
     else:
         assert "not started" not in done.stderr, done.stderr
+
+
+# What the entry point leaves behind, read from inside the fake `serve`: whether any
+# module of the review was imported, how many threads run, and whether the review
+# page was handed a live worker.
+DRIVER_SERVE_STATE = """
+fake = types.ModuleType("waitress")
+
+
+def serve(app, **kwargs):
+    from vedetta.web import review_page
+    loaded = sorted(m for m in sys.modules if m.split(".")[:2] == ["vedetta", "review"])
+    print("SERVED", flush=True)
+    print("REVIEW_MODULES %s" % ",".join(loaded), flush=True)
+    print("THREADS %d" % threading.active_count(), flush=True)
+    print("RUNNING %s" % review_page.worker_running(), flush=True)
+
+
+fake.serve = serve
+sys.modules["waitress"] = fake
+from vedetta.web.__main__ import main
+main()
+print("DONE", flush=True)
+"""
+
+
+@pytest.mark.parametrize("state", ["absent", "disabled", "broken"])
+def test_the_entry_point_starts_nothing_while_the_review_is_off(
+        tmp_path, offline_config, state):
+    """No thread for no `review.yaml`, for one that does not enable the review and
+    for one that cannot be used (ADR-0018, A7) - and with no `review.yaml` at all,
+    not one module of `vedetta.review` imported: the entry point asks with a `stat`
+    before anything else. A file that exists has to be loaded to say that it is off,
+    so for the other two the import is expected and only the thread is asserted."""
+    path = Path(offline_config) / "review.yaml"
+    if state == "disabled":
+        path.write_text(yaml.safe_dump(review_doc(enabled=False)), encoding="utf-8")
+    elif state == "broken":
+        path.write_text("criteria: [[[\n", encoding="utf-8")
+    done = _run_driver(DRIVER_SERVE_STATE, tmp_path, offline_config)
+
+    assert "SERVED" in done.stdout and "DONE" in done.stdout, (done.stdout,
+                                                                done.stderr)
+    assert "THREADS 1" in done.stdout, done.stdout
+    assert "RUNNING False" in done.stdout, done.stdout
+    if state == "absent":
+        assert "REVIEW_MODULES \n" in done.stdout, done.stdout
+    assert "Traceback" not in done.stderr, done.stderr
+    assert "not started" not in done.stderr, done.stderr
+
+
+def test_the_entry_point_hands_the_thread_it_started_to_the_review_page(
+        tmp_path, offline_config):
+    """With the review enabled the thread runs **and the page knows it does**: the
+    page and the dashboard line say "no worker is running in this interface" for as
+    long as `review_page.worker_running()` is false, so an entry point that started
+    the thread without handing it over would print that sentence on a working
+    installation for ever."""
+    (Path(offline_config) / "review.yaml").write_text(
+        yaml.safe_dump(review_doc()), encoding="utf-8")
+    done = _run_driver(DRIVER_SERVE_STATE, tmp_path, offline_config)
+    assert "THREADS 2" in done.stdout, done.stdout
+    assert "RUNNING True" in done.stdout, done.stdout
+    assert "Traceback" not in done.stderr, done.stderr
 
 
 # ---- the live-run guard and its three versions --------------------------------------

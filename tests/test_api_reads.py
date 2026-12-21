@@ -1214,7 +1214,7 @@ def test_digest_preview_of_a_run_that_does_not_exist_is_not_found(env):
 # --- config ---
 
 
-@pytest.mark.parametrize("name", list(configstore.EDITABLE))
+@pytest.mark.parametrize("name", list(reads.CONFIG_NAMES))
 def test_config_example_answers_the_shipped_example(env, name):
     answer = reads.config(env.config, name, example=True)
     with open(os.path.join(EXAMPLES, f"{name}.example.yaml"), encoding="utf-8") as f:
@@ -1223,6 +1223,33 @@ def test_config_example_answers_the_shipped_example(env, name):
     assert answer["digest"] == configstore.read(env.config, name, True).digest
     live = reads.config(env.config, name)
     assert live["is_example"] is False and sorted(live) == sorted(answer)
+
+
+@pytest.mark.parametrize("verb", ["config", "config-check"])
+def test_the_agent_interface_never_answers_for_the_review_file(env, verb):
+    """`review.yaml` is a file the web interface edits (`configstore.EDITABLE`) and
+    never one the agent interface answers for, enabled or not (ADR-0018): `config
+    review` and `config-check review` are refused exactly as a name the interface
+    has never heard of, and the refusal names the four files of section 6.
+
+    A live `review.yaml` that enables the review is written first, so the refusal
+    cannot come from there being no such file."""
+    (env.config / "review.yaml").write_text("enabled: true\n", encoding="utf-8")
+    text = "enabled: false\n"
+
+    def ask(name):
+        with pytest.raises(core.ApiError) as raised:
+            if verb == "config":
+                reads.config(env.config, name)
+            else:
+                reads.config_check(env.db, env.config, name, text)
+        return raised.value
+
+    review, unknown = ask("review"), ask("secrets")
+    assert review.code == "bad_request" == unknown.code
+    assert review.message == unknown.message == (
+        "NAME must be one of profile, watchlist, rules, settings")
+    assert "review" in configstore.EDITABLE, "the web interface's list moved"
 
 
 def test_config_without_a_live_file_answers_the_example(env):
@@ -1318,9 +1345,9 @@ def test_the_contract_records_the_effect_of_each_file(env):
     prose = _section_6()
     recorded = {name: sorted(re.findall(r"[a-z_]+", keys)) for name, keys in
                 re.findall(r"for `([a-z]+)`, `\{([a-z_, ]+)\}`", prose)}
-    assert sorted(recorded) == sorted(configstore.EDITABLE)
+    assert sorted(recorded) == sorted(reads.CONFIG_NAMES)
     candidates = _candidates(env)
-    for name in configstore.EDITABLE:
+    for name in reads.CONFIG_NAMES:
         effect = reads.config_check(env.db, env.config, name,
                                     candidates[name])["effect"]
         assert sorted(effect) == recorded[name], name

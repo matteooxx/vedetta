@@ -257,8 +257,9 @@ above: what is decided, and what is true of the code.
 **A8. A retired posting can be tried again, by a person, one posting at a time.** A2
 retires a posting from every path that picks candidates. The way back is a "Try again"
 button, shown on the review page beside every retired posting whose current text has no
-`ok` review: "Tried and failed" when the posting was never reviewed, "Reviewed, then the
-text changed" when its failures followed a review of other words. The button sends
+`ok` review and that has no `requested` or `running` row: "Tried and failed" when the
+posting was never reviewed, "Reviewed, then the text changed" when its failures followed
+a review of other words. The button sends
 `POST /ai-review/retry/<posting_id>`. The command line does the same with
 `vedetta ai-review --retry POSTING_ID`, a preview unless `--apply` is given.
 

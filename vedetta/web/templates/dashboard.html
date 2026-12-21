@@ -26,6 +26,12 @@ find out whether it ran and what it saw.</p>
   unaffected.
 </div>
 {% endif %}
+{#- The optional AI review's one line (`review_page.glance`), only when the review is
+    offered. Written so that without it not one byte of this page changes. -#}
+{% if review and review.show %}
+
+<p class="small {{ review.tone }}">{{ review.line }} <a href="{{ url_for('review_page.page') }}">The review page</a>.</p>
+{%- endif %}
 
 <h2>Last run</h2>
 {% if last %}

@@ -100,6 +100,9 @@ GET_PAGES = {
     "/config/settings": 200,
     "/config/profile/prompt.txt": 200,
     "/health": 503,
+    # The optional AI review's page, a plain 404 while it is off - and it is off
+    # here, with no review.yaml (ADR-0018, A7).
+    "/ai-review": 404,
 }
 
 

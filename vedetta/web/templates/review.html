@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+{% set active = 'review' %}
+{% block title %}AI review · Vedetta{% endblock %}
+
+{# One macro for every group, so that "Recommended" and "Not recommended" cannot end
+   up styled differently. They are the two groups a reader will act on, and making one
+   of them louder than the other would be this page putting its thumb on the scale. #}
+{% macro marks_table(r) %}
+<table>
+  <caption class="small muted">The arithmetic, mark by mark. A verified quote proves
+    those words are in the advert as it was sent — never that they justify the
+    mark.</caption>
+  <thead><tr>
+    <th scope="col">Criterion</th><th scope="col">Weight</th>
+    <th scope="col">The model's mark</th><th scope="col">Its quote</th>
+    <th scope="col">Points</th><th scope="col">At best</th>
+  </tr></thead>
+  <tbody>
+  {% for m in r.marks %}
+  <tr>
+    <td class="mono">{{ m.id }}{% if m.must %} <span class="tag blocking">must</span>{% endif %}</td>
+    <td class="mono">{{ m.weight }}</td>
+    <td>{{ m.given }}
+      {%- if m.verified %} <span class="tag positive">quote checked</span>
+      {%- elif m.given == 'unstated' %} <span class="tag info">nothing quoted</span>
+      {%- else %} <span class="tag warning">unsupported</span>{% endif %}</td>
+    <td class="small">
+      {%- if m.verified %}“{{ m.quote }}”
+      {%- elif m.given == 'unstated' %}<span class="muted">unstated: the model quoted
+        nothing, so this mark is valued as a silence</span>
+      {%- else %}<span class="muted">unsupported: the quotation was not found in the
+        bytes the model was sent, so this mark is valued as a silence and is not
+        treated as checked</span>{% endif %}
+      {%- if m.why %}
+      <br><span class="muted">The model's own words, unchecked by anything:
+        “{{ m.why }}”</span>
+      {%- endif %}
+    </td>
+    <td class="mono">{{ m.points }}</td>
+    <td class="mono">{{ m.best_points }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro review_detail(r) %}
+<div class="panel" style="margin-top:8px">
+  {% if r.error %}
+  <p class="small"><strong>This review is stored and its arithmetic could not be
+    recomputed, so no score is shown and none is guessed.</strong></p>
+  <p class="small muted mono">{{ r.error }}</p>
+  {% else %}
+  <p class="tags">
+    <span class="tag {{ 'positive' if r.verdict.recommended else 'warning' }}">{{
+      'Recommended' if r.verdict.recommended else 'Not recommended' }}</span>
+    <span class="tag info">score {{ r.score }}</span>
+    <span class="tag info">ceiling {{ r.ceiling }}</span>
+    <span class="tag info">bar {{ r.recommend_at }}</span>
+    {% if r.stale %}
+    {# `store.latest_ok` is shown here and ONLY ever with this tag. The stored words
+       are not the words this review was made of, and a review printed plainly in
+       that state is a judgement of words nobody can read any more. #}
+    <span class="tag warning">stale: the text changed since this review</span>
+    {% endif %}
+    {% if r.checked == 0 %}
+    <span class="tag warning">no checked mark: nothing in this review was tied to a
+      quotation from the advert</span>
+    {% endif %}
+  </p>
+  <p class="small muted">
+    score = 100 × {{ r.points }} / {{ r.weight_total }} = {{ r.exact_score }},
+    rounded to {{ r.score }}.
+    ceiling = 100 × {{ r.best_points }} / {{ r.weight_total }} =
+    {{ r.exact_ceiling }}, rounded to {{ r.ceiling }} — what the score could have been
+    if every silence and every unsupported mark had gone the posting's way.
+    The bar is {{ r.recommend_at }}, from this review's own stored snapshot and not
+    from review.yaml as it is now.
+  </p>
+  <p class="small muted">
+    {%- if r.verdict.must_against %}Not recommended because a criterion marked
+      <code>must</code> was quoted against it:
+      {{ r.verdict.must_against | join(', ') }}.
+    {%- elif r.verdict.ceiling_below_bar %}Not recommended because the ceiling
+      ({{ r.ceiling }}) is below the bar ({{ r.recommend_at }}) and
+      {{ r.verdict.against | join(', ') }} was quoted against it.
+    {%- elif r.verdict.against %}Recommended even though
+      {{ r.verdict.against | join(', ') }} was quoted against it: no
+      <code>must</code> failed and the ceiling is at or above the bar.
+    {%- else %}Recommended: nothing was quoted against it.{% endif %}
+  </p>
+  {{ marks_table(r) }}
+  {% endif %}
+  <p class="small muted">
+    Model <code>{{ r.row.model or 'not recorded' }}</code>{% if r.row.model_reported
+      %} (the server named <code>{{ r.row.model_reported }}</code>){% endif %}
+    at <code>{{ r.row.endpoint_host or 'no host recorded' }}</code>,
+    {{ 'a hosted provider' if r.row.hosted else 'not hosted' }}
+    · {{ r.row.finished_at | when }}
+    · prompt version {{ r.row.prompt_version }}
+    · asked by <code>{{ r.row.trigger }}</code>
+    · {{ r.row.text_chars }} character(s) stored, {{ r.row.sent_chars }} sent
+    · read from {{ r.basis_words }}
+  </p>
+</div>
+{% endmacro %}
+
+{% macro posting_card(card) %}
+<li class="card" id="posting-{{ card.id }}">
+  <div class="card-main">
+    <h3 class="card-title">
+      {% if card.url %}<a href="{{ card.url }}" rel="noopener">{{ card.title }}</a>
+      {% else %}{{ card.title }}{% endif %}
+    </h3>
+    <p class="card-meta">
+      <strong>{{ card.employer or 'Employer not recorded' }}</strong>
+      <span aria-hidden="true">·</span>
+      {{ card.location or 'Location not stated' }}
+      <span aria-hidden="true">·</span> {{ card.published_at | when }}
+      <span aria-hidden="true">·</span>
+      <a class="meta-link" href="{{ url_for('postings', q=card.title) }}">find it in
+        the list</a>
+    </p>
+    <p class="tags">
+      {# The stage's own tone, from `triage.tone_of`, and not `positive` for every
+         stage: "You: Not for me" printed in green read as agreement with a posting
+         the reader had thrown out. #}
+      {% if card.triage %}<span class="tag {{ card.triage_tone }}">You: {{ card.triage_label }}</span>{% endif %}
+      {% if card.in_flight %}<span class="tag info">in the queue or being asked
+        now</span>{% endif %}
+      {# Every retired posting says so, in whichever group it is: one reviewed before
+         its text changed is otherwise a stale review that looks as if it were still
+         waiting for its turn. #}
+      {% if card.retired %}<span class="tag warning">retired after three failed
+        attempts{% if not card.in_flight %}: only Try again asks for it again{% endif %}</span>{% endif %}
+    </p>
+    {% if card.review %}{{ review_detail(card.review) }}{% endif %}
+  </div>
+  {# Shown exactly where `store._refusal` would let `store.retry` write: a retired
+     posting with no `ok` review of its current text and nothing requested or
+     running. A plain form, as the triage buttons on the postings page are; the
+     accessible name starts with the visible words and names the posting, because a
+     page of identical "Try again" buttons is otherwise a list of the same word. A
+     second press before the first row is written is refused by `store.retry`, which
+     checks and writes in one transaction. #}
+  {% if card.retry %}
+  <div class="card-actions">
+    <form method="post" action="{{ url_for('review_page.retry', posting_id=card.id) }}">
+      <button type="submit" class="chip"
+              aria-label="Try again — {{ card.title }}">Try again</button>
+    </form>
+  </div>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{% block body %}
+<h1>AI review</h1>
+
+{% if unavailable %}
+<div class="flash warn">{{ unavailable }}</div>
+{% else %}
+
+<p class="lede">An optional second reading of each workable posting by a language
+model. It sorts and it explains; it decides nothing, it hides nothing, and it is not
+the postings list — that list is unchanged and does not know this page exists.</p>
+
+{# The one claim this page makes about itself, and it is a refusal. There is no
+   accuracy figure here and there will not be one: nothing on this page has been
+   validated against the reader's own judgement, and an agreement rate over a handful
+   of decisions is a number that would be believed and means nothing. #}
+<div class="note">
+  <strong>Nothing here is validated.</strong> No score on this page has been checked
+  against your own judgement, and no claim is made about how often the model is right.
+  You have triaged {{ view.triaged }} of the {{ view.accounting.workable }} postings
+  listed here, which is the only measure of agreement this page will show you, and it
+  is a count and not a rate. Read the quotes rather than the scores: a verified quote
+  proves the words are in the advert, not that they justify the mark.
+</div>
+
+{# A second way in to the editor, beside the tab that config.html's segmented
+   control now carries: this is the page a reader will be on when they want to
+   change what is asked, and the configuration section is three clicks away from
+   here. `configstore.EDITABLE` carries `review` and `configstore.validate` checks
+   it, so this link needs nothing of its own. #}
+<p class="small muted">What it is asked, which model it asks and what the day may
+  cost are all in
+  <a href="{{ url_for('config_edit', name='review') }}">review.yaml</a>.</p>
+
+<h2>Where it has got to</h2>
+<p>
+  <strong>{{ view.accounting.workable }}</strong> open workable postings
+  = {{ view.accounting.reviewed }} reviewed
+  + {{ view.accounting.waiting }} not reviewed yet
+  + {{ view.accounting.failed }} tried and failed
+  + {{ view.accounting.stale }} reviewed before the text changed.
+  {% if view.accounting.in_flight %}{{ view.accounting.in_flight }} of them are in the
+  queue or being asked right now, which is counted beside the four and not one of
+  them.{% endif %}
+  {% if view.accounting.unreadable %}{{ view.accounting.unreadable }} of the reviewed
+  ones could not be added up and are listed at the end with the reason.{% endif %}
+</p>
+{% if not view.accounting.balances %}
+<div class="flash error">
+  <strong>These numbers do not add up</strong>, and that is worth reporting rather
+  than hiding: {{ view.accounting.sum }} in the four buckets,
+  {{ view.accounting.workable }} workable postings on the postings page, and
+  {{ view.accounting.listed }} listed below. One of the three is wrong and this page
+  will not pick which.
+  {% if view.accounting.undisplayed %}{{ view.accounting.undisplayed }} of the ones
+  listed below are not in the postings query's own answer at all, which is where to
+  look first.{% endif %}
+</div>
+{% endif %}
+
+{% if view.loaded.problems %}
+<div class="flash error">
+  <strong>review.yaml cannot be used, so nothing is being reviewed.</strong>
+  <ul class="small">{% for problem in view.loaded.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+  <p class="small"><a href="{{ url_for('config_edit', name='review') }}">Edit
+    review.yaml</a>.</p>
+</div>
+{% elif view.no_worker %}
+{# Enabled, and no live worker thread in this process: the thread starts only when
+   the interface starts. A page that read "on" here would promise reviews nobody is
+   making. (A review that is switched off has no page at all: this route is a plain
+   404 then.) #}
+<div class="flash warn">{{ view.no_worker }}</div>
+{% endif %}
+
+<div class="grid">
+  <div class="tile"><div class="n">{{ view.status.cap.used }}/{{ view.status.cap.limit }}</div>
+    <div class="k">of today's automatic reviews charged</div></div>
+  <div class="tile"><div class="n">{{ view.status.queue }}</div>
+    <div class="k">the automatic trigger may take next</div></div>
+  <div class="tile"><div class="n">{{ view.status.queued }}</div>
+    <div class="k">queued rows a worker could take</div></div>
+  <div class="tile"><div class="n">{{ view.status.clearable }}</div>
+    <div class="k">queued rows the clear button would cancel</div></div>
+</div>
+
+{# `queued` and `clearable` are printed together or not at all. They are two
+   different questions - what a worker could take next, and what there is to clear -
+   and with only one of them shown beside the button that clears the queue, the
+   command line's report once said none were waiting and the clear then cancelled
+   one. #}
+<p class="small muted">
+  <strong>queued</strong> is {{ view.status.queued }}: requested rows a worker could
+  take next. <strong>clearable</strong> is {{ view.status.clearable }}: every
+  requested row, which is what Clear queue cancels.
+  {%- if view.status.clearable > view.status.queued %}
+  The {{ view.status.clearable - view.status.queued }} extra have a posting that has
+  been closed or made unworkable since it was queued: no worker will ever reach those
+  rows, and this button is the only thing that can clear them.
+  {%- endif %}
+  Neither is the same number as the {{ view.status.coverage.waiting }} postings not
+  reviewed yet, which includes the whole standing set.
+</p>
+
+<p class="small muted">
+  Attempts today that reached a model: new {{ view.status.triggers.new }}, backlog
+  {{ view.status.triggers.backlog }}, reader {{ view.status.triggers.reader }}. The
+  cap charges the automatic ones only, and a failure of the endpoint charges nothing.
+  Baseline run {{ view.status.baseline if view.status.baseline is not none else 'not
+  armed yet' }}.
+  Last cycle {{ view.status.cycle or 'the worker has never finished one' }}.
+</p>
+
+{# The error is never cleared - the worker's rule, so that a stranding is not invisible
+   five seconds later - but "an error is recorded" and "the review is failing now"
+   are two different questions, and printing one banner for both left a permanent red
+   flash after a single transient failure. `error_current` is the second question. #}
+{% if view.status.error and view.error_current %}
+<div class="flash error"><strong>The worker's last cycle failed</strong>
+  ({{ view.status.error_at or 'time not recorded' }}): {{ view.status.error }}. No
+  cycle has finished since, so this is the state now and not a past event.</div>
+{% elif view.status.error %}
+<div class="flash warn"><strong>A past error is still on the record</strong>
+  ({{ view.status.error_at or 'time not recorded' }}): {{ view.status.error }}. A
+  cycle has completed since it, so the thread recovered; the error is deliberately
+  not cleared by a later good cycle, because a failure that happened once would
+  otherwise be invisible five seconds later.</div>
+{% endif %}
+
+{% if view.status.blocked %}
+<div class="flash warn">
+  <strong>Nothing is being reviewed right now
+    ({{ view.status.blocked.reason }}).</strong> {{ view.status.blocked.detail }}
+  {% if view.status.blocked.reason == 'cap' %}
+  The day's limit is {{ view.status.cap.limit }} automatic reviews and
+  {{ view.status.cap.used }} are charged, so {{ view.status.queue }} posting(s) are
+  held back until the day turns. Queueing below is a request of yours and the cap does
+  not hold it.
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="row">
+  <form method="post" action="{{ url_for('review_page.queue_older') }}">
+    <button type="submit">Queue {{ view.queue_batch }} older</button>
+  </form>
+  <form method="post" action="{{ url_for('review_page.clear_queue') }}">
+    <button type="submit" class="ghost">Clear queue</button>
+  </form>
+  <span class="small muted">Queueing writes rows and calls no model: the worker takes
+    them a few at a time, so {{ view.queue_batch }} is most of an hour. Clearing
+    cancels only what has not started — a call in flight is never thrown away. These
+    two buttons, and Try again beside a retired posting, are the only things on this
+    page that write anything.</span>
+</div>
+
+<h2 id="disagree">Where you and it disagree</h2>
+<p class="small muted">Listed, never as a rate. Two short lists you can read are worth
+  more than a percentage over a handful of decisions.</p>
+{% if view.disagree.forward or view.disagree.dismissed %}
+<ul class="small">
+  {% for card in view.disagree.forward %}
+  <li>You moved <a href="#posting-{{ card.id }}">{{ card.title }}</a> forward
+    ({{ card.triage_label }}) and it did not recommend it.</li>
+  {% endfor %}
+  {% for card in view.disagree.dismissed %}
+  <li>You dismissed <a href="#posting-{{ card.id }}">{{ card.title }}</a> and it
+    recommended it.</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="small muted">Nothing to list: no posting you have moved forward is one it
+  marked against, and none you dismissed is one it recommended.</p>
+{% endif %}
+
+{% for key, heading, blurb in view.groups_order %}
+<section id="group-{{ key }}">
+  <h2>{{ heading }} <span class="mono">{{ view.groups[key] | length }}</span></h2>
+  <p class="small muted">{{ blurb }}</p>
+  {% if view.groups[key] %}
+  <ul class="cards">
+    {% for card in view.groups[key] %}{{ posting_card(card) }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="small muted">None.</p>
+  {% endif %}
+</section>
+{% endfor %}
+
+<p class="small muted">Every open workable posting is above exactly once, in
+  <code>p.id DESC</code> order within its group. There is no cap, no filter and
+  nothing folded away: the postings page stops at 200 and this page deliberately does
+  not stop at all.</p>
+{% endif %}
+{% endblock %}

@@ -44,7 +44,11 @@ try:  # comment-preserving round trip, used only by the editor
 except Exception:  # pragma: no cover - the daily run never needs it
     _ruamel = None
 
-EDITABLE = ("profile", "watchlist", "rules", "settings")
+# The files the web interface's editor serves. `review` is the optional AI review's,
+# and its editor is offered only while the review is (ADR-0018, A7: `config_edit` in
+# `web/app.py`). The agent interface does not follow this list: its four names are
+# `CONFIG_NAMES` in `vedetta/api/reads.py`.
+EDITABLE = ("profile", "watchlist", "rules", "settings", "review")
 
 
 class ConfigError(ValueError):

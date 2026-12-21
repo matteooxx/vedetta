@@ -171,7 +171,7 @@ Each call runs `vedetta api v1 <verb>` in a short-lived container (section 8).
 | `outbox` | The queued digests and their ages |
 | `outbox-show RUN` | One queued digest |
 | `digest-preview RUN` | The run's digest rebuilt, as `vedetta digest --run N --stdout` prints it. Nothing is queued |
-| `config NAME [--example]` | `NAME` is one of `profile`, `watchlist`, `rules`, `settings` (`configstore.EDITABLE`). The file's text, its digest, and whether it is the shipped example |
+| `config NAME [--example]` | `NAME` is one of `profile`, `watchlist`, `rules`, `settings` (`CONFIG_NAMES` in `vedetta/api/reads.py`; never `review`, the optional AI review's file, which the web interface's editor also serves). The file's text, its digest, and whether it is the shipped example |
 | `config-check NAME` | Takes a candidate text on stdin. Answers whether it would save and its predicted effect on open postings. Nothing is saved |
 | `dedupe-report` | What `vedetta dedupe --apply` would change |
 | `backfill-report` | What `vedetta backfill-text --apply` would change |

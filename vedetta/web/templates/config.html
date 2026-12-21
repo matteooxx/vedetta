@@ -7,17 +7,24 @@
 over SSH are the same act with different tools — there is no second copy and no import
 step.</p>
 
-{# The file you are editing marks itself, and the other three say nothing.
+{# The file you are editing marks itself, and the others say nothing.
 
    Same defect as the section navigation in base.html: `{{ 'page' if n == name }}`
-   renders the empty string on the three links that are not current, so they each
+   renders the empty string on the links that are not current, so they each
    carried `aria-current=""`, which is not one of that attribute's values (WCAG
-   4.1.2). Absent is the correct way to say "not current". #}
+   4.1.2). Absent is the correct way to say "not current".
+
+   The fifth tab, review.yaml, exists only when the review's pieces are offered -
+   `review_link`, the condition of the navigation link (ADR-0018, A7). It is added to
+   the list rather than written beside it, so with the tab absent the strip is the
+   four tabs it always was, byte for byte. #}
 <div class="segmented" role="group" aria-label="Configuration files">
   {% for n, label in [('profile','profile — what you can take on'),
                       ('rules','rules — what to look for'),
                       ('watchlist','watchlist — who to watch'),
-                      ('settings','settings — how it runs')] %}
+                      ('settings','settings — how it runs')]
+                     + ([('review','review — the optional AI second reading')]
+                        if review_link else []) %}
     <a href="{{ url_for('config_edit', name=n) }}"
        {%- if n == name %} class="on" aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
