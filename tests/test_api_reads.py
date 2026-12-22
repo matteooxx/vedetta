@@ -626,8 +626,8 @@ def test_postings_answers_what_the_web_interface_pages(db, selection):
 # digest queued 30 hours before the frozen clock, and a configuration directory
 # with the four editable files. The live profile, rules and settings are copies of
 # the shipped examples, and so are the four `.example.yaml` files beside them. The
-# live watchlist is written here: the shipped one names real employers, which a
-# golden file must not (ADR-0013).
+# live watchlist is written here: the shipped one is the user's to replace, which a
+# golden file must not depend on (ADR-0013).
 # =====================================================================================
 
 import builtins
@@ -683,10 +683,10 @@ def _extend(path):
         # One opening in two languages: the same job id in the URL, with a language
         # marker tacked on, and the city written in each language.
         (11, 2, "Data Engineer", "Galway, Ireland", 9,
-         "https://jobs.example.invalid/en-gb/job/FICT2021327EXTERNALENGLOBAL/Data-Engineer",
+         "https://jobs.example.invalid/en-gb/job/FICT4630519EXTERNALENGLOBAL/Data-Engineer",
          '{"id": "p11"}'),
         (12, 2, "Data Engineer", "Galway, Irlande", 10,
-         "https://jobs.example.invalid/fr-fr/job/FICT2021327EXTERNALFRFR/Data-Engineer",
+         "https://jobs.example.invalid/fr-fr/job/FICT4630519EXTERNALFRFR/Data-Engineer",
          '{"id": "p12"}'),
     ]:
         pid, emp, title, location, first, url, raw = row

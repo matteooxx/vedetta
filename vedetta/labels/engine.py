@@ -16,7 +16,7 @@ Three rule shapes:
     seniority thresholds. ``extract`` takes one pattern or a list of them, each with
     exactly one capturing group around the number. ``compare.ignore_above`` discards
     a figure too large to be a real requirement before the comparison, because the
-    largest match is the one used and a company's "40 years of innovation" otherwise
+    largest match is the one used and a company's "40 years of excellence" otherwise
     outranks the "3+ years of experience" beside it.
 
 ``field``
@@ -196,11 +196,11 @@ class RuleEngine:
             return None
 
         # An implausible figure is dropped rather than compared, and `max` below is
-        # why it has to be. Several Cisco adverts produced "asks for more years than
-        # you have: 40" - a company founded in 1984 writing "40 years of innovation"
-        # in its own boilerplate. No advert asks for forty years of anything, and
-        # taking the largest match means one stray number outranks the real
-        # requirement sitting next to it.
+        # why it has to be. Several Example Alder adverts produced "asks for more
+        # years than you have: 40" - a long-established company writing its age,
+        # "40 years of ...", in its own boilerplate. No advert asks for forty years of
+        # anything, and taking the largest match means one stray number outranks the
+        # real requirement sitting next to it.
         #
         # A ceiling cannot be the only defence, because it only catches the absurd:
         # "15 years of partnership" would still read as a requirement. The pattern

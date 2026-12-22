@@ -266,8 +266,9 @@ def poll(conn, run_id: int, source: dict, seeding: bool = False,
                                None, adapter, exc)
         # The note is RETURNED as well as recorded, because the digest is built from
         # what this function returns, not from the table. Returning None here is how
-        # the reader came to see "FAILED Zendesk (workday)" with no reason under it for
-        # two days while the adapter had written down exactly what happened.
+        # the reader came to see "FAILED Example Oak (workday)" with no reason
+        # under it for two days while the adapter had written down exactly what
+        # happened.
         return "error", [], "; ".join(adapter.notes) or None
     except Exception as exc:  # unexpected: still recorded, never swallowed
         _record_poll(conn, run_id, source["id"], "error", None, None,

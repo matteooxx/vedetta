@@ -12,12 +12,12 @@ could not reach.
 Results: it resolved 35 and fetched live postings for 16, which would take total
 coverage from 33 employers to 49. That is a real contribution.
 
-It also returned a Brazilian business school as IBM, a road-paving contractor in
-Florida as BlackRock, and a garden-pergola retailer as an Irish IT consultancy. And
-page fingerprinting subsequently **corrected four of its answers** and found two
-employers it did not know at all — including one whose true identifier is
-`mistral.ai`, which returned 208 postings where the library's guessed name returned
-zero.
+It also returned a Brazilian business school as a global IT company, a road-paving
+contractor in Florida as an asset manager, and a garden-pergola retailer as an IT
+consultancy. And page fingerprinting subsequently **corrected four of its answers**
+and found two employers it did not know at all — including one whose true identifier
+is its own domain name, `<name>.ai`, which returned 208 postings where the library's
+guessed name returned zero.
 
 Separately: it declares `httpx`, `pandas` and `pydantic`, but imports `bs4` without
 declaring it.

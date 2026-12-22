@@ -78,8 +78,8 @@ class SkillMatcher:
         if not body or not self.configured:
             return {"matched": [], "missing": [], "configured": self.configured}
         # An employer's own name is not a useful signal about an employer. Every
-        # GitLab posting mentions GitLab, which was true, unavoidable, and filled a
-        # fifth of the facet list with nothing.
+        # Frobnitz posting mentions Frobnitz, which was true, unavoidable, and filled
+        # a fifth of the facet list with nothing.
         own = (employer or "").strip().lower()
         matched = [term for term, pattern in self._have
                    if pattern.search(body) and term.strip().lower() != own]

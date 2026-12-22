@@ -8,7 +8,8 @@ assistant with filesystem access), attach your CV, and say:
 > Follow `prompt.md` and set vedetta up for me. My CV is attached.
 
 Then answer its questions. It writes the four configuration files, checks they work
-against two real job boards, and shows you the result before anything is sent anywhere.
+against the job boards you chose, and shows you the result before anything is sent
+anywhere.
 
 Everything below is addressed to the agent.
 

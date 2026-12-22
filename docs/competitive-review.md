@@ -113,7 +113,7 @@ is not:
 | --- | --- |
 | Greenhouse board API (`content=true`) | **No** |
 | SmartRecruiters posting API, listing and detail | **No** — no `compensation` key |
-| schema.org `JobPosting` on a live Cisco page | **No** — `baseSalary` absent |
+| schema.org `JobPosting` on a live employer's page | **No** — `baseSalary` absent |
 | In the description **text** | **Yes, 13 of 40** postings sampled |
 
 And every one of those thirteen was a dollar amount on a US role, driven by American

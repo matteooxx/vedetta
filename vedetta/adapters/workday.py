@@ -2,8 +2,8 @@
 
 Where most of the large enterprises in the watched population live. Unlike the other
 platforms here it is a **POST** API, which is why a straightforward GET probe found
-nothing for Salesforce, Zalando, Guidewire or Zendesk during the census — they were
-reachable all along.
+nothing for four of the watched employers during the census — they were reachable
+all along.
 
 The endpoint is `/wday/cxs/{tenant}/{site}/jobs`, takes `{limit, offset, searchText}`
 and answers `{total, jobPostings:[...]}`. Twenty per page is the server's cap. Each
@@ -12,8 +12,9 @@ the rule engine needs for the gates that live in prose.
 
 The source's `endpoint` is the list URL, recorded by a human during discovery. It is
 not derived from the employer name: a Workday tenant and its site name are two
-separate strings that no amount of guessing produces — "zendesk/zendesk" happens to
-repeat, "guidewire/external" does not.
+separate strings that no amount of guessing produces —
+"exampleoak/exampleoak" happens to repeat, "examplepine/external" does
+not.
 """
 from __future__ import annotations
 

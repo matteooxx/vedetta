@@ -31,7 +31,7 @@ Append-only. One line per change, newest at the bottom.
 - 2026-10-07 — Evaluated `ats-scrapers` against the 40 unreached employers. It
   resolves 35 and fetches live postings for 16 of them, taking total coverage to 49
   employers across five core adapters. Three of its matches were different companies
-  entirely, one of them a road-paving contractor returned as BlackRock. The residual
+  entirely, one of them a road-paving contractor returned as an asset manager. The residual
   gap turns out to be discovery rather than extraction, which weakens rather than
   strengthens the case for a local AI scraper. Recommendation: reference
   implementation and discovery aid, not a runtime dependency.
@@ -114,11 +114,11 @@ Append-only. One line per change, newest at the bottom.
   is a set difference over URLs and detail pages are read only for genuinely new ones.
   Verified live — first pass 60 s for 66 postings, second pass **0.9 s** with zero
   detail fetches and zero false closures. Six employers enrolled with per-source URL
-  patterns confirmed against their real sitemaps (Cisco, Philips, Mastercard,
-  BlackRock, Yelp, Temporal); the remaining five seed on the next scheduled run. 71
-  tests. New finding recorded as B2b: schema.org addresses often omit the country, so
-  country-name exclusions miss them and the posting stays workable — safe by design,
-  but it needs city and state names in the profile.
+  patterns confirmed against their real sitemaps (Example Alder, Example Birch,
+  Example Cedar, Example Elm, Example Fir, Example Hazel); the remaining
+  five seed on the next scheduled run. 71 tests. New finding recorded as B2b: schema.org
+  addresses often omit the country, so country-name exclusions miss them and the posting
+  stays workable — safe by design, but it needs city and state names in the profile.
 - 2026-10-07 — Mail recipient set to the operator's job address, with a **fallback
   transport** in the runner: Gmail SMTP needs an app password only he can generate, so
   until one is in place the digest goes out through the server's own already-working
@@ -243,11 +243,11 @@ Append-only. One line per change, newest at the bottom.
   application writes it as a `"; "`-joined string. It raised on the first real database
   and passed in the test, because the test had written the row itself, in the format the
   reader expected rather than the format the application produces — a test can only
-  confirm a format it did not invent. And the suite had been quietly polling GitLab and
-  Grafana Labs over the network since the first route test, because the shipped example
-  watchlist has two verified sources in it; worse, that made the test run report itself
-  as seeding, which hid the very behaviour the new test existed to check. Tests now use
-  a configuration whose sources are deliberately unverified. 188 tests.
+  confirm a format it did not invent. And the suite had been quietly polling two
+  employers' job boards over the network since the first route test, because the shipped
+  example watchlist has two verified sources in it; worse, that made the test run report
+  itself as seeding, which hid the very behaviour the new test existed to check. Tests
+  now use a configuration whose sources are deliberately unverified. 188 tests.
 - 2026-10-09 — **Three fixes from the backlog: B8, B9, B10.** The third turned out to be
   the symptom of something much larger.
   **B8, a board that changes while being read.** A poll now has four outcomes, not
@@ -262,54 +262,54 @@ Append-only. One line per change, newest at the bottom.
   was. Tolerance is two postings or one percent, whichever is larger; 40 of 127 still
   fails by a wide margin. The digest calls it SHORT and keeps it out of the subject
   line on purpose.
-  **B9, "asks for more years than you have: 40".** Cisco was founded in 1984 and writes
-  "40 years of innovation" into its own boilerplate. The rule used the largest figure
-  it found, so one stray number outranked the real requirement beside it. The pattern
-  now insists on the word *experience* in either order — which meant `extract` had to
-  accept a list of patterns, since the two orders cannot share a capture group — and
-  the gap between number and word allows no digit and no sentence end. Without that
-  last part, "a 30 year old company seeking 6 years experience" reached the word from
-  the 30, reported 30, and because matches do not overlap it swallowed the 6 that was
-  the real requirement. `compare.ignore_above` drops an implausible figure as a second
-  line of defence. The highest figure in the live database is now 20, which is a real
-  requirement.
+  **B9, "asks for more years than you have: 40".** Example Alder writes its age,
+  "40 years of ...", into its own boilerplate. The rule used the
+  largest figure it found, so one stray number outranked the real requirement beside it.
+  The pattern now insists on the word *experience* in either order — which meant
+  `extract` had to accept a list of patterns, since the two orders cannot share a
+  capture group — and the gap between number and word allows no digit and no sentence
+  end. Without that last part, "a 30 year old company seeking 6 years experience"
+  reached the word from the 30, reported 30, and because matches do not overlap it
+  swallowed the 6 that was the real requirement. `compare.ignore_above` drops an
+  implausible figure as a second line of defence. The highest figure in the live
+  database is now 20, which is a real requirement.
   **B10, a source answering in the wrong language — and the duplication underneath
   it.** The symptom was "Krakow, Pologne" and "Austin, Texas, Etats-Unis d'Amerique":
   city names survive a change of language, country names do not, so a posting in Texas
-  read as "location unclear" and counted as workable. The cause was ours. Cisco's
+  read as "location unclear" and counted as workable. The cause was ours. Example Alder's
   robots.txt declares two sitemaps, one French-Canadian and one English, and the
   adapter follows what robots.txt declares — right for `sitemap-jobs.xml` beside
-  `sitemap-pages.xml`, wrong for two translations of one board. **Every Cisco opening
-  was stored twice**: 2,752 rows for 1,376 real jobs, under two URLs, with locations in
-  two languages that reconciliation had no way to match. The digest had been reporting
-  the same opening twice, in two languages, as two new jobs. Yelp was doing it too,
-  with three.
+  `sitemap-pages.xml`, wrong for two translations of one board. **Every Example Alder
+  opening was stored twice**: 2,752 rows for 1,376 real jobs, under two URLs, with
+  locations in two languages that reconciliation had no way to match. The digest had
+  been reporting the same opening twice, in two languages, as two new jobs.
+  Example Fir was doing it too, with three.
   Fixed at three depths. The adapter follows one translation per sitemap, chosen by the
   source's `language`, and says which it skipped; two sitemaps count as translations
   only if they end in the same file name *and* one carries a language code, so
-  `/sitemap.xml` beside `/news/sitemap.xml` keeps both. Cisco's `job_url_pattern` is
-  pinned to the English path, which is the tightest place to pin it. And
-  `vedetta dedupe` folded the 863 pairs already stored, proven two ways — matching
-  normalised places, or a matching job identifier with its trailing language marker
-  removed. The identifier proof exists because Cisco translates the city as well, and
-  Bruxelles does not normalise to Brussels; without it two thirds of the real pairs
-  stood. Nothing was deleted: each duplicate is linked through `dup_of` and closed.
-  Two more defects fell out of verifying this. The profile was matching location rules
-  by raw substring, so a profile excluding "United States" caught "Austin, Texas,
-  United States" and missed "Denver, Colorado, USA" entirely — 26 postings in a country
-  the reader cannot work in sat in the workable list. Fragments are now judged by their
-  canonical place names too. And every excluded posting read "matched none of your
-  target role clusters; matched none of your target role clusters", because
-  `blocked_by` recomputed a label the labeller had already added.
+  `/sitemap.xml` beside `/news/sitemap.xml` keeps both. Example Alder's
+  `job_url_pattern` is pinned to the English path, which is the tightest place to pin
+  it. And `vedetta dedupe` folded the 863 pairs already stored, proven two ways —
+  matching normalised places, or a matching job identifier with its trailing language
+  marker removed. The identifier proof exists because Example Alder translates the
+  city as well, and Bruxelles does not normalise to Brussels; without it two thirds of
+  the real pairs stood. Nothing was deleted: each duplicate is linked through `dup_of`
+  and closed. Two more defects fell out of verifying this. The profile was matching
+  location rules by raw substring, so a profile excluding "United States" caught
+  "Austin, Texas, United States" and missed "Denver, Colorado, USA" entirely — 26
+  postings in a country the reader cannot work in sat in the workable list. Fragments
+  are now judged by their canonical place names too. And every excluded posting read
+  "matched none of your target role clusters; matched none of your target role
+  clusters", because `blocked_by` recomputed a label the labeller had already added.
   One mistake of mine, caught live and worth recording because it was the same class of
   error as the thing being fixed. The first version inferred "the listing is incomplete"
   from *any* adapter note existing. The sitemap adapter then reported, correctly and on
   every run, which of two translated sitemaps it had followed — a complete listing with
-  something worth saying — and Cisco was marked `partial` for it. Since `partial`
-  blocks closures, **Cisco would never have closed a posting again**, silently, for a
-  note that recurs forever. The two are now separate: `note(...)` says something
-  happened, `note(..., incomplete=True)` says what may not be concluded from an
-  absence.
+  something worth saying — and Example Alder was marked `partial` for it. Since
+  `partial` blocks closures, **Example Alder would never have closed a posting
+  again**, silently, for a note that recurs forever. The two are now separate:
+  `note(...)` says something happened, `note(..., incomplete=True)` says what may not be
+  concluded from an absence.
   Verified live: run 22 from the interface, 34 ok and 2 short, 66 new postings, digest
   queued, no "failing" in the subject line. 254 tests.
 - 2026-10-09 — **Regions, legal blocs, and a country from a city** (B2b, closed). The
@@ -755,32 +755,33 @@ Append-only. One line per change, newest at the bottom.
   so "run 78" was true of both and meant different things. (1) D3's decision 2 was said
   to wait for deferral notes that did not exist: on production there are exactly six
   notes on every run from 70 through 79, the same six each time, four of them deferrals.
-  (2) D10 called `workday`, `zendesk` and `guidewire` dead for fourteen runs. They
-  answer HTTP 429 with no `Retry-After` (`workday` and `zendesk` at offset 0 of the
-  listing, `guidewire` at offset 60), for sixteen consecutive runs, 64 through 79, last
-  successful poll at run 63. (3) The operator was told sixteen times, not thirteen of
-  fourteen: `digest_sent` is 1 on all of runs 64 to 79. (4) Production's run 78 brought
-  29 new postings, not 170; the two-week backlog is a replica result and has not arrived
-  in production. (5) Run 66 was a total outage on production (0 ok, 35 errors, 0 new)
-  and still delivered a digest. (6) Production's own figure for the set the replica's
-  418 described, which was correctly labelled and had no production counterpart: 581
-  open postings last sighted in run 63, all from the four Workday sources, and 733 with
-  no sighting since run 64, the other 152 being last sighted in run 49, cause not yet
-  established and no source named; the throttling explains 581 of 733. The unlabelled
-  "Run 78 closed 163" is the live example of the run numbering collision. The table of
-  runs 62 to 79 is in D10. Observed, no conclusion: since run 64 `zalando` answered `ok`
-  on all three runs started off the 05:00 slot (67, 70, 79) and `error` on all thirteen
-  started at 05:00; the other three sources fail off-slot too. A figure in the record
-  should name its database and, for a run, whose run it is.
+  (2) D10 called `example-rowan`, `example-oak` and `example-pine` dead for
+  fourteen runs. They answer HTTP 429 with no `Retry-After` (`example-rowan` and
+  `example-oak` at offset 0 of the listing, `example-pine` at offset 60), for
+  sixteen consecutive runs, 64 through 79, last successful poll at run 63. (3) The
+  operator was told sixteen times, not thirteen of fourteen: `digest_sent` is 1 on all
+  of runs 64 to 79. (4) Production's run 78 brought 29 new postings, not 170; the
+  two-week backlog is a replica result and has not arrived in production. (5) Run 66 was
+  a total outage on production (0 ok, 35 errors, 0 new) and still delivered a digest.
+  (6) Production's own figure for the set the replica's 418 described, which was
+  correctly labelled and had no production counterpart: 581 open postings last sighted
+  in run 63, all from the four Workday sources, and 733 with no sighting since run 64,
+  the other 152 being last sighted in run 49, cause not yet established and no source
+  named; the throttling explains 581 of 733. The unlabelled "Run 78 closed 163" is the
+  live example of the run numbering collision. The table of runs 62 to 79 is in D10.
+  Observed, no conclusion: since run 64 `example-spruce` answered `ok` on all three
+  runs started off the 05:00 slot (67, 70, 79) and `error` on all thirteen started at
+  05:00; the other three sources fail off-slot too. A figure in the record should name
+  its database and, for a run, whose run it is.
 
-  **Found: a silent gap inside a successful read.** On run 79 `zalando` reported
+  **Found: a silent gap inside a successful read.** On run 79 `example-spruce` reported
   `outcome=ok`, `item_count=176`, with a note that 12 requests were refused with 429 and
   not asked again; nothing marks the run or the source incomplete. Across runs 70 to 79
   `ok` with a 429 deferral note occurred twice, run 70 (11 deferred, 182 items) and run
-  79 (12 deferred, 176 items); on the other eight runs `zalando` errored outright. Run
-  79 ran at 22:41 UTC rather than 05:00 and is one of those two runs. Whether to set
-  `incomplete` is the operator's decision; none is taken. Recorded under D3's decision 2
-  and D10 in `docs/improvements-backlog.md`.
+  79 (12 deferred, 176 items); on the other eight runs `example-spruce` errored
+  outright. Run 79 ran at 22:41 UTC rather than 05:00 and is one of those two runs.
+  Whether to set `incomplete` is the operator's decision; none is taken. Recorded under
+  D3's decision 2 and D10 in `docs/improvements-backlog.md`.
 
 ## 2026-11-30 — D4 in production: `posting.raw` is stored whole
 
@@ -1686,6 +1687,18 @@ the review's provider tests need one, to prove what a mock transport bypasses. T
 harness's own tests cover the exemption.
 
 Known limits, written down rather than fixed: backlog D37 to D44.
+
+## 2026-12-22 — real employer names removed from the current tree: nothing deployed
+
+The repository is public, and its current tree no longer names real employers: not in
+the shipped examples, the tests, the comments in the code or the documentation. Earlier
+entries of this changelog and of `docs/improvements-backlog.md` were edited in place,
+against this file's own append-only rule, to use invented names (`Example Alder` and
+the like) or a neutral description; their figures and dates are unchanged. The history
+is not rewritten: earlier commits keep the names they had. ADR-0013 is amended: the
+shipped example watchlist names invented employers whose boards do not exist, so a run
+against it lists their sources as `FAILED` and sends no email. No code path changed;
+the suite still counts 2551 passed.
 
 ## 2026-12-22 — a failed first poll is not seeding, and its run is mailed: built, not deployed
 

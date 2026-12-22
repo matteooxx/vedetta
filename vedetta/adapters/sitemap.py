@@ -191,11 +191,11 @@ class SitemapAdapter(Adapter):
                           prefer: str | None = None) -> list[str]:
         """Collapse sitemaps that are translations of each other.
 
-        Cisco's robots.txt declares two: `/ca/fr/sitemap_index.xml` and
+        Example Alder's robots.txt declares two: `/ca/fr/sitemap_index.xml` and
         `/global/en/sitemap_index.xml`. Both were followed, both list the same
-        openings, and the result was every Cisco posting stored twice - 2,752 rows
-        for 1,376 real jobs - because a translated posting has a different URL, a
-        different title key and a location in a different language, so nothing
+        openings, and the result was every Example Alder posting stored twice -
+        2,752 rows for 1,376 real jobs - because a translated posting has a different
+        URL, a different title key and a location in a different language, so nothing
         reconciled them. The digest then reported the same opening twice, in two
         languages, as two new jobs.
 

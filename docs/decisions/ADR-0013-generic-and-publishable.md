@@ -82,3 +82,28 @@ Concretely:
 - ADR-0002's public/private directory split now has a second reason behind it, and the
   private half becomes the home of the operator's real configuration rather than only
   of infrastructure notes.
+
+## Amendment (2026-12-22)
+
+The decision stands. Two sentences above no longer describe the repository, and they are
+left as written: "The repository ships two or three well-known public employers as
+examples" and "An example watchlist should contain employers anyone can verify, so a new
+user's first run actually returns something."
+
+The shipped example no longer names real employers, not even well-known public ones: the
+repository is public, and the names of real employers stay out of it.
+`config/watchlist.example.yaml` names invented employers, and their boards do not exist.
+A new installation's first useful run therefore needs the user's own watchlist.
+
+The default configuration is still honest, in a different way: it fails loudly
+instead of returning something. Each example source the run polls fails, and the
+digest `vedetta run` prints lists it under `SOURCE HEALTH` as `FAILED`, by name, with
+the reason - for Greenhouse, `board '...' not found (404)`, the same answer a wrong
+identifier got in production (D5 in `docs/improvements-backlog.md`). An example that
+cannot be mistaken for a working watchlist, or for a quiet one, is the honest form of
+a fallback that may be read in place of the real file. No email goes out for that
+run, or for any later one while the examples remain: no example source has ever
+answered, so every run counts as seeding, sends nothing, and says so.
+
+The README explains this where it introduces the shipped `*.example.yaml` files, in its
+Install section.

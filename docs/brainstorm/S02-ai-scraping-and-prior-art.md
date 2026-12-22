@@ -82,12 +82,12 @@ the cheaper options are exhausted — not instead of trying them.
 forks, around 500 commits.
 
 It covers Greenhouse, Lever, Ashby, Workday, SmartRecruiters, SuccessFactors,
-Oracle, iCIMS and ADP Workforce Now, **plus first-party adapters for Amazon, Apple,
-Google, TikTok and Uber**. No API key. The usage pattern is direct —
+Oracle, iCIMS and ADP Workforce Now, **plus first-party adapters for the career sites
+of five large technology employers**. No API key. The usage pattern is direct —
 `GreenhouseScraper("company").fetch()` — rather than going through a hosted dataset.
 
-Read that list against the 22 employers the census could not reach: Amazon, Apple,
-Google and TikTok are named explicitly, and Workday, Oracle, iCIMS and SuccessFactors
+Read that list against the 22 employers the census could not reach: four of those
+five are named explicitly, and Workday, Oracle, iCIMS and SuccessFactors
 are where most of the remaining enterprises almost certainly live. **A large part of
 the gap that would have justified an AI scraper may be covered by a deterministic
 library that already exists.**

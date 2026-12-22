@@ -1,9 +1,9 @@
 """Shared fixtures.
 
 The important one is `offline_config`. The example watchlist ships two *verified*
-sources, so any test that started a run was quietly reaching out to GitLab and
-Grafana Labs over the network: slow, flaky on a train, and rude to two companies who
-never asked to host a test suite. It also made the run report itself as seeding,
+sources, so any test that started a run was quietly reaching out to two job boards
+over the network: slow, flaky on a train, and rude to a platform that never asked to
+host a test suite. It also made the run report itself as seeding,
 which hid the very behaviour one of those tests was there to check.
 """
 from __future__ import annotations
