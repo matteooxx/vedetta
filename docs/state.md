@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-10 (twenty-seventh revision — the two `/health` deployments of 2026-12-10: production runs `53a015a`; the other paragraphs about production keep the date they were true, 2026-12-09 and 2026-10-09)
+**Last updated:** 2026-12-22 (twenty-eighth revision — the seven deployments of 2026-12-18 to 2026-12-22: production runs `f1b26ad`; the other paragraphs about production keep the date they were true, 2026-12-10, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -8,7 +8,7 @@
 is published** at `github.com/matteooxx/vedetta` under MIT. It is now in operation,
 and the work ahead is breadth (more adapters) and tuning (the rule file), not design.
 
-**In production since 2026-12-10:** `53a015a`. On 2026-12-09, `c18f2bf` was deployed in
+**In production since 2026-12-22:** `f1b26ad`. On 2026-12-09, `c18f2bf` was deployed in
 three stages - D19, then D15 with per-source identification, then the adapter boundary
 branch - with no schema change (changelog, 2026-12-09). Every change in the list below
 is deployed, and so is the run lock that lasts a long run, which came after it; the
@@ -17,6 +17,12 @@ followed: the integrity check reused for 15 minutes with its age in the answer,
 deployed between 10:26 and 10:31 UTC, then nothing opened on the database file on the
 request path, `53a015a`, deployed between 12:18 and 12:22 UTC with a snapshot and a
 rollback image taken first (changelog, 2026-12-10). D32's first point and D34 stay open.
+From 2026-12-18 to 2026-12-22 seven more deployments followed, by the same procedure
+(changelog, 2026-12-22): the Eightfold walk read again after a snapshot switch, with
+the 1.0 s pace (D31); D35 and D36; the read verbs of the agent interface, which no
+agent can call while no gate is installed (D33); the Eightfold walk's trace; a run's
+elapsed time from its stamps; the optional AI review, switched off, its three tables
+empty; and a failed first poll no longer counted as seeding, so its run is mailed.
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 
@@ -95,10 +101,10 @@ posting IDs and publication dates, so no headless browser is needed. Evidence in
 | 0014 | The server is the only host; AI is an optional external worker. Amends ADR-0006; amended by 0018 |
 | 0015 | The PC copy is temporary; the server becomes the only home. Supersedes part of ADR-0002 |
 | 0017 | Published under MIT with the documents; pushed from the server by a deploy key; nothing publishes automatically |
-| 0018 | An optional AI review on a page of its own: the model marks, the code adds up. Amends 0006 and 0014. Built, not deployed; off unless `config/review.yaml` exists and switches it on |
+| 0018 | An optional AI review on a page of its own: the model marks, the code adds up. Amends 0006 and 0014. Built; deployed 2026-12-21, switched off: off unless `config/review.yaml` exists and switches it on, and in production it does not exist |
 | 0019 | Per-source identification: honest User-Agent by default, a browser string only where a source names it, always on the record. Built and deployed 2026-12-09; enabled on no source |
 | 0020 | No second translation layer: `RawPosting` is the layer; a loud boundary and record-and-replay are built instead. Built; deployed 2026-12-09 |
-| 0021 | Agents operate Vedetta through `vedetta api v1`, a versioned JSON command group reached only through a gate on the host; Phase 1 is the read contract (`agent-interface.md`). Accepted 2026-12-15; being built in the repository, not installed; conditional on E1, not confirmed |
+| 0021 | Agents operate Vedetta through `vedetta api v1`, a versioned JSON command group reached only through a gate on the host; Phase 1 is the read contract (`agent-interface.md`). Accepted 2026-12-15; being built in the repository; the read verbs deployed in the image 2026-12-20, the gate not built, nothing installed on the host; conditional on E1, not confirmed |
 
 ## What is proposed but not yet decided
 
@@ -126,7 +132,7 @@ the EU directive is not live on any European portal yet.
 
 
 `improvements-backlog.md` holds the proposed improvements in priority order (the B and C
-series, and the D series found since, to D44). Six adapters are written — Greenhouse,
+series, and the D series found since, to D45). Six adapters are written — Greenhouse,
 sitemap, SmartRecruiters, Workday, Ashby and Eightfold - all six in production as of 2026-12-09. As of 2026-10-09, four of them were in use,
 covering 36 confirmed sources across 39 employers; the current count is not in the
 repository. As of that date, next were **B2b** (country-less schema.org

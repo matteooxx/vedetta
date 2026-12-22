@@ -1736,3 +1736,80 @@ the sources runbook, `data-model.md`, `prompt.md` and an amendment to ADR-0008 s
 line citations of `run.py` in the guides and the backlog moved with the code. No schema
 change. Known limits: backlog D45; the first two are older than this change, the third
 came with it. Suite 2551 to 2562 passed, 5 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-22 — deployed: seven changes between 2026-12-18 and 2026-12-22, ending at `f1b26ad`, with the optional AI review switched off
+
+Since the deployment of 2026-12-10, seven more were made, each by the same staged
+procedure as that one: a file system snapshot and a rollback image taken first; the
+suite run inside the new image; the interface recreated on the new image; `/health` ok;
+and `vedetta check`, read-only, as the last step - its result is given below where it
+was written down. Each moved production forward from the merge deployed before it. Times
+are UTC. Only the sixth changed the schema.
+
+1. **2026-12-18, 08:09 to 08:14, `bc8dd54`** (pull request 10): the three Eightfold
+   changes recorded in backlog D31 - closed postings no longer counted as unseen by the
+   top's check (`run.open_keys`), a walk that meets a snapshot switch read again from
+   the top (`SWITCH_RUN`, 16 answers), and a pause of 1.0 s before every request
+   instead of 1.5 s. Suite inside the new image: 1281 passed. `/health` ok; `vedetta
+   check`, read-only, ok, 37 objects; the deployed code carries the three. The first
+   scheduled run on it was run 100, at 05:00 on 2026-12-19.
+2. **2026-12-18, 13:43 to 13:48, `fe2b88b`**: three merges, in this order - D35, the
+   read-only integrity checks' SQLite URI no longer built from the raw path (`a02b5eb`,
+   pull request 13); D36, no page of the web interface creates the database (`16fd4c0`,
+   pull request 14); a test harness for the sitemap path and a mutation tool - tests,
+   tools and their documentation only (`fe2b88b`, pull request 12). Suite inside the new image: 1403 passed.
+   `/health` ok, 37 objects; `/`, `/postings`, `/sources` and `/insights` answer 200;
+   the deployed code has `db.ro_uri` and `have_database`.
+3. **2026-12-20, 09:02 to 09:10, `9266f00`** (pull request 11, merged on 2026-12-19):
+   the first part of D33's Phase 1 - ADR-0021, `agent-interface.md`, the core, the
+   extractions, the read verbs and the command `vedetta api v1`. Suite inside the new
+   image: 1733 passed. `/health` ok, 37 objects; pages answer 200. In production the
+   command is in the deployed image only: no gate and no key are installed on the host,
+   so no agent can call it.
+4. **2026-12-21, 05:39 to 05:46, `8cbf485`** (pull request 15): the entry "an Eightfold
+   poll stores how its walk went, and never mails it". Suite inside the new image: 1748
+   passed. `/health` ok; pages answer 200.
+5. **2026-12-21, 18:29 to 18:38, `cce8d23`** (pull request 17): the entry "a finished
+   run's elapsed time comes from its two stamps". Suite inside the new image: 1753
+   passed. `/health` ok.
+6. **2026-12-21, 21:34 to 21:47, `91b73f8`** (pull request 16): the entry "the optional
+   AI review, off by default". Suite inside the new image: 2555 passed. `/health` ok.
+   **It is deployed switched off:** there is no `config/review.yaml` in production, so
+   the review is off, and `/ai-review` and `/config/review` answer 404. Its schema came
+   at a moment chosen for it, not with whichever connection came first: `vedetta
+   ai-review` was run once against production and reported `enabled  : no`, sending
+   nothing and writing no review; then `vedetta check` counted 45 objects where there
+   had been 37, `quick_check` ok. The tables `ai_review`, `ai_state` and `ai_input`
+   exist and are empty. Going back to the previous image leaves them in place, empty and
+   unused; that image was run against a database holding them, on a copy, before the
+   merge. The next scheduled run, run 103 at 05:00 on 2026-12-22, finished and its digest
+   was delivered; the three tables were still empty.
+7. **2026-12-22, 19:18 to 19:32, `f1b26ad`** (pull requests 18 and 19, merges `c574321`
+   and `f1b26ad`): the entries "real employer names removed from the current tree" and
+   "a failed first poll is not seeding, and its run is mailed". No schema change. Suite
+   inside the new image: 2566 passed. **This deployment did not finish by itself.** The
+   command that started the procedure was stopped by its own ten-minute limit while the
+   suite, which takes about twelve, was running, and the procedure stopped the next time
+   it printed, after the suite had passed and before the interface was recreated. Found
+   afterwards: the new image built and tested, the interface healthy on the previous
+   image. What remained of the procedure was then run by hand, in its order and with its
+   checks: no run in progress and no lock held, the image and the commit the expected
+   ones; the interface recreated on the new image; `/health` ok on it, 45
+   objects, `quick_check` ok; `vedetta check`, read-only, ok; pages answer 200;
+   `/ai-review` and `/config/review` still 404. The procedure is to be started with a
+   limit of at least 25 minutes, or detached with a log.
+
+Still open or off, unchanged by these deployments: the optional AI review is off, and
+switching it on, by creating `config/review.yaml` from the example and restarting the
+interface, is a separate decision, with who may spend decided then (D39); its known
+limits, D37 to D44, stay as recorded, and so does D45, the seeding change's. In D31
+the top's re-read spent on a stale answer stays open, and whether reading the listing
+again ends the daily SHORT is not measured here. D33's gate, its measurements, its
+installation and the parity check are not done, and E1 is not confirmed. D32's first
+point and D34 stay open.
+
+Earlier entries that say "built, not deployed" or "nothing deployed" are left as they
+were written; the living documents (`state.md`, the backlog's status markers for D31,
+D33, D35 and D36, ADR-0018, ADR-0021, `agent-interface.md`, a dated amendment to
+`working-backwards.md`, and the Eightfold passages of `adding-an-adapter.md` and of the
+sources runbook) now say deployed, with the date.

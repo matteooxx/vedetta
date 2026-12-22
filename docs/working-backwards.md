@@ -20,6 +20,10 @@ first release does not include - is left as written, as the record of step B of 
 design method rather than a statement of what the program does today. This project
 corrects a record by dating a note, not by rewriting it.
 
+**Amendment, 2026-12-22.** The review was deployed on 2026-12-21, switched off: there is
+no `config/review.yaml` in production, so it is off and sends nothing (changelog,
+2026-12-22).
+
 ---
 
 ## Press release

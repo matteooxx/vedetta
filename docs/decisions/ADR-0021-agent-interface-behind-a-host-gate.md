@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-15
 **Status:** Accepted. **Being built in the repository: the core, the extractions, the read
-verbs and the command `vedetta api v1` are built, the gate is not. Not installed.**
+verbs and the command `vedetta api v1` are built, the gate is not. The read verbs are in
+the image deployed 2026-12-20; nothing is installed on the host.**
 This record and [`../agent-interface.md`](../agent-interface.md) are the contract of
 Phase 1. The gate (code and tests) follows, then the person's measurements and
 installation on the host (a measurement on a coherent copy before the installation, the
