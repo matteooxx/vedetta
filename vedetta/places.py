@@ -120,13 +120,13 @@ ALIASES = {
 
 # The same countries in the languages the watched boards actually answer in.
 #
-# This is not a nicety. Cisco's careers site served its sitemap in French-Canadian,
-# so postings arrived as "Krakow, Pologne" and "Austin, Texas, Etats-Unis
-# d'Amerique". City names survive a change of language, which is why the Polish
-# postings still matched the location rules - country names do not, so a posting in
-# Texas read as "location unclear" and was shown rather than guessed away. That is
-# the safe direction to fail in and it fills the digest with roles on the wrong
-# continent.
+# This is not a nicety. Example Alder's careers site served its sitemap in
+# French-Canadian, so postings arrived as "Krakow, Pologne" and "Austin, Texas,
+# Etats-Unis d'Amerique". City names survive a change of language, which is why the
+# Polish postings still matched the location rules - country names do not, so a
+# posting in Texas read as "location unclear" and was shown rather than guessed away.
+# That is the safe direction to fail in and it fills the digest with roles on the
+# wrong continent.
 #
 # A source answering in another language is not a fault to be fixed at the source,
 # either: a reader in France watching French employers will meet French locations as

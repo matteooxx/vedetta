@@ -57,8 +57,7 @@ shape, and a small set of regular expressions pulls it out of the HTML.
 
 Guessing the identifier from the company name is what produced a road-paving
 contractor in place of an asset manager, a Brazilian business school in place of a
-technology company, and a garden-pergola retailer in place of an Irish IT
-consultancy.
+technology company, and a garden-pergola retailer in place of an IT consultancy.
 
 Two verifications of this step, both live: one employer's board was found under an
 identifier that includes a dot and a top-level domain — unguessable — and returned

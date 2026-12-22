@@ -1,10 +1,10 @@
 """Finding postings stored twice because a source answered in two languages.
 
-Cisco's robots.txt declares two sitemaps, one French-Canadian and one English, and
-the adapter followed both. Every opening was therefore recorded twice - 2,752 rows
-for 1,376 real jobs - under two URLs, with its location in two languages. Nothing
-reconciled them: reconciliation matches on employer, normalised title and normalised
-location, and "Krakow, Pologne" does not normalise to "Krakow, Poland".
+Example Alder's robots.txt declares two sitemaps, one French-Canadian and one
+English, and the adapter followed both. Every opening was therefore recorded twice -
+2,752 rows for 1,376 real jobs - under two URLs, with its location in two languages.
+Nothing reconciled them: reconciliation matches on employer, normalised title and
+normalised location, and "Krakow, Pologne" does not normalise to "Krakow, Poland".
 
 The adapter no longer follows translations of one sitemap, so no new pairs appear.
 This is for the pairs already in the database, which will not clear themselves in
@@ -42,8 +42,8 @@ class Pair:
     locales: str
 
 
-# A job id's stable part ends at its last digit. Cisco writes
-# CISCISGLOBAL2021327EXTERNALENGLOBAL in English and CISCISGLOBAL2021327EXTERNALFRCA
+# A job id's stable part ends at its last digit. Example Alder writes
+# EXAMPLEGLOBAL4630519EXTERNALENGLOBAL in English and EXAMPLEGLOBAL4630519EXTERNALFRCA
 # in French: the same opening, the same number, a different language tacked on the
 # end. Four digits are required before this counts as an identifier at all, so a
 # slug that merely happens to contain a number proves nothing.
@@ -62,8 +62,9 @@ def _id_core(path: str) -> str | None:
 def _identifier_tail(path: str) -> str:
     """The last two path segments, which is where a platform puts its job id.
 
-    Cisco writes `/job/CISCISGLOBAL2025805EXTERNALENGLOBAL/Full-Stack-Engineer`,
-    where the id itself carries the language - EXTERNALENGLOBAL against
+    Example Alder writes
+    `/job/EXAMPLEGLOBAL5172843EXTERNALENGLOBAL/Full-Stack-Engineer`, where the id
+    itself carries the language - EXTERNALENGLOBAL against
     EXTERNALFRCA - so the ids differ even though the opening is the same. The
     comparison therefore leans on the title, which is why this is only ever applied
     within one employer and one normalised title.
@@ -84,18 +85,18 @@ def find(conn) -> list[Pair]:
       and "Krakow, Poland" match while Krakow and Dublin never do - **or** the same
       job identifier, read from the URL with any trailing language marker removed,
       which is the platform itself saying the two are one job. The places test alone
-      left two thirds of the Cisco pairs standing, because Cisco translates the city
-      as well: Bruxelles does not normalise to Brussels. Either way the test
-      separates a translation from two genuine openings that share a title, which
-      Cisco posts constantly;
+      left two thirds of the Example Alder pairs standing, because Example Alder
+      translates the city as well: Bruxelles does not normalise to Brussels.
+      Either way the test separates a translation from two genuine openings that
+      share a title, which Example Alder posts constantly;
     * **different** languages in the URL. Two rows in the same language are never a
       translation of each other, whatever else they have in common.
 
-    A first version keyed on employer, title and URL tail alone. Cisco posts one
-    title in several cities under URLs ending in the same slug, so that version
-    would have folded real openings together - the one outcome this project treats as
-    unacceptable. It passed its test, because the test gave the two openings
-    different slugs and so never asked the question.
+    A first version keyed on employer, title and URL tail alone. Example Alder
+    posts one title in several cities under URLs ending in the same slug, so that
+    version would have folded real openings together - the one outcome this project
+    treats as unacceptable. It passed its test, because the test gave the two
+    openings different slugs and so never asked the question.
 
     Rows already flagged `dup_of` are included. That flag means "possibly the same
     as", shows as a tag and hides nothing, which is right for a suspected duplicate
@@ -136,7 +137,8 @@ def find(conn) -> list[Pair]:
             # two describe the same job in the same city; a matching identifier says
             # the platform itself calls them the same job. The second exists because
             # the first fails wherever the *city* is translated too - Bruxelles
-            # against Brussels - which left two thirds of the Cisco pairs standing.
+            # against Brussels - which left two thirds of the Example Alder pairs
+            # standing.
             same_place = keep_places == drop_places
             same_job = keep_core is not None and keep_core == drop_core
             if not (same_place or same_job):

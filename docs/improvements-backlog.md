@@ -98,10 +98,10 @@ link, `color-scheme`, `theme-color`, tabular numerals, `prefers-reduced-motion`,
 
 ### B1 — The sitemap adapter **done**
 
-Six employers enrolled with verified per-source URL patterns: Cisco, Philips,
-Mastercard, BlackRock, Yelp, Temporal. Verified live on the smallest of them — first
-pass 60 seconds for 66 postings, second pass **0.9 seconds** with zero detail fetches,
-zero false closures and a stable content hash.
+Six employers enrolled with verified per-source URL patterns: Example Alder,
+Example Birch, Example Cedar, Example Elm, Example Fir, Example Hazel.
+Verified live on the smallest of them — first pass 60 seconds for 66 postings, second pass
+**0.9 seconds** with zero detail fetches, zero false closures and a stable content hash.
 
 Two decisions worth remembering:
 
@@ -117,9 +117,10 @@ detection exists. The previous hash is carried forward instead.
 
 ### B2 — Workday and SmartRecruiters adapters **done**
 
-Nine employers enrolled: Version 1 (the best structural fit on the candidate list),
-ARHS, Palantir, Seven Senders and Ogury on SmartRecruiters; Zendesk, Workday,
-Guidewire and Zalando on Workday. Four platforms now cover **36 confirmed sources
+Nine employers enrolled: Example Willow (the best structural fit on the candidate
+list), Example Linden, Example Poplar, Example Yew and Example Holly on
+SmartRecruiters; Example Oak, Example Rowan, Example Pine and Example Spruce on
+Workday. Four platforms now cover **36 confirmed sources
 across 39 employers**.
 
 Both needed a second request per posting for the advert text, so the known-keys and
@@ -138,9 +139,9 @@ exactly like a smaller board:
   be filtered by the facet that matters most. The detail document has the real
   locations and now replaces the count.
 
-**Deliberately deferred:** Sopra Steria (2,068 postings), Devoteam (942) and Salesforce
-(1,513). Each means thousands of detail requests against someone else's server on a
-first pass. That is a decision to take, not a default to inherit.
+**Deliberately deferred:** three employers, of 2,068, 942 and 1,513 postings. Each means
+thousands of detail requests against someone else's server on a first pass. That is a
+decision to take, not a default to inherit.
 
 ### B3 — A "why is this excluded?" view per posting
 
@@ -330,7 +331,7 @@ going wrong, recorded against the poll in its own column rather than in `error`.
 
 ### B9 — "asks for more years than you have: 40" **done**
 
-Several Cisco postings carry that label. No posting asks for forty years of
+Several Example Alder postings carry that label. No posting asks for forty years of
 experience; the extraction is reading a number from something else on the page — "40
 hours", a 401(k), a percentage. It is a `warn`, so it costs attention rather than
 opportunities, but it is wrong often enough to be noise. The extraction needs a
@@ -338,8 +339,8 @@ plausible upper bound and a tighter pattern around the number.
 
 ### B10 — A source answering in the wrong language **done, and it was worse than this**
 
-Cisco's sitemap is being read from its French-Canadian site, so locations arrive as
-`Krakow, Pologne` and `États-Unis d'Amérique`. City names survive it, which is why the
+Example Alder's sitemap is being read from its French-Canadian site, so locations arrive
+as `Krakow, Pologne` and `États-Unis d'Amérique`. City names survive it, which is why the
 location rules still work on the Polish postings; country names do not, so a posting in
 the United States reads as "location unclear - shown rather than guessed away" and
 counts as workable. That is the safe direction to fail in, and it fills the digest.
@@ -347,11 +348,11 @@ Two parts were planned: pin the source to an English locale, and teach the place
 extractor the country names it was meeting. Both done. But the cause turned out to be
 ours, and the damage larger than the symptom.
 
-Cisco's `robots.txt` declares two sitemaps, `/ca/fr/sitemap_index.xml` and
+Example Alder's `robots.txt` declares two sitemaps, `/ca/fr/sitemap_index.xml` and
 `/global/en/sitemap_index.xml`. The adapter reads robots.txt and follows what it finds,
 which is right for `sitemap-jobs.xml` beside `sitemap-pages.xml` and wrong for two
-translations of one board. So **every Cisco opening was stored twice** — 2,752 rows for
-1,376 real jobs — under two URLs, with its location in two languages that
+translations of one board. So **every Example Alder opening was stored twice** — 2,752
+rows for 1,376 real jobs — under two URLs, with its location in two languages that
 reconciliation had no way to match. The digest reported the same opening twice, in two
 languages, as two new jobs.
 
@@ -363,12 +364,12 @@ Three fixes, at three different depths:
   *and* at least one carries a language code as a path segment, so `/sitemap.xml`
   beside `/news/sitemap.xml` keeps both. `sitemap_include` / `sitemap_exclude` were
   added alongside the existing job-URL filters.
-- the Cisco source's `job_url_pattern` is pinned to `/global/en/job/`. The job URL is
-  the tightest place to pin it: a French URL cannot be recorded whichever sitemap
-  served it, and if Cisco moves the path the source returns nothing and says so.
+- the Example Alder source's `job_url_pattern` is pinned to `/global/en/job/`. The job
+  URL is the tightest place to pin it: a French URL cannot be recorded whichever sitemap
+  served it, and if Example Alder moves the path the source returns nothing and says so.
 - `vedetta dedupe` folds the pairs already stored. 863 of them, proven two ways —
   matching normalised places, or a matching job identifier read from the URL with its
-  trailing language marker removed. The identifier proof exists because Cisco
+  trailing language marker removed. The identifier proof exists because Example Alder
   translates the *city* too, and Bruxelles does not normalise to Brussels; without it
   two thirds of the real pairs stood. Nothing is deleted: the duplicate is linked
   through `dup_of` and closed.
@@ -610,16 +611,16 @@ were true of production: a replica measurement reported as a production fact. On
 production there are **exactly six notes on every run from 70 through 79**, the same six
 each time, four of them deferrals. The evidence had been there for at least ten runs.
 
-The case this decision exists for is live. On **run 79** the source `zalando` reported
-`outcome=ok` with `item_count=176`, while its note says **12 requests were refused with
-429 and no `Retry-After`, so they were not asked again**: twelve adverts never fetched,
+The case this decision exists for is live. On **run 79** the source `example-spruce`
+reported `outcome=ok` with `item_count=176`, while its note says **12 requests were refused
+with 429 and no `Retry-After`, so they were not asked again**: twelve adverts never fetched,
 on a poll the digest treats as a complete read. Nothing marks that run or that source as
 incomplete. Across runs 70 to 79 the shape `ok` **with** a 429 deferral note occurred
 **twice**: run 70 (11 deferred, 182 items) and run 79 (12 deferred, 176 items). On the
-other eight runs `zalando` errored outright, and an error is visible to the reader; so
-the case that matters is the rare one, a silent gap inside a successful read. As
+other eight runs `example-spruce` errored outright, and an error is visible to the reader;
+so the case that matters is the rare one, a silent gap inside a successful read. As
 observed, and without interpretation: run 79 ran at 22:41 UTC rather than at 05:00, and
-it is one of the two runs where `zalando` answered `ok`. One observation is not a
+it is one of the two runs where `example-spruce` answered `ok`. One observation is not a
 pattern; the production runs 62 to 79 are tabulated in D10, and the figures here are
 production's. Whether `incomplete` should be set is the operator's decision and is not
 taken here.
@@ -1143,8 +1144,8 @@ reading a word inside a place name as a country code.
 ### D5 — A live `greenhouse` source had the wrong identifier **done 2026-11-28: closed by configuration, and the employer is now reported as unwatched**
 
 Reported from the operator's production watchlist: the source failed on every run with
-`board 'doctolib' not found (404)`. The message is the one the adapter raises for a 404
-(`vedetta/adapters/greenhouse.py:42-47`), recorded as an `error` poll
+`board 'example-aspen' not found (404)`. The message is the one the adapter raises for a
+404 (`vedetta/adapters/greenhouse.py:42-47`), recorded as an `error` poll
 (`run.py:134-138`), so it was a daily failure line in the digest. This was
 **configuration, not code**: the identifier was wrong, not the employer quiet.
 
@@ -1345,8 +1346,8 @@ before the patch, with the live profile:
   country they name: Colombia 77, Chile 24, Panama 18, United States 13, Mexico 7,
   South Korea 4, Australia 4, Brazil 3, Argentina 3. 47 are open; **all 47 were
   already `workable=0`** for another gate, so the default view does not change. 4 had
-  `workable=1`, all closed (Cisco: two in Seoul, two in Mexico City). None has a triage
-  decision.
+  `workable=1`, all closed (Example Alder: two in Seoul, two in Mexico City). None has a
+  triage decision.
 - Place tree: 21 places recover a parent (San Mateo and five state codes under the
   United States, Ciudad Mexico under Mexico, Distrito Capital Bogota under Colombia,
   ...), 4 lose one: Republique Coree, which was under Germany, and KA, MH and UP, which
@@ -1428,10 +1429,10 @@ sleeps of 1.5s and 3.0s, one note of about 109 characters.
 
 **This codebase has already recorded this exact failure twice**, both times as a notice
 nobody finishes reading: six copies of one sentence, 1,100 characters for one fact
-(`base.py:149-152`), and the 18 November 2026 Zalando poll whose seven adverts each wrote
-the same line (`base.py:226-229`). `refused()` exists because of the first of those. It also
-sits against the retry budget's own justification (`base.py:51-53`), which reasons about
-forty employers polled in series with one slow listing each, not about 150 adverts per
+(`base.py:149-152`), and the 18 November 2026 Example Spruce poll whose seven adverts each
+wrote the same line (`base.py:226-229`). `refused()` exists because of the first of those.
+It also sits against the retry budget's own justification (`base.py:51-53`), which reasons
+about forty employers polled in series with one slow listing each, not about 150 adverts per
 employer.
 
 **The fix is `refused()`'s pattern applied to the retry note**, and it **changes Workday as
@@ -1474,12 +1475,12 @@ duration rather than about the record. See D3 for the rest of what Window 2 left
 
 ### D10 — The digest cannot tell "new to the world" from "new to us because the source was down"
 
-`zendesk`, `workday` and `guidewire` (Workday boards) failed on **every run from 64 to 77**,
-fourteen consecutive runs and roughly two weeks: all HTTP 429 except one transport
-`ConnectError` in run 66. Run 78 is their first successful poll since run 63. About **130 of
-the 170** postings run 78's digest presents as new are therefore a two-week backlog, and the
-digest gives no hint of it. The cost is concrete: a reader treats them as fresh openings and
-some will already be filled.
+`example-oak`, `example-rowan` and `example-pine` (Workday boards) failed on **every
+run from 64 to 77**, fourteen consecutive runs and roughly two weeks: all HTTP 429 except
+one transport `ConnectError` in run 66. Run 78 is their first successful poll since run 63.
+About **130 of the 170** postings run 78's digest presents as new are therefore a two-week
+backlog, and the digest gives no hint of it. The cost is concrete: a reader treats them as
+fresh openings and some will already be filled.
 
 **Correction (2026-11-29), and it is a correction of this entry's database, not only of
 its diagnosis.** The figures above about run 78 (its first successful poll, its 170 new
@@ -1496,7 +1497,7 @@ and on production those boards never answered, so no such closure happened there
 a live example of what the method paragraph below is about. Measured on **production**,
 runs 62 to 79 (counts and source identifiers only):
 
-| run | started (UTC) | new | guidewire | workday | zendesk | zalando | ok/err |
+| run | started (UTC) | new | example-pine | example-rowan | example-oak | example-spruce | ok/err |
 |---|---|---|---|---|---|---|---|
 | 62 | 2026-11-15 05:00 | 38 | ok | ok | ok | ok | 35/0 |
 | 63 | 2026-11-16 05:00 | 24 | ok | ok | ok | ok | 35/0 |
@@ -1521,12 +1522,12 @@ What this changes, point by point; each corrects an earlier claim in this record
 an observation:
 
 1. **The three boards are not dead, they are refused with HTTP 429.** On run 79
-   `workday` has `outcome=error`, `http_status=429` and a note of one request refused
+   `example-rowan` has `outcome=error`, `http_status=429` and a note of one request refused
    with 429 and no `Retry-After`, "the listing at offset 0", the very first listing
-   request; `zendesk` is the same, offset 0; `guidewire` is the same at offset 60, so it
-   reads part of the board before being throttled. The same shape was read on runs 78
-   and 70. A 429 with no `Retry-After` is what the adapters already handle by deferring
-   rather than retrying.
+   request; `example-oak` is the same, offset 0; `example-pine` is the same at
+   offset 60, so it reads part of the board before being throttled. The same shape was read
+   on runs 78 and 70. A 429 with no `Retry-After` is what the adapters already handle by
+   deferring rather than retrying.
 2. **It is sixteen consecutive runs, not fourteen**: 64 through 79, the last successful
    poll at run 63 (2026-11-16). "Run 78 is their first successful poll since run 63" is
    true of the replica only; on production the three boards have not answered since run
@@ -1541,14 +1542,14 @@ an observation:
    and when the three boards do come back the question becomes live.
 5. **Run 66 was a total outage on production**: 0 ok, 35 errors, 0 new postings. It
    still delivered a digest, and its own "sources failed" signal was the entire content.
-6. **Observed, no conclusion drawn.** Since the throttling began at run 64, `zalando`
-   has answered `ok` on all three runs started outside the 05:00 UTC slot (67 at 09:08,
-   70 at 16:35, 79 at 22:41) and `error` on all thirteen runs started at 05:00. Before
-   run 64 it was `ok` at 05:00 too. The other three sources fail off-slot as well, so
-   this distinguishes `zalando` from them and says nothing about them. **Decided
-   2026-11-30: the operator moves the scheduled hour to roughly 22:40 UTC**, one of the
-   three hours at which that source actually answered, rather than to an untested hour
-   nearer the present slot. Two consequences accepted: the digest is composed at night
+6. **Observed, no conclusion drawn.** Since the throttling began at run 64,
+   `example-spruce` has answered `ok` on all three runs started outside the 05:00 UTC slot
+   (67 at 09:08, 70 at 16:35, 79 at 22:41) and `error` on all thirteen runs started at
+   05:00. Before run 64 it was `ok` at 05:00 too. The other three sources fail off-slot as
+   well, so this distinguishes `example-spruce` from them and says nothing about them.
+   **Decided 2026-11-30: the operator moves the scheduled hour to roughly 22:40 UTC**, one
+   of the three hours at which that source actually answered, rather than to an untested
+   hour nearer the present slot. Two consequences accepted: the digest is composed at night
    and read the following morning, and the move is a change to when every one of the 35
    sources is polled, not only that one. It is therefore **not** to be made in the same
    run as D4's release - a moved hour and a new writer of `posting.raw` in one run are
@@ -1630,9 +1631,9 @@ no test covers today.
 
 An operator matter, not part of the defect: the digest **does** report source health. The
 three boards were listed as FAILED in all fourteen digests; the count the digest printed was
-4 on ten of them (a fourth source, `zalando`, was also answering 429), and 3 on runs 67, 70
-and 77. Run 66 is a different event and not to be folded into the same sentence: all 35
-polls failed, a total outage where no source answered. The digest was composed on all
+4 on ten of them (a fourth source, `example-spruce`, was also answering 429), and 3 on runs
+67, 70 and 77. Run 66 is a different event and not to be folded into the same sentence: all
+35 polls failed, a total outage where no source answered. The digest was composed on all
 fourteen runs and listed those boards as failed in all fourteen, and a delivery is recorded
 for thirteen of them (runs 64-76), run 77 being the local manual run on the replica. What
 is missing is the consequence for the list of new postings. Found while checking run 78 for

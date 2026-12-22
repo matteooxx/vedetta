@@ -21,13 +21,17 @@ from vedetta.places import extract
 # --- Workday ---------------------------------------------------------------
 
 def test_public_base_turns_the_api_url_into_a_human_one():
-    endpoint = "https://zendesk.wd1.myworkdayjobs.com/wday/cxs/zendesk/zendesk/jobs"
-    assert _public_base(endpoint) == "https://zendesk.wd1.myworkdayjobs.com/zendesk"
+    endpoint = ("https://exampleoak.wd1.myworkdayjobs.com"
+                "/wday/cxs/exampleoak/exampleoak/jobs")
+    assert _public_base(endpoint) == (
+        "https://exampleoak.wd1.myworkdayjobs.com/exampleoak")
 
 
 def test_public_base_handles_a_site_name_that_differs_from_the_tenant():
-    endpoint = "https://guidewire.wd5.myworkdayjobs.com/wday/cxs/guidewire/external/jobs"
-    assert _public_base(endpoint) == "https://guidewire.wd5.myworkdayjobs.com/external"
+    endpoint = ("https://examplepine.wd5.myworkdayjobs.com"
+                "/wday/cxs/examplepine/external/jobs")
+    assert _public_base(endpoint) == (
+        "https://examplepine.wd5.myworkdayjobs.com/external")
 
 
 @pytest.mark.parametrize("raw,offset_days", [

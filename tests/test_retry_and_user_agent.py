@@ -123,9 +123,9 @@ def test_a_429_that_keeps_asking_for_a_wait_still_runs_out_of_attempts(no_waitin
     """Three attempts in all, as before, when the platform keeps stating a wait."""
     answer, calls, notes = _ask([_Response(429, {"Retry-After": "1"})])
     assert (answer.status_code, calls) == (429, 3)
-    # And the note must NOT claim a rescue that did not happen. A real poll of Zalando
-    # wrote "the retry is what produced this listing" about seven adverts whose three
-    # attempts had each answered 429.
+    # And the note must NOT claim a rescue that did not happen. A real poll of
+    # Example Spruce wrote "the retry is what produced this listing" about seven
+    # adverts whose three attempts had each answered 429.
     assert "the retry is what produced this listing" not in notes[0]
     assert "the attempts were spent" in notes[0]
 
@@ -217,8 +217,8 @@ def test_a_failed_poll_records_what_the_adapter_wrote_down(tmp_path, monkeypatch
     assert outcome == "error"
     # RETURNED, not only recorded. The digest is built from what this function returns,
     # so a note that only reaches the table never reaches the reader - which is how
-    # "FAILED Zendesk (workday)" stood with no reason under it for two days. A mutation
-    # that put `None` back here passed every other test in the suite.
+    # "FAILED Example Oak (workday)" stood with no reason under it for two days. A
+    # mutation that put `None` back here passed every other test in the suite.
     assert note and "refused with 429 and no Retry-After" in note
     row = list(conn.execute(
         "SELECT outcome, http_status, error, note FROM source_poll WHERE run_id=?",
@@ -244,7 +244,7 @@ def test_a_failed_source_prints_its_reason_in_the_digest():
         "run_id": 66, "seeding": False, "sources": 2, "new": [], "excluded": [],
         "excluded_reasons": {}, "closed": 0,
         "polls": [
-            {"employer": "Zendesk", "platform": "workday", "outcome": "error",
+            {"employer": "Example Oak", "platform": "workday", "outcome": "error",
              "count": 0, "error": "HTTP 429",
              "note": "1 request was refused with 429 and no Retry-After, so it was "
                      "not asked again: the listing at offset 0"},
@@ -253,7 +253,7 @@ def test_a_failed_source_prints_its_reason_in_the_digest():
         ],
     }
     body = render.render_text(report)
-    assert "FAILED  Zendesk (workday)" in body
+    assert "FAILED  Example Oak (workday)" in body
     assert "HTTP 429" in body, "the status the platform answered"
     assert "refused with 429 and no Retry-After" in body, "and what it meant"
     assert "1 failed" in body
@@ -283,10 +283,11 @@ def test_a_failed_source_with_nothing_to_add_prints_just_the_name():
 def test_many_refusals_become_one_line_with_a_count():
     """A Workday board whose adverts are refused produces one refusal PER advert.
 
-    The first version wrote them all out: a real poll of Zalando put six copies of the
-    same sentence in the digest, 1,100 characters for one fact. This module argues in
-    three other comments that a notice nobody finishes reading is worse than none, so
-    the count comes first and two examples follow to keep it checkable.
+    The first version wrote them all out: a real poll of Example Spruce put six
+    copies of the same sentence in the digest, 1,100 characters for one fact. This
+    module argues in three other comments that a notice nobody finishes reading is
+    worse than none, so the count comes first and two examples follow to keep it
+    checkable.
     """
     a = Adapter()
     for n in range(6):
@@ -410,9 +411,9 @@ def test_nothing_new_with_a_failed_source_does_not_claim_every_source_answered()
     from vedetta.digest import render
 
     body = render.render_text(_report([
-        {"employer": "GitLab", "platform": "greenhouse", "outcome": "ok", "count": 300,
-         "note": None},
-        {"employer": "Guidewire", "platform": "workday", "outcome": "error",
+        {"employer": "Example Larch", "platform": "greenhouse", "outcome": "ok",
+         "count": 300, "note": None},
+        {"employer": "Example Pine", "platform": "workday", "outcome": "error",
          "count": 0, "error": "HTTP 429",
          "note": "1 request was refused with 429 and no Retry-After, so it was not "
                  "asked again: the listing at offset 0"},
@@ -437,8 +438,8 @@ def test_nothing_new_with_every_source_healthy_still_says_so():
     from vedetta.digest import render
 
     body = render.render_text(_report([
-        {"employer": "GitLab", "platform": "greenhouse", "outcome": "ok", "count": 300,
-         "note": None},
+        {"employer": "Example Larch", "platform": "greenhouse", "outcome": "ok",
+         "count": 300, "note": None},
     ]))
     assert "None. Every watched source answered and had nothing new." in body
 

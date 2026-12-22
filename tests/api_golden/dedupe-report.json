@@ -3,10 +3,10 @@
   "pairs": [
     {
       "drop_id": 12,
-      "drop_url": "https://jobs.example.invalid/fr-fr/job/FICT2021327EXTERNALFRFR/Data-Engineer",
+      "drop_url": "https://jobs.example.invalid/fr-fr/job/FICT4630519EXTERNALFRFR/Data-Engineer",
       "employer": "Fictional Labs",
       "keep_id": 11,
-      "keep_url": "https://jobs.example.invalid/en-gb/job/FICT2021327EXTERNALENGLOBAL/Data-Engineer",
+      "keep_url": "https://jobs.example.invalid/en-gb/job/FICT4630519EXTERNALENGLOBAL/Data-Engineer",
       "locales": "en-gb kept, fr-fr folded, matched on the job id",
       "title": "Data Engineer"
     }

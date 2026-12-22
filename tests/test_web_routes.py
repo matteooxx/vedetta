@@ -24,7 +24,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 @pytest.fixture()
 def client(tmp_path, monkeypatch, offline_config):
     # The offline configuration, because two of these tests start a run and the
-    # shipped example watchlist would have them polling real company boards.
+    # shipped example watchlist would have them polling Greenhouse for boards that do
+    # not exist.
     monkeypatch.setenv("VEDETTA_ROOT", str(tmp_path))
     monkeypatch.setenv("VEDETTA_CONFIG_DIR", offline_config)
     # Imported inside the fixture so the module reads the patched environment.
@@ -49,7 +50,7 @@ def client(tmp_path, monkeypatch, offline_config):
     "/postings?scope=all",
     "/postings?scope=excluded",
     "/postings?place=Ireland&place=Poland",
-    "/postings?employer=gitlab&mode=remote&age=7d",
+    "/postings?employer=example-larch&mode=remote&age=7d",
     "/postings?q=engineer",
     "/sources",
     "/insights",

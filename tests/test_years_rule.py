@@ -1,9 +1,9 @@
 """The years-of-experience gate, against sentences adverts actually contain.
 
-Several Cisco postings arrived labelled "asks for more years than you have: 40".
-Nobody asks for forty years of anything. Cisco was founded in 1984 and writes "40
-years of innovation" into its own boilerplate, and because the rule uses the largest
-figure it finds, that one number outranked the real requirement beside it.
+Several Example Alder postings arrived labelled "asks for more years than you
+have: 40". Nobody asks for forty years of anything. Example Alder writes its age -
+"40 years of excellence" - into its own boilerplate, and because the rule uses the
+largest figure it finds, that one number outranked the real requirement beside it.
 
 It is a `warning`, so it cost attention rather than opportunities - but a warning
 that is wrong often enough stops being read, and then a real one goes past unnoticed.
@@ -40,7 +40,7 @@ def _years(engine, text):
 
 @pytest.mark.parametrize("sentence", [
     # The one that started it.
-    "Cisco, after 40 years of innovation, is hiring a Full Stack Engineer.",
+    "Example Alder, after 40 years of excellence, is hiring a Full Stack Engineer.",
     "Celebrating 40 years in business. 3+ years of experience with Go required.",
     "40 years of partnership with our customers.",
     "Our 401(k) plan is generous and vests after 2 years.",
@@ -95,9 +95,9 @@ def test_an_implausible_figure_is_dropped_rather_than_compared():
             "compare": {"operator": "gt", "field": "max_years_experience",
                         "ignore_above": 25}}
     engine = RuleEngine({"profile": {"max_years_experience": 4}, "rules": [rule]})
-    assert engine.apply("40 years of innovation", title="x") == []
+    assert engine.apply("40 years of excellence", title="x") == []
     # And it drops only the implausible one: the real requirement beside it stands.
-    labels = engine.apply("40 years of innovation. 7 years of experience.", title="x")
+    labels = engine.apply("40 years of excellence. 7 years of experience.", title="x")
     assert [l.value for l in labels] == ["7"]
 
 
@@ -109,7 +109,7 @@ def test_without_a_ceiling_the_largest_figure_still_wins():
             "extract": r"(\d{1,3})\s*years",
             "compare": {"operator": "gt", "field": "max_years_experience"}}
     engine = RuleEngine({"profile": {"max_years_experience": 4}, "rules": [rule]})
-    assert engine.apply("40 years of innovation. 7 years of experience.",
+    assert engine.apply("40 years of excellence. 7 years of experience.",
                         title="x")[0].value == "40"
 
 
