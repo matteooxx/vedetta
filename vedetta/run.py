@@ -6,7 +6,7 @@ and are commented where they happen:
 * a poll always writes a row, so silence cannot be mistaken for "nothing new";
 * a posting missing from one source while a sibling source is healthy is a
   **source fault**, not a closure;
-* a run on which every source seeded silently sends nothing; a failed poll is mailed.
+* a run on which every source seeded sends nothing; a run with a failed poll is mailed.
 """
 from __future__ import annotations
 

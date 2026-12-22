@@ -21,6 +21,8 @@ What these tests hold down, through a real run and the shared dispatch:
 * a first poll that answered with nothing seeded nothing either: mailed;
 * nor did one whose every item had no usable title: mailed, and still seeding;
 * every source seeding: nothing sent, as before;
+* the same run started from the interface, whose run row is created before the
+  sources are read: filed as seeded all the same;
 * a source whose first poll failed seeds silently when it first answers;
 * a later run of sources that have seeded is mailed even when it has nothing new;
 * a forced seeding run (`vedetta run --seed`) with a failing source is mailed, and
@@ -35,6 +37,7 @@ import pytest
 from vedetta import boundary
 from vedetta import config as config_mod
 from vedetta import db as db_mod
+from vedetta import progress as progress_mod
 from vedetta import run as run_mod
 from vedetta.adapters.base import AdapterError, RawPosting
 from vedetta.digest import dispatch, outbox, rebuild, status
@@ -291,6 +294,29 @@ def test_every_source_seeding_sends_nothing(setup, monkeypatch):
     assert len(report["seeded"]) == 4 and report["new"] == []
     assert report["seeding"] is True
     assert _seeding_flag(conn, report["run_id"]) == 1
+
+
+def test_a_seeding_run_started_from_the_interface_is_filed_as_seeded(setup,
+                                                                    monkeypatch):
+    """The interface creates the run row before anything is read, always with the
+    flag down (`start_run(inner, "manual", False)`), so the progress page can name
+    the run at once. Only the run itself, reading its sources, can set the stored
+    flag: left down, `digest --list` would call this back catalogue NEVER REPORTED
+    and a rebuild would mail it as new. The calls are the ones the interface makes,
+    in its order."""
+    cfg, conn = setup
+    _adapters(monkeypatch, _Answering, _Answering)
+    run_id = run_mod.start_run(conn, "manual", False)
+    reporter = progress_mod.Reporter(cfg.db_path, run_id)
+    report = run_mod.execute_in(conn, cfg, run_id, reporter=reporter, finish=False)
+    outcome = dispatch.dispatch(conn, cfg, report)
+    run_mod.finish_run(conn, run_id, "finished")
+
+    assert outcome.action == "skipped" and outcome.detail == SKIPPED
+    assert outbox.pending(cfg.db_path) == []
+    assert len(report["seeded"]) == 4 and report["new"] == []
+    assert _seeding_flag(conn, run_id) == 1
+    assert _state(cfg, conn, run_id) == status.SEEDED
 
 
 def test_a_source_that_failed_first_seeds_silently_when_it_answers(setup,

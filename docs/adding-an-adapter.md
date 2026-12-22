@@ -45,13 +45,13 @@ posting needs a second request for its text.
 - Return one `RawPosting` per opening (`base.py:110-121`): a stable `platform_key`, `title`,
   `location`, `url`, `published_at`, `text`, `raw`, `resighting`.
 - To fail, raise `AdapterError(message, http_status=...)` (`base.py:132-137`,
-  `greenhouse.py:43-47`). It is recorded as an `error` poll (`run.py:242-271`); any other
-  exception is recorded too (`run.py:272-282`).
+  `greenhouse.py:43-47`). It is recorded as an `error` poll (`run.py:242-272`); any other
+  exception is recorded too (`run.py:273-283`).
 - To say something that went oddly without going wrong, `self.note(...)`
   (`base.py:295-304`). `incomplete=True` additionally says the listing may be short: the
-  poll is recorded `partial` (`run.py:296`) - even with no items, as it is read before
+  poll is recorded `partial` (`run.py:297`) - even with no items, as it is read before
   `empty` - and `close_missing` closes nothing for that
-  employer (`run.py:529-536`).
+  employer (`run.py:530-537`).
 
 ## 2. The registry line: the only place
 
@@ -102,25 +102,25 @@ Only for a key that is in `known_keys`, when you are *not* re-reading its page: 
 `RawPosting(platform_key=key, title="", url=url, resighting=True)`
 (`base.py:464-469`; `smartrecruiters.py:61-63`, `sitemap.py:120-121`,
 `workday.py:101-103`). The runner then keeps the posting open, creates nothing, and carries
-the previous content hash forward (`run.py:345-354`, `run.py:422-436`).
+the previous content hash forward (`run.py:346-355`, `run.py:425-435`).
 
 If you do not set it:
 
 - an item with an empty title is **not** taken for a re-sighting. It is dropped, with a
-  note on the poll (`run.py:365-369`, `run.py:697-712`, `753-772`);
+  note on the poll (`run.py:366-370`, `run.py:698-713`, `754-773`);
 - a posting you simply do not emit is not seen this run, and `close_missing` closes
   postings whose `last_seen_run` is older, for an employer whose polls were healthy
-  (`run.py:541-548`). That is why the flag exists;
+  (`run.py:542-549`). That is why the flag exists;
 - `resighting=True` on a key with no record is dropped too, with a different note that
-  calls it an adapter fault (`run.py:359-364`, `run.py:769-771`).
+  calls it an adapter fault (`run.py:360-364`, `run.py:770-772`).
 
-Both notes land on `source_poll.note` and in the report (`run.py:703-711`), and the digest
+Both notes land on `source_poll.note` and in the report (`run.py:704-711`), and the digest
 prints them (`digest/render.py:245-249`).
 
 ## 5. `text`: leaving it empty is a choice
 
 `text` is what the body rules and the skill matcher read (`base.py:476-478`). Leave it
-empty and **they read the title instead**: `run.py:665-667` substitutes the title and
+empty and **they read the title instead**: `run.py:666-667` substitutes the title and
 labels the stored row `title-fallback`; the engine's `body` is then that title
 (`labels/engine.py:123-126`). Rules scoped `field: title` are unaffected.
 
@@ -130,8 +130,8 @@ you did not fetch. The five existing adapters all fill it with title, location a
 `ashby.py:112-114`); do the same when you can.
 
 What you put in `text` at first sight is **kept whole** in `posting_text`
-(`run.py:670-671`) and is what every later `relabel` judges again (`run.py:798-800`, `889`).
-It is written only for a posting's first sight (`run.py:665-671`, inside `if is_new`), so a title-only text
+(`run.py:670-672`) and is what every later `relabel` judges again (`run.py:799-800`, `890`).
+It is written only for a posting's first sight (`run.py:666-672`, inside `if is_new`), so a title-only text
 stays title-only. `raw` is stored JSON-serialised and whole (the `INSERT INTO posting`
 in `reconcile`; an older run cut it); `relabel` no longer reads it, and `backfill-text`
 rebuilds Greenhouse only (the opening docstring of `vedetta/backfill.py`, and the
@@ -161,8 +161,8 @@ docstring of `Adapter.fetch` (`base.py:451`).
    them (`boundary.py:166-170`).
 2. **A poll that returns items returns at least one the runner can place.** Enforced by
    R2 (`boundary.py:180-190`), which applies `reconcile`'s own test in its own order: a
-   key already on record (`run.py:345-354`), then a re-sighting is never created
-   (`run.py:359-364`), then a posting needs a title (`run.py:365-369`).
+   key already on record (`run.py:346-355`), then a re-sighting is never created
+   (`run.py:360-364`), then a posting needs a title (`run.py:366-370`).
 3. **A response in a shape the adapter does not read raises; it never returns `[]`.** An
    empty list is a valid answer that means "no openings", so returning one for a shape
    the adapter did not understand records an empty board. Checked, for every adapter in
@@ -170,7 +170,7 @@ docstring of `Adapter.fetch` (`base.py:451`).
    with `{}`, 200 with `[]`, 200 with text that is not JSON, 404 and a refused
    connection. It demands `AdapterError`; the one exception is `[]`, where Greenhouse,
    SmartRecruiters and Workday raise `AttributeError` (`[].get`), which the runner
-   records as an error all the same (`run.py:272-282`). The converse is checked too: a
+   records as an error all the same (`run.py:273-283`). The converse is checked too: a
    well-formed *empty* listing returns `[]` and does not fail
    (`test_a_valid_empty_listing_returns_an_empty_list`). The sitemap adapter has no valid
    empty listing and says so by raising: with no URL matching `job_url_pattern`
@@ -212,9 +212,9 @@ boundary; it never edits the items and never touches the adapter
 
 | Rule | When | What happens | Where |
 | --- | --- | --- | --- |
-| R1, key collapse | Over the items that are not re-sightings: an empty key, or one key carried by items whose title, location or url differ | The poll is an **`error`**: nothing from it is recorded, nothing of that employer is closed, the adapter's notes are kept (`run.py:242-271`) | `boundary.py:154-178` |
+| R1, key collapse | Over the items that are not re-sightings: an empty key, or one key carried by items whose title, location or url differ | The poll is an **`error`**: nothing from it is recorded, nothing of that employer is closed, the adapter's notes are kept (`run.py:242-272`) | `boundary.py:154-178` |
 | R2, nothing placeable | A non-empty poll none of whose items `reconcile` could place | **`error`**, the same | `boundary.py:180-190` |
-| R3, key continuity | The source has keys on record, the poll returns at least `KEY_CHANGE_FLOOR` (2) distinct keys, and not one is on record | **`partial`**, once: the items are recorded, one note is added, nothing of that employer is closed that day, and the digest says `SHORT` with the reason. Not an error, so it does not recur: the next poll finds these keys known | `boundary.py:201-238`, floor at `:123`, `run.py:296` |
+| R3, key continuity | The source has keys on record, the poll returns at least `KEY_CHANGE_FLOOR` (2) distinct keys, and not one is on record | **`partial`**, once: the items are recorded, one note is added, nothing of that employer is closed that day, and the digest says `SHORT` with the reason. Not an error, so it does not recur: the next poll finds these keys known | `boundary.py:201-238`, floor at `:123`, `run.py:297` |
 | R4, field drift | At least `DRIFT_MIN_FRESH` (1) fresh postings, none carrying a location, url, publication date or advert body, though each of the last `DRIFT_HISTORY` (5) postings first recorded from this source had it | A **note** only: never `partial`, never an error. Reads the database, so a replay reports it as not evaluated | `boundary.py:334-361`, constants at `:84-85`, history at `:377-405` |
 
 Two things to know when you write an adapter. R1 and R2 do not look at re-sightings, so

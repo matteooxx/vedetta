@@ -1720,14 +1720,19 @@ recorded as history, and its digest still goes out if a source fails or records 
 its help says so. Per source nothing changed: a source with no sighting is still seeding,
 so its first poll that answers is still recorded silently.
 
+A run against the shipped example watchlist is therefore mailed, with each source it polls
+under SOURCE HEALTH as `FAILED`: the example boards do not exist, so no first poll seeds
+anything. This replaces "sends no email" in the entry above and in ADR-0013's amendment;
+the entry above is left as written, and the amendment's sentence is rewritten in place.
+
 `run.seeding` keeps its meaning and is written once, before the polls, as before: 1 when
 every source was seeding when the run started. It is what `vedetta digest --list`, the
-API's `runs` and `vedetta digest --run N` read, and it is what they need:
-every posting first seen on such a run came from a seeding source, so a run of that kind
-that was never dispatched (`vedetta run --stdout`) is still filed as "seeded, by design"
-and rebuilt with its postings under seeded. A run that was dispatched is filed as sent or
-queued, which comes first. `run.py` docstring, `dispatch.py` docstring, the `--seed` help,
-the README, the sources runbook, `data-model.md`, `prompt.md` and an amendment to ADR-0008
-say so; the line citations of `run.py` in the guides and the backlog moved with the code.
-No schema change. Known limit, older than this change: backlog D45. Suite 2551 to
-2561 passed, 5 skipped, 4 xfailed. Not deployed.
+API's `runs` and `vedetta digest --run N` read, and it is what they need: every posting
+first seen on such a run came from a seeding source, so a run of that kind that was never
+dispatched (`vedetta run --stdout`) is still filed as "seeded, by design" and rebuilt with
+its postings under seeded. A run that was dispatched is filed as sent or queued, which
+comes first. `run.py` docstring, `dispatch.py` docstring, the `--seed` help, the README,
+the sources runbook, `data-model.md`, `prompt.md` and an amendment to ADR-0008 say so; the
+line citations of `run.py` in the guides and the backlog moved with the code. No schema
+change. Known limits: backlog D45; the first two are older than this change, the third
+came with it. Suite 2551 to 2562 passed, 5 skipped, 4 xfailed. Not deployed.
