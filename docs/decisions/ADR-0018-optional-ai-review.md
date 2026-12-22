@@ -1,8 +1,9 @@
 # ADR-0018 — An optional AI review, on a page of its own
 
 **Date:** 2026-11-30
-**Status:** Accepted. Built, **not deployed**; off unless `config/review.yaml`
-exists and switches it on. Amended 2026-12-01 (A1-A6), 2026-12-15 (A7) and
+**Status:** Accepted. Built, **deployed 2026-12-21, switched off**: off unless
+`config/review.yaml` exists and switches it on, and in production it does not exist.
+Amended 2026-12-01 (A1-A6), 2026-12-15 (A7) and
 2026-12-20 (A8), below.
 **Amends:** ADR-0006, ADR-0014
 

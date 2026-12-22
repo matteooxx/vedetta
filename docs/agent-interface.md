@@ -2,8 +2,9 @@
 
 **Date:** 2026-12-15. **Status:** the contract decided for Phase 1. **Part of it is built in
 the repository: the core, the extractions, the read verbs, and the command
-`vedetta api v1`, through which the read verbs are reachable from the command line. None
-of it is installed or deployed.** This document and ADR-0021 are the contract itself.
+`vedetta api v1`, through which the read verbs are reachable from the command line. They
+are in the image deployed on 2026-12-20; nothing is installed on the host, so no agent
+can call them.** This document and ADR-0021 are the contract itself.
 The code and tests of Phase 1 (listed in ADR-0021, Phase 1) build what it describes, and
 their tests must hold it. Not built yet: the host gate. After it come the person's
 measurements and the installation on the host (a measurement on a coherent copy before

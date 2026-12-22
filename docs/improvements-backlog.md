@@ -2070,7 +2070,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   row; nothing faster was tried. The trial of 2026-12-09 answered whether it holds: a
   first reading of 267 listing requests and 2,120 details at that pace, 80 minutes,
   met one refusal, the expected first; the daily poll after it, 267 and 6, the same.
-  **1.0 s by the operator's decision of 2026-12-17, not deployed:** two polls by day on a
+  **1.0 s by the operator's decision of 2026-12-17, deployed 2026-12-18:** two polls by day on a
   copy, one at each pace: at 1.0 s, 259 listing requests in 6 minutes and 150 details,
   589 s in all, every one of the 409 answers 200 and none a 429; at 1.5 s, 281 listing
   requests had taken 9 minutes. One trial at 1.0 s, by day; nothing faster was tried.
@@ -2114,7 +2114,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   wait for the next whole poll. In stand-in walks with stale answers only deep in the walk, 22 of
   the 23 that met one ended so; with the rhythm measured, none. How often the board does it is unmeasured:
   two polls, neither hit it.
-- **Closed postings counted as unseen: fixed 2026-12-15, not deployed.** The top's check
+- **Closed postings counted as unseen: fixed 2026-12-15, deployed 2026-12-18.** The top's check
   counted every key ever recorded, closed ones included, so after the first closures it
   could never find none, and over half its number was closed postings (measured in
   production run 96: 204 of 371 were closed; 167 were open); it now counts only keys with
@@ -2124,7 +2124,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   until the next whole poll (167 in run 96, above the 41 to 113 newly absent in any
   single day): the count is not a day's.
 - **The board serves snapshots; a walk that meets a switch is read again: built
-  2026-12-17, not deployed.** Measured 2026-12-16, the first listing page asked once a
+  2026-12-17, deployed 2026-12-18.** Measured 2026-12-16, the first listing page asked once a
   minute for two hours around the daily run: `count` and the first page changed only at
   multiples of ten minutes and held in between - a snapshot replaced every ten minutes -
   and no old and new answers were seen interleaved at that hour, against the hypothesis
@@ -2248,7 +2248,7 @@ Found in review of the reused integrity check (`vedetta/web/health.py`, changelo
   (changelog 2026-12-10, "`/health` opens nothing on the database file"). A file
   overwritten in place keeps its identity and is caught by the next check.
 
-### D33 — An API and a command line complete enough for agents to operate everything **designed on 2026-12-10; the read contract and the first read verbs of Phase 1 built in the repository on 2026-12-15, not installed**
+### D33 — An API and a command line complete enough for agents to operate everything **designed on 2026-12-10; the read contract and the first read verbs of Phase 1 built in the repository on 2026-12-15, deployed in the image 2026-12-20, not installed**
 
 The operator's request of 2026-12-10: for a future implementation, a council could design
 a system of API and command line through which agents can control everything, should that
@@ -2260,7 +2260,8 @@ operator's go, the first part of Phase 1 was built in the repository: ADR-0021 a
 extraction, the fourteen read verbs in `vedetta/api/reads.py`, and the command `vedetta api
 v1`. The host gate, the measurements (one on a coherent copy before the installation, one of
 latency through the installed gate), the installation and the parity check are not done;
-nothing is installed or deployed, and entry criterion E1 is still not confirmed.
+nothing is installed on the host - the read verbs are in the image deployed on 2026-12-20,
+where no agent can call them - and entry criterion E1 is still not confirmed.
 
 - **Where it starts from.** The command line has ten commands (`init`, `run`, `relabel`,
   `outbox`, `digest`, `dedupe`, `backfill-text`, `reread-text`, `replay`, `check`) and prints text
@@ -2390,7 +2391,7 @@ Options not taken:
 Neither was taken while the remaining stalls are off the probe's path, but for the first
 request after a start; revisit if a page or a run is seen to wait on one.
 
-### D35 — The read-only integrity checks built their SQLite URI from the raw path **found 2026-12-15, fixed 2026-12-18, not deployed**
+### D35 — The read-only integrity checks built their SQLite URI from the raw path **found 2026-12-15, fixed 2026-12-18, deployed 2026-12-18**
 
 `db.check` and the `/health` check opened `f"file:{path}?mode=ro"`: a `?` or `#` in the
 path ended it early, so they opened another file read-write and created it (measured
@@ -2402,7 +2403,7 @@ before the fix was kept) and percent-encodes it into a `file:` URI with `mode=ro
 known limit, not measured: a Windows UNC path becomes `file://server/...`, which SQLite
 accepts only if built with `SQLITE_ALLOW_URI_AUTHORITY`.
 
-### D36 — Every page of the web interface created the database **found 2026-12-01, fixed 2026-12-18, not deployed**
+### D36 — Every page of the web interface created the database **found 2026-12-01, fixed 2026-12-18, deployed 2026-12-18**
 
 Every route opened its connection through `db.connect`, which makes the directory,
 creates the file, migrates and runs the schema; the running banner did the same on every
