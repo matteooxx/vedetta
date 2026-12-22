@@ -596,10 +596,10 @@ def _execute_in(conn, config, run_id: int, reporter=None,
     seeding_sources = {s["id"] for s in sources
                        if force_seed or is_seeding_source(conn, s["id"])}
     # What the stored column means: every source was seeding when the run started,
-    # so every posting first seen on this run came from a seeding source. It is what
-    # a later rebuild (`digest --run`) and the digest states (`digest --list`) read,
-    # and it is not rewritten after the polls. Whether the digest is sent is decided
-    # after them, in `report["seeding"]` only.
+    # so every posting first seen on this run came from a seeding source. A later
+    # rebuild (`digest --run`) and the digest states (`digest --list`) read it beside
+    # each source's sightings (`digest/rebuild.py`); it is not rewritten after the
+    # polls. Whether the digest is sent is decided after them, in `report["seeding"]`.
     seeding = bool(sources) and len(seeding_sources) == len(sources)
     conn.execute("UPDATE run SET seeding=? WHERE id=?", (int(seeding), run_id))
     conn.commit()

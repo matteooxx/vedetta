@@ -17,9 +17,9 @@ with `stat` alone, `_require_database`), and `config_check` opens it only for th
 files whose prediction reads it. Nothing here calls `db.connect` or opens a
 database file otherwise. The existing functions reused here
 take that read-only connection and only read: `progress.snapshot`, `run.silent_sources`,
-`run.unwatched`, `db.source_dict`, `triage.history`, `digest.status.classify`, and the
-selection clauses of `facets`. `digest.status.queued_runs` reads the outbox directory's
-files, never the database.
+`run.unwatched`, `db.source_dict`, `triage.history`, `digest.status.classify`,
+`digest.status.seeded_count`, and the selection clauses of `facets`.
+`digest.status.queued_runs` reads the outbox directory's files, never the database.
 
 **`raw` is never answered.** A posting is read with an explicit column list, never
 `p.*`, so the adapter's payload is not even fetched: `facets.page` selects `p.*`, which
@@ -191,7 +191,9 @@ def runs(db_path, *, limit=None, before=None) -> dict:
             if snap.state == "finished":
                 digest = DIGEST_STATES[digest_status.classify(
                     {"id": row["id"], "digest_sent": row["digest_sent"],
-                     "seeding": row["seeding"], "first_seen": first_seen}, queued)]
+                     "seeding": row["seeding"], "first_seen": first_seen,
+                     "seeded": digest_status.seeded_count(
+                         conn, row["id"], row["seeding"], first_seen)}, queued)]
             polls = {outcome: 0 for outcome in OUTCOMES}
             polls.update(snap.outcomes)
             answered.append({

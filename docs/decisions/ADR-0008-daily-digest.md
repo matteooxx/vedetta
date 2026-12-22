@@ -58,3 +58,14 @@ was otherwise a silent "seeding" run every day. The postings of the sources that
 seed on such a run are still reported as seeded, not as news. Only the decision to send
 is taken after the polls: the run's stored `seeding` flag keeps its meaning, every source
 was seeding when the run started, which is what a later rebuild of its digest reads.
+
+**2026-12-22, later.** The stored flag alone does not tell a later rebuild which postings
+were seeded: a run that polled the sources already watched plus one just added stores 0,
+and the new source's postings were still kept out of its digest. A rebuild
+(`vedetta digest --run N`) and the digest states (`vedetta digest --list`) now decide
+per source, as the run did: a source was seeding on run N when it has no sighting from
+an earlier run, or when the flag is 1; a posting is seeded when the source whose poll
+created it was seeding; and a rebuilt run is a seeding run, not sent, only when every
+source polled was seeding and recorded a posting on it.
+The state "seeded, by design" of `vedetta digest --list` is still read from the stored
+flag alone (backlog D45).

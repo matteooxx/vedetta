@@ -2538,7 +2538,7 @@ nothing meets it. If a second thread of that process ever worked an attempt, the
 worker's next cycle would close it under that thread, as D41 describes for another
 process. Keying the record by the thread that opened each attempt would close it.
 
-### D45 — A rebuilt run that seeded one new source beside established ones calls its back catalogue new **open, recorded 2026-12-22, not built**
+### D45 — A rebuilt run that seeded one new source beside established ones calls its back catalogue new **recorded 2026-12-22, built 2026-12-22, not deployed; the last paragraph open**
 
 `run.seeding` is 1 only when every source was seeding when the run started
 (`run._execute_in`). A run that polls the employers already watched plus one just added
@@ -2566,6 +2566,32 @@ whose SEEDED line says the postings it first saw came "from N newly watched sour
 (`vedetta/digest/render.py`), although the sources are not new. Before that change such a
 run sent nothing, and the line was only printed on the terminal. Both reproduced on a
 scratch database on 2026-12-22.
+
+Built 2026-12-22, not deployed: the first two paragraphs are closed, the third is not.
+`report_for` now decides per source, as the run did. A source was seeding on run N
+when it has no sighting from a run before N, or when `run.seeding` is 1, which also
+covers `--seed`; a posting first seen on run N is seeded when the source of its
+earliest sighting on that run, the one whose poll created it, was seeding. Each poll's
+`seeding` follows its own source, and the rebuilt run is a seeding run only when every
+source polled was seeding and recorded a posting on it, as `run._execute_in` decides
+after the polls; so the run of the second paragraph is rebuilt to be mailed, failures
+and all. `status.finished_runs` adds `seeded`, counted by the same rule, and a run is
+NEVER REPORTED only when it first saw a posting that was not seeded; `first_seen` and
+`workable` still count every posting the run saw first, as the API's `runs` documents,
+and that verb classifies with the same count. Seeding is still decided per source,
+once, not per posting: a probe on the `sighting_key` index for each source of the run,
+and one read of the run's own sightings when one of them was seeding. No schema change,
+nothing a live run stores or sends changed. Tests: `tests/test_rebuild_seeding.py`,
+mutants in `tests/mutations/rebuild_seeding.toml`.
+
+Two things this does not change. The total under `vedetta digest --list`, "N workable
+in total", still adds up the `workable` of every posting a NEVER REPORTED run first saw,
+seeded ones included. And a run of the second paragraph whose digest was lost is still
+listed "seeded, by design", as a run on which every source was seeding, although its
+rebuild is now sent. The live rule the rebuild follows depends on polling order: when
+one employer has an established source and a new one, and both list the same posting
+for the first time on one run, the source polled first creates it, and if that is the
+new source the posting is filed as seeded, out of the digest.
 
 ## Deliberately not doing
 

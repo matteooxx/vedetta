@@ -9,12 +9,12 @@
     "unknown": {
       "unreadable": 0,
       "with_text": 0,
-      "without_text": 9
+      "without_text": 8
     },
     "workday": {
       "unreadable": 0,
       "with_text": 0,
-      "without_text": 1
+      "without_text": 2
     }
   },
   "read": 12,
