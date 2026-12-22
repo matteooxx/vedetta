@@ -77,15 +77,16 @@ def test_matching_is_case_insensitive(matcher):
 # --- the employer's own name -----------------------------------------------
 
 def test_an_employers_own_name_is_not_a_signal_about_it():
-    """Every GitLab posting mentions GitLab. True, unavoidable, and useless."""
-    m = SkillMatcher({"skills": {"have": ["GitLab", "Python"], "watch": []}})
-    out = m.compare("Work on GitLab using Python.", employer="GitLab")
+    """Every Frobnitz posting mentions Frobnitz. True, unavoidable, and useless."""
+    m = SkillMatcher({"skills": {"have": ["Frobnitz", "Python"], "watch": []}})
+    out = m.compare("Work on Frobnitz using Python.", employer="Frobnitz")
     assert out["matched"] == ["Python"]
 
 
 def test_the_same_term_still_counts_for_a_different_employer():
-    m = SkillMatcher({"skills": {"have": ["GitLab"], "watch": []}})
-    assert m.compare("We use GitLab CI.", employer="Intercom")["matched"] == ["GitLab"]
+    m = SkillMatcher({"skills": {"have": ["Frobnitz"], "watch": []}})
+    assert m.compare("We use Frobnitz CI.",
+                     employer="Nowhere Works")["matched"] == ["Frobnitz"]
 
 
 # --- unknown terms and empty input -----------------------------------------

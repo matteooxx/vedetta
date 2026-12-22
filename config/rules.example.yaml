@@ -42,11 +42,11 @@ rules:
     kind: gate
     severity: warning
     explain: "asks for more years than you have:"
-    # A number next to the word "years" is not a requirement. Several Cisco adverts
-    # came out labelled "asks for more years than you have: 40" - a company founded
-    # in 1984 writing "40 years of innovation" into its own boilerplate. The figure
-    # used is the largest match, so one stray number outranks the real requirement
-    # sitting beside it.
+    # A number next to the word "years" is not a requirement. Several adverts from one
+    # employer came out labelled "asks for more years than you have: 40" - a
+    # long-established company writing its age, "40 years of ...", into its own
+    # boilerplate. The figure used is the largest match, so one stray number outranks
+    # the real requirement sitting beside it.
     #
     # Both patterns insist on the word experience, in either order, because adverts
     # state it both ways: "5+ years of experience" and "Experience: 5+ years". One

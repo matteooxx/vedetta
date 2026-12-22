@@ -12,29 +12,32 @@
 # vedetta's own token. Any other name is refused. Every poll under a browser
 # profile says so in the digest. None of the examples below uses one: read
 # docs/decisions/ADR-0019-per-source-identification.md before setting it.
+#
+# The employers below are invented and their boards do not exist: a run against this
+# file reports their sources as failing, by name, until you replace it with your own.
 
 employers:
-  - key: gitlab
-    display_name: GitLab
+  - key: example-larch
+    display_name: Example Larch
     channel: private
-    careers_url: https://about.gitlab.com/jobs/
+    careers_url: https://example-larch.invalid/jobs/
     sources:
       - platform: greenhouse
-        identifier: gitlab
+        identifier: examplelarch
         discovered_by: markers
         verified_on: 2026-10-07
-        verified_note: "209 postings, titles consistent with the company"
+        verified_note: "invented example: a real note says what you saw, e.g. how many postings and whether the titles fit"
 
-  - key: grafana-labs
-    display_name: Grafana Labs
+  - key: example-maple
+    display_name: Example Maple
     channel: private
-    careers_url: https://grafana.com/about/careers/
+    careers_url: https://example-maple.invalid/careers/
     sources:
       - platform: greenhouse
-        identifier: grafanalabs
+        identifier: examplemaple
         discovered_by: markers
         verified_on: 2026-10-07
-        verified_note: "135 postings, observability roles as expected"
+        verified_note: "invented example: a real note says what you saw, e.g. how many postings and whether the titles fit"
 
   - key: example-unverified
     display_name: Example Corp

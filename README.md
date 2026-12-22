@@ -68,9 +68,10 @@ cp .env.example .env            # then chmod 600 .env
 ```
 
 The shipped `*.example.yaml` files are used as a fallback when their real
-counterparts are absent, so a fresh clone runs immediately against two real public
-job boards. `review.example.yaml` is the exception: it is never read in place of
-`review.yaml` (see the optional AI review, below).
+counterparts are absent, so a fresh clone runs immediately. The shipped watchlist
+names invented employers, so that first run reports their sources as failing until
+you replace it with your own. `review.example.yaml` is the exception: it is never
+read in place of `review.yaml` (see the optional AI review, below).
 
 ```sh
 vedetta init             # create the database, load the watchlist

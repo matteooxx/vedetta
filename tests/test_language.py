@@ -1,6 +1,6 @@
 """A source answering in the wrong language.
 
-Cisco's robots.txt declares two sitemaps, `/ca/fr/sitemap_index.xml` and
+Example Alder's robots.txt declares two sitemaps, `/ca/fr/sitemap_index.xml` and
 `/global/en/sitemap_index.xml`, and the adapter followed both. Two consequences, and
 the second was much worse than the first:
 
@@ -76,24 +76,24 @@ def _kept(urls, language="en", prefer=None):
     return adapter._one_per_language(urls, language, prefer=prefer), adapter.notes
 
 
-CISCO = ["https://careers.cisco.com/ca/fr/sitemap_index.xml",
-         "https://careers.cisco.com/global/en/sitemap_index.xml"]
+ALDER = ["https://jobs.example.invalid/ca/fr/sitemap_index.xml",
+         "https://jobs.example.invalid/global/en/sitemap_index.xml"]
 
 
 def test_only_one_translation_of_a_sitemap_is_followed():
-    kept, notes = _kept(CISCO)
-    assert kept == ["https://careers.cisco.com/global/en/sitemap_index.xml"]
+    kept, notes = _kept(ALDER)
+    assert kept == ["https://jobs.example.invalid/global/en/sitemap_index.xml"]
     assert notes and "skipping" in notes[0]
 
 
 def test_the_reader_can_ask_for_the_other_language():
-    kept, _ = _kept(CISCO, language="fr")
-    assert kept == ["https://careers.cisco.com/ca/fr/sitemap_index.xml"]
+    kept, _ = _kept(ALDER, language="fr")
+    assert kept == ["https://jobs.example.invalid/ca/fr/sitemap_index.xml"]
 
 
 def test_the_choice_is_reported_rather_than_made_silently():
     """It is a guess about someone else's site, and the note says how to override."""
-    _, notes = _kept(CISCO)
+    _, notes = _kept(ALDER)
     assert "language" in notes[0] and "sitemap_include" in notes[0]
 
 
@@ -124,17 +124,18 @@ def test_a_hand_recorded_endpoint_is_never_dropped_for_a_guess():
 
 # --- the duplicates already in the database --------------------------------
 
-EN = ("https://careers.cisco.com/global/en/job/"
-      "CISCISGLOBAL2025805EXTERNALENGLOBAL/Full-Stack-Engineer")
-FR = ("https://careers.cisco.com/ca/fr/job/"
-      "CISCISGLOBAL2025805EXTERNALFRCA/Full-Stack-Engineer")
+EN = ("https://jobs.example.invalid/global/en/job/"
+      "EXAMPLEGLOBAL5172843EXTERNALENGLOBAL/Full-Stack-Engineer")
+FR = ("https://jobs.example.invalid/ca/fr/job/"
+      "EXAMPLEGLOBAL5172843EXTERNALFRCA/Full-Stack-Engineer")
 
 
 @pytest.fixture()
 def conn(tmp_path):
     connection = db_mod.connect(tmp_path / "v.db")
     connection.execute(
-        "INSERT INTO employer (id, key, display_name) VALUES (1,'cisco','Cisco')")
+        "INSERT INTO employer (id, key, display_name) "
+        "VALUES (1,'example-alder','Example Alder')")
     connection.execute(
         "INSERT INTO run (id, started_at) VALUES (1,'2026-10-07T00:00:00+00:00')")
     connection.execute(
@@ -164,27 +165,27 @@ def test_the_same_opening_in_two_languages_is_one_pair(conn):
 
 
 def test_two_real_openings_with_the_same_title_and_slug_are_left_alone(conn):
-    """Cisco posts one title in several cities, under URLs ending in the same slug.
-    Folding those together would hide an opening, which costs more than a duplicate
-    ever does.
+    """Example Alder posts one title in several cities, under URLs ending in the
+    same slug. Folding those together would hide an opening, which costs more than a
+    duplicate ever does.
 
     The first version of this test gave the two openings different slugs, so it
     never asked the question - and the implementation it was passing against would
     have folded them.
     """
     _store(conn, 1, "Full Stack Engineer", "Krakow, Poland",
-           "https://careers.cisco.com/global/en/job/AAA/Full-Stack-Engineer", 1)
+           "https://jobs.example.invalid/global/en/job/AAA/Full-Stack-Engineer", 1)
     _store(conn, 2, "Full Stack Engineer", "Dublin, Ireland",
-           "https://careers.cisco.com/global/en/job/BBB/Full-Stack-Engineer", 1)
+           "https://jobs.example.invalid/global/en/job/BBB/Full-Stack-Engineer", 1)
     assert dedupe.find(conn) == []
 
 
 def test_two_rows_in_the_same_language_are_never_a_translation(conn):
     """Everything else about them can agree. Same language is a full stop."""
     _store(conn, 1, "Full Stack Engineer", "Krakow, Poland",
-           "https://careers.cisco.com/global/en/job/AAA/Full-Stack-Engineer", 1)
+           "https://jobs.example.invalid/global/en/job/AAA/Full-Stack-Engineer", 1)
     _store(conn, 2, "Full Stack Engineer", "Krakow, Poland",
-           "https://careers.cisco.com/global/en/job/BBB/Full-Stack-Engineer", 2)
+           "https://jobs.example.invalid/global/en/job/BBB/Full-Stack-Engineer", 2)
     assert dedupe.find(conn) == []
 
 
@@ -192,9 +193,9 @@ def test_the_same_slug_in_two_languages_but_two_cities_is_left_alone(conn):
     """A translated posting keeps its city. Two cities means two openings, even
     across languages."""
     _store(conn, 1, "Full Stack Engineer", "Krakow, Poland",
-           "https://careers.cisco.com/global/en/job/AAA/Full-Stack-Engineer", 1)
+           "https://jobs.example.invalid/global/en/job/AAA/Full-Stack-Engineer", 1)
     _store(conn, 2, "Full Stack Engineer", "Dublin, Irlande",
-           "https://careers.cisco.com/ca/fr/job/AAAFRCA/Full-Stack-Engineer", 2)
+           "https://jobs.example.invalid/ca/fr/job/AAAFRCA/Full-Stack-Engineer", 2)
     assert dedupe.find(conn) == []
 
 
@@ -237,15 +238,16 @@ def test_applying_links_and_closes_without_deleting(conn):
 
 
 def test_a_translated_city_is_matched_on_the_job_id_instead(conn):
-    """Cisco translates the city too - Bruxelles, not Brussels - so the places no
-    longer agree. The job identifier does: the same number with a different language
-    marker after it. Without this proof two thirds of the real pairs stood."""
+    """Example Alder translates the city too - Bruxelles, not Brussels - so the
+    places no longer agree. The job identifier does: the same number with a different
+    language marker after it. Without this proof two thirds of the real pairs
+    stood."""
     _store(conn, 1, "Client Executive", "Brussels, Belgium",
-           "https://careers.cisco.com/global/en/job/"
-           "CISCISGLOBAL2021327EXTERNALENGLOBAL/Client-Executive", 1)
+           "https://jobs.example.invalid/global/en/job/"
+           "EXAMPLEGLOBAL4630519EXTERNALENGLOBAL/Client-Executive", 1)
     _store(conn, 2, "Client Executive", "Bruxelles, Belgique",
-           "https://careers.cisco.com/ca/fr/job/"
-           "CISCISGLOBAL2021327EXTERNALFRCA/Client-Executive", 2)
+           "https://jobs.example.invalid/ca/fr/job/"
+           "EXAMPLEGLOBAL4630519EXTERNALFRCA/Client-Executive", 2)
     pairs = dedupe.find(conn)
     assert [(p.keep_id, p.drop_id) for p in pairs] == [(1, 2)]
     assert "the job id" in pairs[0].locales
@@ -255,11 +257,11 @@ def test_a_different_job_id_is_not_folded_however_alike(conn):
     """One digit apart is a different opening. Same slug, same title, two languages
     and still not the same job."""
     _store(conn, 1, "Client Executive", "Brussels, Belgium",
-           "https://careers.cisco.com/global/en/job/"
-           "CISCISGLOBAL2021327EXTERNALENGLOBAL/Client-Executive", 1)
+           "https://jobs.example.invalid/global/en/job/"
+           "EXAMPLEGLOBAL4630519EXTERNALENGLOBAL/Client-Executive", 1)
     _store(conn, 2, "Client Executive", "Milano, Italia",
-           "https://careers.cisco.com/ca/fr/job/"
-           "CISCISGLOBAL2021328EXTERNALFRCA/Client-Executive", 2)
+           "https://jobs.example.invalid/ca/fr/job/"
+           "EXAMPLEGLOBAL4630518EXTERNALFRCA/Client-Executive", 2)
     assert dedupe.find(conn) == []
 
 

@@ -181,8 +181,8 @@ class Adapter:
         # The first version had only the notes, and inferred incompleteness from any
         # note existing. The sitemap adapter then reported, correctly and on every
         # run, that it had chosen one of two translated sitemaps - a complete listing
-        # with something worth saying about it - and Cisco would never have closed a
-        # posting again.
+        # with something worth saying about it - and Example Alder would never have
+        # closed a posting again.
         self.incomplete = False
         self.refusals: list[str] = []
         self._refusal_note: int | None = None
@@ -229,9 +229,9 @@ class Adapter:
         Two reasons it works this way and not by adding a note each time.
 
         A Workday board whose detail documents are being refused produces one of these
-        PER ADVERT. A real poll of Zalando wrote six copies of the same sentence,
-        1,100 characters for one fact, and this module argues in three other comments
-        that a notice nobody finishes reading is worse than none at all.
+        PER ADVERT. A real poll of Example Spruce wrote six copies of the same
+        sentence, 1,100 characters for one fact, and this module argues in three other
+        comments that a notice nobody finishes reading is worse than none at all.
 
         And it lands in `self.notes` rather than in a method of its own because
         `notes` is the whole surface the caller touches - the suite's stand-in adapters
@@ -339,9 +339,9 @@ class Adapter:
 
         It used to say "the retry is what produced this listing" in every case, which
         is false whenever the attempts ran out. On 18 November 2026 a real poll of
-        Zalando wrote exactly that about seven adverts whose three attempts had each
-        answered 429: the note claimed a rescue that never happened, in the one place
-        a reader goes to find out whether a board can be trusted.
+        Example Spruce wrote exactly that about seven adverts whose three attempts had
+        each answered 429: the note claimed a rescue that never happened, in the one
+        place a reader goes to find out whether a board can be trusted.
 
         So the claim is now made only when the last answer is one the caller can use.
         """

@@ -198,15 +198,15 @@ Both of these are about tests, and both cost real data rather than time.
   the row itself, in JSON, and passed — the application stores a `"; "`-joined string,
   so it raised on the first real database. Then a duplicate finder was keyed on
   employer, title and URL slug, and its test gave the two openings *different* slugs,
-  so it never asked the question the implementation got wrong: Cisco posts one title in
-  several cities under the same slug, and that version would have folded real openings
-  together.
+  so it never asked the question the implementation got wrong: Example Alder posts
+  one title in several cities under the same slug, and that version would have folded
+  real openings together.
 - **A flag that disables a safety behaviour must be set deliberately, never inferred.**
   `partial` blocks closures, which is correct. The first version inferred it from any
   adapter note existing, and the sitemap adapter has a note it emits on every single
-  run. Cisco would never have closed a posting again — silent, permanent, and exactly
-  the failure class this project is organised against, arriving inside the fix for
-  another one.
+  run. Example Alder would never have closed a posting again — silent, permanent, and
+  exactly the failure class this project is organised against, arriving inside the fix
+  for another one.
 
 The pattern across both revisions: the mechanisms here are sound and the wiring between
 them is where the losses come from. Four defects in two days, every one of them at a

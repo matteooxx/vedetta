@@ -1011,10 +1011,10 @@ LOOSE_YEARS_NOW = {**copy.deepcopy(YEARS_GATE_NOW), "extract": r"(\d{1,2})\s*yea
 # below 3, or the twin could not read "3" in the second.
 CEILING_CASES = {
     "only-an-implausible-figure": (
-        "After 40 years of innovation, we are hiring. You will run Kubernetes clusters.",
+        "After 40 years of excellence, we are hiring. You will run Kubernetes clusters.",
         "40", 2, "40", None, 1, 0),
     "an-implausible-figure-beside-a-real-one": (
-        "After 40 years of innovation, we ask for 3 years of experience. "
+        "After 40 years of excellence, we ask for 3 years of experience. "
         "You will run Kubernetes clusters.",
         "40", 2, "40", "3", 1, 0),
     # The boundary. A figure exactly at the ceiling is compared, not kept (`<=` in the
