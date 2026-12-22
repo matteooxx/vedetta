@@ -1840,6 +1840,6 @@ runs than before. Seeding is still asked once per source of the run, through the
 `sighting_key` index, not once per posting. No schema change; nothing a live run stores
 or sends changed. ADR-0008 has a dated amendment; backlog D45 says what stays open. The
 API test fixture gained the earlier sighting its source would have had, and one posting
-of the `backfill-report` golden moved from unknown to workday with it. Tests: `tests/test_rebuild_seeding.py`,
-mutants in `tests/mutations/rebuild_seeding.toml`. Suite 2562 to 2572 passed, 5 skipped,
-4 xfailed. Not deployed.
+of the `backfill-report` golden moved from unknown to workday with it. Tests:
+`tests/test_rebuild_seeding.py`, mutants in `tests/mutations/rebuild_seeding.toml`. Suite
+2562 to 2572 passed, 5 skipped, 4 xfailed. Not deployed.
