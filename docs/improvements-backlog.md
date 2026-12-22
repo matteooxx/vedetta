@@ -587,9 +587,9 @@ it. See D8.
 
 **What Window 1 changed** (2026-11-29, branch `d3-finestra-1`). Past the detail budget a
 **new** posting is no longer emitted from its listing row: it is left out, and the poll
-carries one note. The three adapters with a budget are Workday (`vedetta/adapters/workday.py:82`),
-SmartRecruiters (`smartrecruiters.py:64`) and the sitemap adapter (`sitemap.py:117`), each
-calling the new helper `Adapter.deferred` (`vedetta/adapters/base.py:176-201`). For three
+carries one note. The three adapters with a budget are Workday (`vedetta/adapters/workday.py:118`),
+SmartRecruiters (`smartrecruiters.py:64`) and the sitemap adapter (`sitemap.py:128`), each
+calling the new helper `Adapter.deferred` (`vedetta/adapters/base.py:268-293`). For three
 deferrals with a budget of 150 the note reads:
 
     3 adverts were not read and not recorded on this poll: the detail budget of 150 was
@@ -650,13 +650,13 @@ which is not so.
 2. **The detail-failure path still records a body never read.** A detail request that
    fails, as opposed to a budget that is spent, still emits the listing text: both
    `_detail` methods return empty on a non-200 and on an exception
-   (`workday.py:228`, `:231`; `smartrecruiters.py:135`, `:138`) and the caller emits the
+   (`workday.py:331`, `:328`; `smartrecruiters.py:135`, `:138`) and the caller emits the
    posting anyway. It is deliberate, and both docstrings say so, in their own words:
    *"A failure here is survivable and silent on purpose... Dropping the posting because its
    description would not load would turn a minor fault into a missing opening"*
    (`smartrecruiters.py:126-131`, verbatim), and *"A failure is survivable and deliberately
    quiet: the posting is still recorded and still shown, just with fewer labels"*
-   (`workday.py:210-213`, verbatim). Unchanged for new postings; addressed for the archive by
+   (`workday.py:301-304`, verbatim). Unchanged for new postings; addressed for the archive by
    Window 2 (`reread-text`).
 3. **The note carries two links and then a count**, not a link per posting, so the
    operator cannot read every deferred URL out of one poll.
@@ -1363,8 +1363,8 @@ now yields a place called "IL New York", because `&` does not split.
 ### D8 — A deferred posting can be starved for ever: the budget is spent on an entry that never becomes known (widest on the sitemap)
 
 Found while writing D3 Window 1. Past the detail budget the sitemap adapter leaves a new
-posting out (`sitemap.py:117`) and the poll carries a deferral note
-(`vedetta/adapters/base.py:176-201`). That part is the same for all three adapters with a
+posting out (`sitemap.py:128`) and the poll carries a deferral note
+(`vedetta/adapters/base.py:268-293`). That part is the same for all three adapters with a
 budget, and normally the backlog drains: an entry whose advert is read becomes a known key,
 so the queue moves forward one pollful at a time.
 
@@ -1376,7 +1376,7 @@ past `reconcile` (`run.py:507`); when `reconcile` returns no posting id the call
 `continue`s before it (`run.py:504-506`).
 
 **On Workday and SmartRecruiters the opening is narrow**: an entry with a path but an empty
-title. The budget is spent at `workday.py:90` and `smartrecruiters.py:72`, before the detail
+title. The budget is spent at `workday.py:122` and `smartrecruiters.py:72`, before the detail
 is read, and `reconcile` returns `(None, False)` for an item with no title
 (`run.py:240-244`) - deliberately, because an empty title used to be read as a re-sighting
 and a real new opening vanished without a trace. So such an entry spends budget on every
@@ -1384,12 +1384,12 @@ poll and is never recorded. The plan names this exception at
 `.council/final-plan-D3-corpo-mai-letto.md:192-193`.
 
 **On the sitemap the opening is wide**, which is why it has its own entry. `spent += 1` is
-counted at `sitemap.py:119`, *before* the page is fetched at `:120`, and `_read_detail`
-returns `None` on a transport error (`sitemap.py:252`), on a non-200 (`:254`) and on a page
-carrying no `JobPosting` markup (`:277`). **Any** URL in one of those three states spends
+counted at `sitemap.py:130`, *before* the page is fetched at `:131`, and `_read_detail`
+returns `None` on a transport error (`sitemap.py:325`), on a non-200 (`:328`) and on a page
+carrying no `JobPosting` markup (`:352`). **Any** URL in one of those three states spends
 budget and is never recorded - no malformed entry needed, just a page that does not answer or
 does not carry the markup. The narrow opening above applies here too, as a fourth state:
-`title=(item.get("title") or "").strip()` (`sitemap.py:266`), so markup with an empty title
+`title=(item.get("title") or "").strip()` (`sitemap.py:340`), so markup with an empty title
 is dropped by the same `reconcile` rule. A handful of URLs in any of the four states, at the
 head of a large sitemap, can stop the rest of the board being read at all.
 
@@ -1406,14 +1406,14 @@ Window 1 and unchanged. See D3 for the rest of what is still open there.
 ### D9 — A retried advert writes one note per advert, undeduplicated: ~150 notes and ~16 KB in a single `source_poll.note`
 
 Found in the review of D3 Window 2. `retrying` writes its retry note with `self.note(...)`
-(`vedetta/adapters/base.py:288`), which **appends**. Its neighbour `refused()`
-(`base.py:160-174`) does the opposite: it keeps one note at a remembered index and rewrites
+(`vedetta/adapters/base.py:403`), which **appends**. Its neighbour `refused()`
+(`base.py:246-266`) does the opposite: it keeps one note at a remembered index and rewrites
 it in place, so N refusals become one line with a count and two examples. The retry note has
 no such collapsing, and until Window 2 that barely showed - the only thing retried per poll
 was the listing, one request, so at most one note.
 
 **Window 2 routed the detail read through `retrying` on SmartRecruiters too**
-(`smartrecruiters.py:181`; Workday's has gone through it all along, `workday.py:299`), and a
+(`smartrecruiters.py:181`; Workday's has gone through it all along, `workday.py:324`), and a
 poll reads up to one advert per new posting. The note count is now bounded by the detail
 budget rather than by one.
 
@@ -1423,15 +1423,15 @@ where the same board before the patch was 20 requests, no notes and no sleeping.
 production budget of 150 (`run.py:134`) that is **~450 requests, ~150 notes, ~16 KB in the
 single `source_poll.note` column** - the notes are joined with `"; "` into one value
 (`run.py:170`) - and **~11 minutes** asleep on one source. Honouring a `Retry-After` up to
-`BACKOFF_CAP` of 20 seconds (`base.py:56`, applied at `:75`) puts the worst case near
+`BACKOFF_CAP` of 20 seconds (`base.py:88`, applied at `:107`) puts the worst case near
 **100 minutes** on a single source. The arithmetic is per advert: three attempts, two
 sleeps of 1.5s and 3.0s, one note of about 109 characters.
 
 **This codebase has already recorded this exact failure twice**, both times as a notice
 nobody finishes reading: six copies of one sentence, 1,100 characters for one fact
-(`base.py:149-152`), and the 18 November 2026 Example Spruce poll whose seven adverts each
-wrote the same line (`base.py:226-229`). `refused()` exists because of the first of those.
-It also sits against the retry budget's own justification (`base.py:51-53`), which reasons
+(`base.py:231-234`), and the 18 November 2026 Example Spruce poll whose seven adverts each
+wrote the same line (`base.py:341-344`). `refused()` exists because of the first of those.
+It also sits against the retry budget's own justification (`base.py:83-85`), which reasons
 about forty employers polled in series with one slow listing each, not about 150 adverts per
 employer.
 
@@ -1465,7 +1465,7 @@ The query that finds the floods:
 
 An earlier version of this entry greped for `the attempts were spent and this is the answer
 we kept`, which **cannot find the scenario this entry is built on**: `_retry_note` has two
-branches (`base.py:234-238`), and a 503, 503, 200 advert writes the other one - "before
+branches (`base.py:349-353`), and a 503, 503, 200 advert writes the other one - "before
 answering 200; the retry is what produced this listing". Both branches share
 `f"{what} answered {tried}"`, so the anchor above catches either.
 
@@ -1803,7 +1803,7 @@ therefore still merge with no error and no note. A new opening that reuses a key
 on record arrives as an item with a title, finds that key through `reconcile`'s first
 rule (`run.py:345-354`) and is read as the old posting. And two postings carrying one
 **fallback** key - Workday builds the key from the title when an entry has no path
-(`_key`, `workday.py:361-381`) - with the same title, location and url are the same shape to R1
+(`_key`, `workday.py:362-382`) - with the same title, location and url are the same shape to R1
 (`boundary.py:166-170` compares sets of shapes) and are merged, which is right if they
 are copies and wrong if they are two openings. The second was inferred by a reviewer, not
 measured.
@@ -1811,14 +1811,14 @@ measured.
 Not fixed because both would need the guard to compare against what is recorded, not
 only within one poll, and no case of either has been seen.
 
-Workday's older gap against rule 4 (a missing title keyed `"None"`, an empty one skipped in silence) was closed on 2026-12-08 with Greenhouse's keyless rule: such an entry, and one whose title is only whitespace, is counted in one note with the listing `incomplete`, a listing of nothing else raises, and every key recorded before is unchanged (`_key`, `workday.py:361-381`).
+Workday's older gap against rule 4 (a missing title keyed `"None"`, an empty one skipped in silence) was closed on 2026-12-08 with Greenhouse's keyless rule: such an entry, and one whose title is only whitespace, is counted in one note with the listing `incomplete`, a listing of nothing else raises, and every key recorded before is unchanged (`_key`, `workday.py:362-382`).
 
 ### D21 — R1 can fail an employer for a run on a false alarm, on the platform whose listing repeats a posting **open, found 2026-12-08**
 
 Workday's listing is read page by page with no deduplication
-(`workday.py:179`), and a posting can appear on two pages when the board changes while it
+(`workday.py:180`), and a posting can appear on two pages when the board changes while it
 is read. Exact copies are tolerated by R1. But a new posting is read through its detail
-document, which replaces a location that is only a count (`workday.py:281-283`): if that
+document, which replaces a location that is only a count (`workday.py:282-284`): if that
 read fails for one of the two copies, the copies differ in location, R1 sees one key
 carrying two shapes, and the poll is an `error` for that employer for that run.
 
@@ -1864,7 +1864,7 @@ type.
 
 Greenhouse, SmartRecruiters, Ashby and Workday skip a record without its key, count it in
 one note and mark the listing `incomplete` (`greenhouse.py:62-100`, `smartrecruiters.py:51-96`,
-`ashby.py:79-88`, `120-135`, `workday.py:87-98`, `126-141`), and raise only when every
+`ashby.py:79-88`, `120-135`, `workday.py:88-99`, `127-142`), and raise only when every
 record is keyless. A poll marked
 incomplete is recorded `partial` (`run.py:296`), and `close_missing` closes nothing for an
 employer with a `partial` poll (`run.py:534-535`). So a board that serves one keyless
@@ -1999,7 +1999,7 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
   refusal, if any (`capture.py:272-294`); R3 is computed again at replay from the
   recorded known keys. So a capture says nothing of what the runner decided at the time.
 - **`run.poll`'s generic `except` writes the full exception message** into
-  `source_poll.error` (`run.py:272-278`), which can carry a path. Pre-existing, not
+  `source_poll.error` (`run.py:273-279`), which can carry a path. Pre-existing, not
   introduced by this work; the guard's own messages quote keys cut to 60 characters
   (`boundary.py:88`) for the same reason.
 
