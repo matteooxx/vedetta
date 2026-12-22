@@ -107,20 +107,20 @@ the previous content hash forward (`run.py:345-354`, `run.py:422-436`).
 If you do not set it:
 
 - an item with an empty title is **not** taken for a re-sighting. It is dropped, with a
-  note on the poll (`run.py:365-369`, `run.py:690-705`, `734-753`);
+  note on the poll (`run.py:365-369`, `run.py:697-712`, `753-772`);
 - a posting you simply do not emit is not seen this run, and `close_missing` closes
   postings whose `last_seen_run` is older, for an employer whose polls were healthy
   (`run.py:541-548`). That is why the flag exists;
 - `resighting=True` on a key with no record is dropped too, with a different note that
-  calls it an adapter fault (`run.py:359-364`, `run.py:750-752`).
+  calls it an adapter fault (`run.py:359-364`, `run.py:769-771`).
 
-Both notes land on `source_poll.note` and in the report (`run.py:696-704`), and the digest
+Both notes land on `source_poll.note` and in the report (`run.py:703-711`), and the digest
 prints them (`digest/render.py:245-249`).
 
 ## 5. `text`: leaving it empty is a choice
 
 `text` is what the body rules and the skill matcher read (`base.py:476-478`). Leave it
-empty and **they read the title instead**: `run.py:658-660` substitutes the title and
+empty and **they read the title instead**: `run.py:665-667` substitutes the title and
 labels the stored row `title-fallback`; the engine's `body` is then that title
 (`labels/engine.py:123-126`). Rules scoped `field: title` are unaffected.
 
@@ -130,8 +130,8 @@ you did not fetch. The five existing adapters all fill it with title, location a
 `ashby.py:112-114`); do the same when you can.
 
 What you put in `text` at first sight is **kept whole** in `posting_text`
-(`run.py:663-664`) and is what every later `relabel` judges again (`run.py:779-781`, `870`).
-It is written only for a posting's first sight (`run.py:658-664`, inside `if is_new`), so a title-only text
+(`run.py:670-671`) and is what every later `relabel` judges again (`run.py:798-800`, `889`).
+It is written only for a posting's first sight (`run.py:665-671`, inside `if is_new`), so a title-only text
 stays title-only. `raw` is stored JSON-serialised and whole (the `INSERT INTO posting`
 in `reconcile`; an older run cut it); `relabel` no longer reads it, and `backfill-text`
 rebuilds Greenhouse only (the opening docstring of `vedetta/backfill.py`, and the

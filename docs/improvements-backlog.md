@@ -2030,7 +2030,7 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   exactly one wins (`:166-190`). A holder that finds the lock no longer its own
   stops at its next request (`LockLost`, `:80`): the run is marked failed with
   the reason, its finished polls stay, no digest is composed for it, the command exits
-  4 (`run.py:968-989`). Release removes the lock only if it is still ours
+  4 (`run.py:987-1008`). Release removes the lock only if it is still ours
   (`runlock.py:251-271`), read before it is moved aside, so a lock already taken
   over is never away for a moment in which a third run could start (`:256`). A
   holder silent past the stale window that finds the lock gone stops rather than put
@@ -2040,9 +2040,9 @@ on a copy of the data (2026-12-09, changelog): two polls, both `ok`.
   contender that died after claiming its marker otherwise refused every later start
   for good. A FRESH marker of a dead claimant still costs up to 30 minutes of refused
   starts, then is cleared. `relabel` and `backfill-text` refresh the lock per posting
-  (`run.py:869`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
+  (`run.py:888`, `backfill.py:80`) and, like `reread-text`, exit 4 and keep nothing
   if it is lost; `vedetta run` names the stopped run and `vedetta digest --run N`,
-  which rebuilds it (`run.py:988`). A lock of the version before is judged by its
+  which rebuilds it (`run.py:1007`). A lock of the version before is judged by its
   start, as it was. Tests: `tests/test_runlock.py`. What it was: `runlock.STALE_AFTER` was 30
   minutes counted from the lock's `started_at`, never refreshed. A
   first reading of the measured board took 80 minutes on the trial of 2026-12-09 (about
@@ -2535,6 +2535,20 @@ rows and send nothing, and `--drain` and `--retry` run in a process of their own
 nothing meets it. If a second thread of that process ever worked an attempt, the
 worker's next cycle would close it under that thread, as D41 describes for another
 process. Keying the record by the thread that opened each attempt would close it.
+
+### D45 — A rebuilt run that seeded one new source beside established ones calls its back catalogue new **open, recorded 2026-12-22, not built**
+
+`run.seeding` is 1 only when every source was seeding when the run started
+(`run._execute_in`). A run that polls the employers already watched plus one just added
+stores 0, although the new source's postings were recorded as seeded and the live digest
+kept them out. The stored flag is all a later reading has: if that run's digest was never
+sent (`vedetta run --stdout`), `vedetta digest --list` calls it NEVER REPORTED and counts
+the seeded postings among those first seen, and `vedetta digest --run N` rebuilds them
+under NEW AND WORKABLE, so it mails the back catalogue the run kept out. Reproduced on a
+scratch database on 2026-12-22. It predates the change of the same day that decides
+whether to send after the polls; that change did not widen it. The full answer is to
+decide per posting, not per run, whether its source had a sighting before run N: in
+`report_for` (`vedetta/digest/rebuild.py`) and in `status.finished_runs`.
 
 ## Deliberately not doing
 

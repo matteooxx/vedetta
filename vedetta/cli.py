@@ -1289,7 +1289,10 @@ def main(argv=None) -> int:
 
     run_parser = sub.add_parser("run")
     run_parser.add_argument("--stdout", action="store_true", help="print, do not send")
-    run_parser.add_argument("--seed", action="store_true", help="force a silent seeding run")
+    run_parser.add_argument(
+        "--seed", action="store_true",
+        help="force a seeding run: everything is recorded as history; the digest "
+             "still goes out if a source fails or records nothing")
     run_parser.add_argument("--trigger", default="manual")
     run_parser.add_argument(
         "--record", metavar="DIR", default=None,

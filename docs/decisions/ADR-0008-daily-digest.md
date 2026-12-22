@@ -46,3 +46,15 @@ is wrong, and that is itself a health signal.
 - A day with no new postings still sends a short mail rather than nothing, so that
   silence keeps meaning failure rather than quiet.
 - The hour is not yet chosen. It is an open item.
+
+## Amendment
+
+**2026-12-22.** "Seeds silently and sends nothing" holds only for a run on which every
+source seeded: each one's poll answered and its postings were recorded. A first poll
+that fails, or answers with nothing, seeds nothing. The source stays seeding, so its
+first poll that does answer is still recorded silently, and the run is mailed with the
+failure in its health section, because a new installation whose every first poll failed
+was otherwise a silent "seeding" run every day. The postings of the sources that did
+seed on such a run are still reported as seeded, not as news. Only the decision to send
+is taken after the polls: the run's stored `seeding` flag keeps its meaning, every source
+was seeding when the run started, which is what a later rebuild of its digest reads.

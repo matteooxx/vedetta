@@ -159,7 +159,9 @@ CREATE TABLE run (
   started_at  TEXT NOT NULL,
   finished_at TEXT,
   trigger     TEXT NOT NULL,               -- schedule | manual | backfill
-  seeding     INTEGER NOT NULL DEFAULT 0,  -- 1 = silent first run, sends nothing
+  seeding     INTEGER NOT NULL DEFAULT 0,  -- 1 = every source was seeding when the run
+                                           -- started; whether the digest is sent is
+                                           -- decided after the polls
   digest_sent INTEGER NOT NULL DEFAULT 0
 );
 
@@ -282,11 +284,11 @@ the rule engine read when the posting was first seen, kept whole so that `relabe
 the same words again. `origin` is `first-sight`, `title-fallback` (the adapter gave no
 text, so the title was read as the body), `backfill-greenhouse`, or `late-read` - the
 advert was read by `reread-text` after the posting had been stored with its listing row
-as its whole text (`db.py:144`; `vedetta/run.py:657-663`; `vedetta/backfill.py:29`;
+as its whole text (`db.py:144`; `vedetta/run.py:664-670`; `vedetta/backfill.py:29`;
 `vedetta/reread.py:144`). It is its own table, not a
 column of `posting`, and **a missing row means "never stored"**, which `relabel` treats
 differently from a stored title: for a posting with no row, what cannot be recomputed is
-not deleted (`db.py:139-143`; `run.py:868-872`). A row stored by first sight is never
+not deleted (`db.py:139-143`; `run.py:887-891`). A row stored by first sight is never
 overwritten by `backfill-text` (`backfill.py:93-97`).
 
 `reread-text` is the one command that overwrites a stored text, and it overwrites only a

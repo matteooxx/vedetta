@@ -171,10 +171,16 @@ changes four things:
    someone else's server. Know the size first. It also means a first reading never
    defers an advert, so it is never SHORT for that reason (backlog D27).
 2. **The postings are recorded and labelled but reported as seeded**, not as news
-   (`run.py:672`); the digest says `SEEDED <n> existing postings from <m> newly watched
+   (`run.py:679`); the digest says `SEEDED <n> existing postings from <m> newly watched
    source(s)` (`digest/render.py:88-95`).
-3. **Nothing is sent when every source of the run was seeding and nothing is new**
-   (`digest/dispatch.py:45-47`); with `--stdout` the digest is only printed.
+3. **Nothing is sent when every source of the run seeded on it**: when each one's poll
+   recorded at least one posting, silently (decided after the polls, in `run._execute_in`;
+   `digest/dispatch.py:47-49`); with `--stdout` the digest is only printed. A first poll
+   that failed, or answered with nothing (`empty`, or SHORT with no item), has seeded
+   nothing: that source stays seeding, so its first poll that answers is still recorded
+   silently, and the run's digest is sent, with the failure under SOURCE HEALTH. The
+   postings of the sources that did seed on it are still reported as seeded, not as news.
+   The same holds for `vedetta run --seed`.
 4. **Closures are unaffected**: `close_missing` runs as always, and on a first poll there
    is nothing on record to close. The guard's key-continuity rule (R3) has nothing to
    compare with and cannot fire (`boundary.py:225-226`); field drift (R4) needs five

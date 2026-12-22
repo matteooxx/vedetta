@@ -90,7 +90,9 @@ vedetta ai-review        # the optional AI review: a report; --probe, --show ID,
 
 The first run after a watchlist change **seeds silently**: it records what already
 exists and sends nothing, so adding an employer never produces an email with several
-hundred items in it. To add a source, or to repair one that broke, follow
+hundred items in it. A first poll that fails, or finds nothing, seeds nothing: that run
+is mailed, with the failure under SOURCE HEALTH, and the source seeds silently the first
+time it answers. To add a source, or to repair one that broke, follow
 `docs/sources-runbook.md`.
 
 ## The interface
