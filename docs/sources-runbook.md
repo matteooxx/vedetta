@@ -162,7 +162,7 @@ Whatever you do, **do not `--record` a run of the whole watchlist unless you mea
 is one real poll of every source, with the detail pages of the ones that read them.
 
 **What a first poll does (seeding).** A source with no sighting on record is seeding
-(`run.py:551-565`; a source whose earlier polls all failed is still seeding). Seeding
+(`run.py:552-566`; a source whose earlier polls all failed is still seeding). Seeding
 changes four things:
 
 1. **No detail budget** (`run.py:209`). Normally a poll reads at most 150 new advert
@@ -171,10 +171,16 @@ changes four things:
    someone else's server. Know the size first. It also means a first reading never
    defers an advert, so it is never SHORT for that reason (backlog D27).
 2. **The postings are recorded and labelled but reported as seeded**, not as news
-   (`run.py:672`); the digest says `SEEDED <n> existing postings from <m> newly watched
+   (`run.py:680`); the digest says `SEEDED <n> existing postings from <m> newly watched
    source(s)` (`digest/render.py:88-95`).
-3. **Nothing is sent when every source of the run was seeding and nothing is new**
-   (`digest/dispatch.py:45-47`); with `--stdout` the digest is only printed.
+3. **Nothing is sent when every source of the run seeded on it**: when each one's poll
+   silently recorded at least one posting (decided after the polls, in `run._execute_in`;
+   `digest/dispatch.py:47-49`); with `--stdout` the digest is only printed. A first poll
+   that failed, or answered with nothing (`empty`, or SHORT with no item), has seeded
+   nothing: that source stays seeding, so its first poll that answers is still recorded
+   silently, and the run's digest is sent, with the failure under SOURCE HEALTH. The
+   postings of the sources that did seed on it are still reported as seeded, not as news.
+   The same holds for `vedetta run --seed`.
 4. **Closures are unaffected**: `close_missing` runs as always, and on a first poll there
    is nothing on record to close. The guard's key-continuity rule (R3) has nothing to
    compare with and cannot fire (`boundary.py:225-226`); field drift (R4) needs five
@@ -250,7 +256,7 @@ The words are those of `digest/render.py` (the health section starts at `:173`);
 messages are those of the adapters (`adapters/*.py`) and of the guard (`boundary.py`).
 "Recorded" means the poll's postings are kept; "closed" means `close_missing` retires
 postings not seen this run: it skips an employer with any `error` or `partial` poll
-(`run.py:529-536`), and that is the whole of what "nothing closed" means below.
+(`run.py:530-537`), and that is the whole of what "nothing closed" means below.
 
 | Line | What it means | Recorded / closed that day | Look first at | Fix path |
 | --- | --- | --- | --- | --- |
@@ -276,7 +282,7 @@ postings not seen this run: it skips an employer with any `error` or `partial` p
 | NOTE "N job pages matched job_url_pattern but were not recorded - ... - and are asked again next poll" (sitemap) | Matched pages that gave no posting; the poll is still `ok` | Recorded; closes as usual | The counts per cause in the note: 410 and 404 are closed adverts, a markup count is a possible redesign | Nothing, unless the markup count grows: then section 3.1. The open question and the cost are backlog D26 |
 | NOTE "... came without a location / a url / a publication date / an advert body, though each of the last 5 postings first recorded from this source had it" (R4) | The platform may have stopped sending or moved the field | Recorded; closes as usual | The capture of that poll: is the field missing, or renamed | Section 3.1 for a field; nothing for a one-off |
 | NOTE "field drift (R4) not evaluated: reading this source's history failed (...)" | The history query could not read the database | Recorded as it came | The database | Not an adapter matter |
-| EMPTY "a board with no postings, or a wrong identifier" | The platform answered, with no postings, and the adapter did not call the listing incomplete (one that did is SHORT with 0 postings and the adapter's note, and closes nothing) | An empty poll is not an error: **an employer with another source that answered `ok` has its postings closed** (`run.py:529-536`) | Is the board really empty? Compare with the site | If it is wrong: the identifier |
+| EMPTY "a board with no postings, or a wrong identifier" | The platform answered, with no postings, and the adapter did not call the listing incomplete (one that did is SHORT with 0 postings and the adapter's note, and closes nothing) | An empty poll is not an error: **an employer with another source that answered `ok` has its postings closed** (`run.py:530-537`) | Is the board really empty? Compare with the site | If it is wrong: the identifier |
 | SILENT "no ok or short poll for N runs in a row" | The last 10 polls hold no `ok` and no `partial` (SHORT) - errors, or empty boards (`run.py:99`, backlog D16 as changed by D27); the line prints the last reason | As the last reason | The last reason it prints | The row of that reason |
 | (nothing: fewer or poorer postings than the site shows) | A change the guard cannot see: a value's format, a key whose meaning changed, an advert body that is never missing from the text (SmartRecruiters, backlog D28) | Recorded | A manual comparison with the site, and the capture | Section 4, then 3.1 |
 
@@ -338,10 +344,10 @@ watchlist, section 2.3, section 2.4.
 
 ## 4. The invariant: a key already recorded stays byte-identical
 
-`reconcile` matches a posting on `(source, platform_key)` first (`run.py:345-354`). A key
+`reconcile` matches a posting on `(source, platform_key)` first (`run.py:346-355`). A key
 that changes by a character no longer finds its posting by that first rule. The posting is
 then matched by its normalised title and location (`reconcile`'s second rule,
-`run.py:374-385`) if both are unchanged; otherwise it is created again and reported as
+`run.py:375-386`) if both are unchanged; otherwise it is created again and reported as
 news, and the old record, no longer seen, is closed. On an adapter that reads a detail page
 per new posting, every changed key is also a detail read against the budget of 150, so on a
 larger board the rest is deferred and the source is SHORT, closing nothing, until all

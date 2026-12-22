@@ -1699,3 +1699,40 @@ is not rewritten: earlier commits keep the names they had. ADR-0013 is amended: 
 shipped example watchlist names invented employers whose boards do not exist, so a run
 against it lists their sources as `FAILED` and sends no email. No code path changed;
 the suite still counts 2551 passed.
+
+## 2026-12-22 — a failed first poll is not seeding, and its run is mailed: built, not deployed
+
+A run sends no digest when every source was seeding, so a first reading is not mailed as
+news. That was decided before the polls, from whether each source had a sighting on
+record, so a source whose first poll failed counted as seeded. A new installation whose
+every first poll failed (a wrong identifier, a board that does not exist) then sent
+nothing on every run: `vedetta run` printed "(every source was seeded on this run:
+nothing sent, by design)", for as long as the polls kept failing, because a failed poll
+records nothing and the source stays seeding. Under the scheduler nobody was told.
+Whether the digest is sent is now decided after the polls (`run._execute_in`): it is
+withheld only when every source was seeding and recorded at least one posting on the
+run. A first poll that failed, or answered with nothing (`empty`, or SHORT with no item),
+seeded nothing, so the digest goes out, with the failure under SOURCE HEALTH. A run on
+which some sources seed and others fail is sent, and the postings of the ones that seeded
+are still reported as seeded, not as news. A run on which every source seeded stays
+silent, as before. `vedetta run --seed` follows the same rule: everything it first sees is
+recorded as history, and its digest still goes out if a source fails or records nothing;
+its help says so. Per source nothing changed: a source with no sighting is still seeding,
+so its first poll that answers is still recorded silently.
+
+A run against the shipped example watchlist is therefore mailed, with each source it polls
+under SOURCE HEALTH as `FAILED`: the example boards do not exist, so no first poll seeds
+anything. This replaces "sends no email" in the entry above and in ADR-0013's amendment;
+the entry above is left as written, and the amendment's sentence is rewritten in place.
+
+`run.seeding` keeps its meaning and is written once, before the polls, as before: 1 when
+every source was seeding when the run started. It is what `vedetta digest --list`, the
+API's `runs` and `vedetta digest --run N` read, and it is what they need: every posting
+first seen on such a run came from a seeding source, so a run of that kind that was never
+dispatched (`vedetta run --stdout`) is still filed as "seeded, by design" and rebuilt with
+its postings under seeded. A run that was dispatched is filed as sent or queued, which
+comes first. `run.py` docstring, `dispatch.py` docstring, the `--seed` help, the README,
+the sources runbook, `data-model.md`, `prompt.md` and an amendment to ADR-0008 say so; the
+line citations of `run.py` in the guides and the backlog moved with the code. No schema
+change. Known limits: backlog D45; the first two are older than this change, the third
+came with it. Suite 2551 to 2562 passed, 5 skipped, 4 xfailed. Not deployed.

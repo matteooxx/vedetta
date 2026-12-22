@@ -101,9 +101,10 @@ digest `vedetta run` prints lists it under `SOURCE HEALTH` as `FAILED`, by name,
 the reason - for Greenhouse, `board '...' not found (404)`, the same answer a wrong
 identifier got in production (D5 in `docs/improvements-backlog.md`). An example that
 cannot be mistaken for a working watchlist, or for a quiet one, is the honest form of
-a fallback that may be read in place of the real file. No email goes out for that
-run, or for any later one while the examples remain: no example source has ever
-answered, so every run counts as seeding, sends nothing, and says so.
+a fallback that may be read in place of the real file. The digest of that run is
+mailed, and so is the digest of every later one while the examples remain: a failed
+first poll records nothing, so it seeds nothing, and a run with a failed poll is not
+withheld as a seeding run.
 
 The README explains this where it introduces the shipped `*.example.yaml` files, in its
 Install section.

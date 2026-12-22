@@ -38,7 +38,9 @@ def dispatch(conn, config, report: dict) -> Outcome:
     A run where every source was being seeded has no news in it, so nothing goes
     out: that would mail somebody their own back catalogue. Every other run produces
     a digest, including a quiet one, because a missing email has to keep meaning
-    that something is wrong.
+    that something is wrong. `report["seeding"]` is settled after the polls
+    (`run._execute_in`): a source whose first poll failed or recorded nothing has
+    seeded nothing, so a run with one is not a seeding run and its digest goes out.
     """
     subject, body = compose(report, config)
 

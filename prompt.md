@@ -236,7 +236,9 @@ good.** Read the output with the person:
 
 **The first run after a watchlist change seeds silently**: it records what already exists
 and sends nothing, so adding an employer never produces an email with four hundred items
-in it. Tell them this, or they will think it is broken.
+in it. Tell them this, or they will think it is broken. A source whose first poll fails
+has seeded nothing: that run is reported (printed with `--stdout`, mailed otherwise), with
+the source as FAILED under SOURCE HEALTH, and that one is a source to fix, not seeding.
 
 Then iterate on the profile **without committing to it**:
 

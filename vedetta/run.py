@@ -6,7 +6,7 @@ and are commented where they happen:
 * a poll always writes a row, so silence cannot be mistaken for "nothing new";
 * a posting missing from one source while a sibling source is healthy is a
   **source fault**, not a closure;
-* the first run after a watchlist change seeds silently and sends nothing.
+* a run on which every source seeded sends nothing; a run with a failed poll is mailed.
 """
 from __future__ import annotations
 
@@ -595,9 +595,15 @@ def _execute_in(conn, config, run_id: int, reporter=None,
     sources = verified_sources(conn)
     seeding_sources = {s["id"] for s in sources
                        if force_seed or is_seeding_source(conn, s["id"])}
+    # What the stored column means: every source was seeding when the run started,
+    # so every posting first seen on this run came from a seeding source. It is what
+    # a later rebuild (`digest --run`) and the digest states (`digest --list`) read,
+    # and it is not rewritten after the polls. Whether the digest is sent is decided
+    # after them, in `report["seeding"]` only.
     seeding = bool(sources) and len(seeding_sources) == len(sources)
     conn.execute("UPDATE run SET seeding=? WHERE id=?", (int(seeding), run_id))
     conn.commit()
+    recorded: set[int] = set()      # the sources that recorded a posting on this run
 
     engine = RuleEngine(config.rules)
     profile = config.profile
@@ -651,6 +657,7 @@ def _execute_in(conn, config, run_id: int, reporter=None,
                 (unknown if item.resighting else untitled).append(item.platform_key)
                 continue
             record_sighting(conn, run_id, source, posting_id, item)
+            recorded.add(source["id"])
             if is_new:
                 # The one text this posting is judged on: what the engine and the
                 # skill line read below, and what is stored for every later relabel.
@@ -705,6 +712,18 @@ def _execute_in(conn, config, run_id: int, reporter=None,
             if reporter is not None:
                 reporter.note(f"{source['employer_name']}: {unplaced}")
         conn.commit()
+
+    # Only the decision to send is settled here; the stored `run.seeding` keeps the
+    # meaning it was given before the polls. The digest is not sent only when EVERY
+    # source recorded its postings silently, so it is decided from what the polls did,
+    # not from what the sources were. Decided before, a source whose first poll failed
+    # counted as seeded: a new installation whose every first poll failed sent nothing
+    # every day and told nobody, because a failed poll records nothing and the source
+    # stays seeding for ever. A source that recorded nothing (an error, an empty board,
+    # a listing with no usable item) has seeded nothing: the digest goes out and SOURCE
+    # HEALTH says why. The postings of the sources that did seed stay under `seeded`.
+    report["seeding"] = bool(sources) and all(
+        s["id"] in seeding_sources and s["id"] in recorded for s in sources)
 
     # After the polls, not in the report literal above: read there, it would miss this
     # run's own poll, so a source on its tenth run without an `ok` or a `partial`
