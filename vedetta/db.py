@@ -135,6 +135,8 @@ CREATE INDEX IF NOT EXISTS posting_recon
   ON posting(employer_id, title_norm, location_norm);
 CREATE INDEX IF NOT EXISTS posting_workable
   ON posting(workable, closed_run, id);
+-- The postings each run saw first, which `digest/status.py` counts for every run.
+CREATE INDEX IF NOT EXISTS posting_first_seen ON posting(first_seen_run);
 
 -- The text the rule engine read when the posting was first seen, kept whole, so a
 -- relabel judges the same words again. Its own table and not a column of `posting`:
@@ -184,6 +186,11 @@ CREATE TABLE IF NOT EXISTS sighting (
   UNIQUE (run_id, source_id, platform_key)
 );
 CREATE INDEX IF NOT EXISTS sighting_key ON sighting(source_id, platform_key);
+-- A posting's sightings: the platform a rebuilt digest names (`digest/rebuild.py`),
+-- a source's history (`boundary.py`) and the API's `posting`. Like every index here
+-- it needs no entry in MIGRATIONS: IF NOT EXISTS builds it on the first connect() of
+-- a database that lacks it, which holds the write lock while it does.
+CREATE INDEX IF NOT EXISTS sighting_posting ON sighting(posting_id);
 
 -- Technologies a posting names, split by whether the reader claims them. Stored
 -- rather than computed on the fly so the terms can be filtered on, which turns a

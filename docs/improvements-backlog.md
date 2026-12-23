@@ -1774,6 +1774,8 @@ callers, per posting and with no join — `posting` has no `source_id`, the only
 is `sighting`, and nothing indexes `sighting(posting_id)`, so asking after the route's
 health would cost on every row of every list. The price is that the measure carries no
 diagnosis: refused, switched off, unverified, moved and quietly withdrawn read alike.
+Since 2026-12-23 `sighting_posting` indexes `sighting(posting_id)` (D47, built, not
+deployed); the measure was left as it is.
 
 Three limits, written down rather than fixed:
 
@@ -1979,9 +1981,11 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
   (`smartrecruiters.py:157`), so a missing advert is never judged missing; a test pins
   it.
 - **Cost.** One query per poll over the `sighting` table, with no index and no schema
-  change (`boundary.py:377-405`): 14.6 s for a whole run on a copy with 40 sources and
+  change (`boundary.py:379-407`): 14.6 s for a whole run on a copy with 40 sources and
   724,076 sightings, and it grows with the table. The operator saw the figure and chose to
-  build it as planned, on every poll.
+  build it as planned, on every poll. Since 2026-12-23 the `sighting_posting` index
+  answers its grouping (D47, built, not deployed): 0.72 s instead of 3.59 s for the 38
+  sources of a run, on a copy with 795,970 sightings.
 - **Two ways to skip the read are provably identical in result and not built:** when
   fewer fresh items come than the minimum, and when every field is present on some fresh
   item.
@@ -2646,7 +2650,7 @@ Three roads, none chosen:
   change to how sources are polled reopens this without a sign, and the order in which
   the progress page names the sources changes. So does the order of the digest's SOURCE
   HEALTH lines, which follow the polls (`vedetta/digest/render.py:175-187`), while a
-  rebuilt digest orders its polls by employer name only (`rebuild.py:159`): the two
+  rebuilt digest orders its polls by employer name only (`rebuild.py:161`): the two
   would list the same sources differently.
 - (c) Decide each posting's bucket at the end of the run, from all of the run's sightings
   of it: new when any source that sighted it was not seeding. Independent of the order
@@ -2661,11 +2665,11 @@ created it (`rebuild.py:101`), and `status.seeded_count` counts with it
 sent. `tests/test_rebuild_seeding.py` pins today's rule in both orders; under any of
 the three roads its `early` case would expect `new`.
 
-### D47 — Rebuilding a recent run's digest scans `sighting` once for every posting it first saw **open, recorded 2026-12-23, not built**
+### D47 — Rebuilding a recent run's digest scans `sighting` once for every posting it first saw **recorded 2026-12-23, road (a) built 2026-12-23, not deployed**
 
 `report_for` (`vedetta/digest/rebuild.py:107`) finds the platform of each posting the
-run first saw with one query per posting (`rebuild.py:126-131`), `WHERE g.posting_id = ?
-LIMIT 1` on `sighting`. Nothing indexes `sighting.posting_id` (`vedetta/db.py:177-186`),
+run first saw with one query per posting (`rebuild.py:126-133`), `WHERE g.posting_id = ?
+LIMIT 1` on `sighting`. Nothing indexes `sighting.posting_id` (`vedetta/db.py:179-188`),
 so `EXPLAIN QUERY PLAN` reads `SCAN g`: each lookup reads the table from its first row
 until it meets the posting's earliest sighting. A posting first seen on an early run is
 met at once, one first seen on a recent run near the end. The cost is the number of
@@ -2710,15 +2714,15 @@ The same missing index costs elsewhere, as the code already records. The daily r
 reads each polled source's history with a query that scans `sighting`
 (`vedetta/boundary.py:371-373`, called from `vedetta/run.py:239-241`): 4.4 s for its 40
 sources on the same copy. The API's `posting` lists a posting's sightings by
-`posting_id` (`api/reads.py:436-439`): 0.19 s per call. `vedetta/facets.py:104-107`
+`posting_id` (`api/reads.py:436-439`): 0.19 s per call. `vedetta/facets.py:104-108`
 gives the same absence as the reason a list does not join `sighting`.
 
 Three roads, none chosen:
 
 - (a) An index on `sighting(posting_id)`: one `CREATE INDEX IF NOT EXISTS` in `SCHEMA`,
-  which `connect` runs on every open (`db.py:403`), so the first open of an existing
+  which `connect` runs on every open (`db.py:410`), so the first open of an existing
   database builds it. It needs no entry in `MIGRATIONS`, which is for new columns
-  (`db.py:255-256`). On the scratch copy: built in 0.53 s, the file 8.7 MB larger
+  (`db.py:262-263`). On the scratch copy: built in 0.53 s, the file 8.7 MB larger
   (1.9%), and one run's sightings (10,546, inserted one at a time, one commit) took
   0.203 s instead of 0.147 s. It bought run 91's rebuild in 0.13 s instead of 113 s, the
   history queries in 1.0 s instead of 4.4 s, and `posting` in 0.001 s. The
@@ -2742,7 +2746,94 @@ Three roads, none chosen:
 - (c) Leave it. Only commands asked for by hand pay, they finish correctly, and the
   slowest run of that copy took two minutes. It grows with the table. Ranked low.
 
-### D48 — `vedetta digest --list` reads `posting` once for every run to count its postings **open, recorded 2026-12-23, not built**
+Built 2026-12-23, not deployed: road (a). `SCHEMA` creates `sighting_posting` on
+`sighting(posting_id)`, beside the table (`vedetta/db.py:189-193`), and `connect` builds
+it on the first open of a database that lacks it; `MIGRATIONS` is untouched. The lookup in
+`report_for` now reads `ORDER BY g.id` (`rebuild.py:128-133`): the platform of the
+posting's lowest-id sighting, as before, stated in the query instead of left to the order
+of a scan. On the copy `EXPLAIN QUERY PLAN` reads `SEARCH g USING INDEX sighting_posting
+(posting_id=?)` and no temporary B-tree, so the order costs no sort; on a database without
+the index it reads `SCAN g`, as before, with no sort either. The history query now reads
+`SEARCH sighting USING COVERING INDEX sighting_posting (posting_id=?)` where it read `SCAN
+sighting`, and lost its temporary B-tree for the grouping; `posting` reads `SEARCH g USING
+INDEX sighting_posting (posting_id=?)`. The comments that recorded the absence
+(`boundary.py:371-374`, `vedetta/facets.py:104-108`) now say that the index exists and
+that the query and the measure were left as they are. Roads (b) and (c) are not taken.
+
+Measured again on 2026-12-23, on the same copy and workstation, median of three, before
+with the code of `e339a50` and after with this one. The first `connect` of the copy, which
+built this index and D48's, took 0.97 s (0.94, 0.97, 0.98; an open with nothing to build
+takes under 1 ms), and the file, checkpointed, went from 451,792,896 to 460,754,944 bytes:
+8,962,048 larger (2.0%) for the two.
+
+| | before | after |
+|---|---|---|
+| rebuild of run 91 | 101.8 s (120.4, 101.8, 99.1) | 0.108 s (0.109, 0.104, 0.108) |
+| rebuild of run 96 | 14.2 s (14.42, 14.22, 14.23) | 0.012 s (0.015, 0.012, 0.012) |
+| rebuild of run 12 | 7.82 s (7.98, 7.82, 7.82) | 0.565 s (0.569, 0.561, 0.565) |
+| history queries of the 38 sources run 96 polled | 3.59 s (3.59, 4.81, 3.57) | 0.72 s (0.99, 0.71, 0.72) |
+| the API's `posting`, for one posting first seen on run 96 | 0.210 s (0.248, 0.209, 0.210) | 0.0004 s (0.0017, 0.0004, 0.0004) |
+| run 96's 10,546 sightings inserted again as a new run | 1.079 s (1.079, 1.071, 1.082) | 1.188 s (1.143, 1.195, 1.188) |
+
+The inserts went one at a time through `connect`, foreign keys on, one commit, each time
+on a fresh copy that nothing had read first: a cold start. Both sides are slower than the
+0.147 s and 0.203 s above. Measured again on the same copy with the whole file read first,
+so that both sides started with its pages in memory: 0.261 s (0.261, 0.479, 0.229) before
+and 0.441 s (0.325, 0.685, 0.441) after, both still above the 0.147 s and 0.203 s recorded
+earlier, and why is not measured. The cost of the insert depends on whether the file's
+pages are already in memory, and so does what the index adds to it: 0.11 s cold, 0.18 s
+warm, so 0.1 to 0.2 s for a run of about 10,500 sightings.
+
+The same answers, not only faster ones: for runs 4, 12, 91 and 96 the rebuilt text,
+subject and body as `--stdout` prints them with the clock held, has the same SHA-256
+before and after, and so has the whole report; the platform is the same for all 11,406
+postings those runs first saw (4,275, 4,164, 2,613 and 354, the counts `posting` gives
+for them); `finished_runs` returns the same 96 rows, and the history queries and `posting`
+the same answers. Tests: `tests/test_migrate_existing_db.py` (a fresh database has the
+index, and one created without it gains it with every row kept) and
+`tests/test_index_use.py` (the query plans, and the lowest-id sighting whatever order the
+rows went in); mutants in `tests/mutations/schema_indexes.toml`. Taking the `ORDER BY`
+out again is not caught: with the index or without it, the lookup meets the lowest-id
+sighting first.
+
+After a deploy, the first process to open the database through `connect` builds both
+indexes, holding the write lock while it does: the interface on its first page view
+(`vedetta/web/app.py:184`, and the banner every page renders, `app.py:212`), any `vedetta`
+command but `check` and `api`, the daily run among them, or the review worker when it is
+enabled. `/health`, `vedetta check` and `vedetta api` open read-only
+(`vedetta/web/health.py:114`, `vedetta/db.py:436`, `vedetta/api/core.py:205`) and never
+build them; on a database without them they answer as before, and as slowly, since no
+statement names an index. Measured on a scratch database, with the build held open in a
+transaction: a read-only open meanwhile reads at once, without the indexes; another
+`connect` waits, since it sets no busy timeout and the standard library's default is 5 s,
+and goes on when the build commits, or after 5 s raises `database is locked`. Until the
+indexes exist the same holds for any `connect` while a run holds a write transaction for
+longer than 5 s, where today, every object of `SCHEMA` present, `connect` does not wait.
+While the build holds the write lock every writer waits, not only a `connect`. A run
+already under way writes through its own `connect` (`vedetta/cli.py:103`,
+`vedetta/web/app.py:548`), which sets no busy timeout, so its next write waits up to 5 s
+and then raises `database is locked`; the progress lines of a run started from the
+interface open their own connection with the same 5 s (`vedetta/progress.py:58`, `:96`)
+and, past it, are dropped without failing the run; the review worker, once connected,
+waits up to 30 s (`vedetta/review/store.py:159`, `:254`). So they are best built at a
+moment chosen for them, as the review's tables were on 2026-12-21: one writing command
+right after the deploy, away from a run, such as `vedetta digest --list`, which builds them
+and then uses them.
+
+On the production host, on 2026-12-23, on a scratch copy of its database (104 finished
+runs, 25,175 postings, 870,452 sightings), inside the deployed image (SQLite 3.46.1) and
+with nothing else using the file, the two indexes were built three times:
+`sighting(posting_id)` in 1.55, 1.18 and 1.23 s, `posting(first_seen_run)` in 0.54, 0.55
+and 0.53 s. The file, checkpointed, grew by 9,818,112 bytes (2.0%). They were created with
+`CREATE INDEX` directly, under other names, not through `connect`. The tables had just
+been read, so the cache was warm: a cold build is not measured, and nor is what a second
+process sees during the build there. On the same copy the platform lookup of `report_for`,
+as it was before the `ORDER BY`, took 11.6 s (11.57, 11.59, 11.59) before and 0.001 s at
+most after for 20 postings first seen on run 104, with the same platforms; `EXPLAIN QUERY
+PLAN` read `SCAN g` before and `SEARCH g USING INDEX ... (posting_id=?)` after. `PRAGMA
+quick_check` said `ok` afterwards. D48 gives the counts.
+
+### D48 — `vedetta digest --list` reads `posting` once for every run to count its postings **recorded 2026-12-23, built 2026-12-23, not deployed; the seeded counts open**
 
 `status.finished_runs` (`vedetta/digest/status.py:39`) counts, for every finished run, the
 postings it first saw and the workable ones, with two subqueries on `posting` keyed by
@@ -2768,7 +2859,7 @@ daily run and the interface do not call `finished_runs`. The counts only read an
 the same answer however long they take: a wait, not a loss.
 
 Measured, not chosen: an index on `posting(first_seen_run)`, one `CREATE INDEX IF NOT
-EXISTS` in `SCHEMA`, built by `connect` on the first open after a deploy (`db.py:403`),
+EXISTS` in `SCHEMA`, built by `connect` on the first open after a deploy (`db.py:410`),
 as in D47's road (a), whose price it shares: a schema change, whose build time on the
 production host is not measured. On the scratch copy it was built in 0.016 s and made the
 file 176,128 bytes larger (0.04%); `EXPLAIN QUERY PLAN` then read `SEARCH p USING
@@ -2776,6 +2867,23 @@ COVERING INDEX ... (first_seen_run=?)` and `SEARCH p USING INDEX ...
 (first_seen_run=?)`, the statement took 0.014 s instead of 1.30 s and `finished_runs`
 0.56 s instead of 1.98 s, with the same rows. What remains is the seeded counts. The
 other road is to leave it: a minute, on a command asked for by hand.
+
+Built 2026-12-23 with D47's road (a), not deployed: `posting_first_seen` on
+`posting(first_seen_run)`, beside the table (`vedetta/db.py:138-139`), built by the same
+first `connect` and with the same upgrade note (D47). On the same copy `EXPLAIN QUERY
+PLAN` now reads `SEARCH p USING COVERING INDEX posting_first_seen (first_seen_run=?)` for
+the first count and `SEARCH p USING INDEX posting_first_seen (first_seen_run=?)` for the
+second, and `finished_runs` took 0.515 s (0.662, 0.514, 0.515) instead of 1.91 s (3.37,
+1.91, 1.90), median of three, with the same 96 rows. Its share of the build time and of
+the file is inside D47's figures, which cover both indexes. On the production host, on
+2026-12-23, on D47's scratch copy (104 finished runs, 25,175 postings), the statement took
+54.5 s (54.5, 54.5, 54.6) before and 0.48 s (three times) after, with the same 104 rows;
+`EXPLAIN QUERY PLAN` read `SCAN p` and `SEARCH p USING INDEX posting_workable (workable=?)`
+before, as on the workstation, and `SEARCH p USING COVERING INDEX ... (first_seen_run=?)`
+and `SEARCH p USING INDEX ... (first_seen_run=?)` after. Still open: the seeded counts,
+which are most of what remains and were not timed there; a whole `vedetta digest --list`
+with the index, not timed there either; and the production database itself, in use, where
+the statement took about 57 s and which does not have the index.
 
 ## Deliberately not doing
 

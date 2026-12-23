@@ -1879,3 +1879,42 @@ last paragraph says the change does not do, D46, D47 and D48.
 The entry "a rebuilt digest files each posting as its run did" says "Not deployed" and is
 left as it was written; the living documents (`state.md` and the backlog's status marker
 for D45) now say deployed 2026-12-23.
+
+## 2026-12-23 — two indexes, for the lookups by posting and by run: built, not deployed
+
+`SCHEMA` gains two indexes (`vedetta/db.py`): `sighting_posting` on `sighting(posting_id)`
+and `posting_first_seen` on `posting(first_seen_run)`. Without them, rebuilding a run's
+digest scanned `sighting` once for every posting the run first saw, to find its platform,
+and `vedetta digest --list` read `posting` once for every run to count its postings
+(backlog D47, road (a), and D48). Both are `CREATE INDEX IF NOT EXISTS`, which `connect`
+runs on every open, so the first open of an existing database builds them; no column
+changed and `MIGRATIONS` is untouched. The lookup in `report_for` now says `ORDER BY
+g.id`: the platform of the posting's lowest-id sighting, as before, which the index
+returns with no sort. The daily run's history query and the API's `posting` use the new
+index too; neither query changed, and the comments that recorded the missing index now
+say it exists.
+
+Measured on a workstation, on a copy of the production database of 2026-12-15 (96 runs,
+795,970 sightings), median of three: the rebuild of run 91 in 0.108 s instead of 101.8 s,
+of run 96 in 0.012 s instead of 14.2 s; `finished_runs` in 0.515 s instead of 1.91 s; the
+history queries of the 38 sources of a run in 0.72 s instead of 3.59 s; one run's
+sightings inserted in 1.188 s instead of 1.079 s on a fresh copy, cold, and in 0.441 s
+instead of 0.261 s with the file read first: the index adds 0.1 to 0.2 s to a run of
+about 10,500 sightings, depending on whether the file's pages are already in memory. The
+first open built both in 0.97 s and the file grew by 8,962,048 bytes (2.0%). The rebuilt
+text of runs 4, 12, 91 and 96 is the same byte for byte, and so are the platforms of their
+11,406 postings and the 96 rows of `finished_runs`.
+
+After a deploy, the first process to open the database through `connect` builds them,
+holding the write lock while it does; `/health`, `vedetta check` and `vedetta api` open
+read-only, never build them, and read on without them. Another `connect` meanwhile waits
+up to 5 s and then raises `database is locked`, and until they exist so does a `connect`
+while a run holds a write for longer. Backlog D47 says how to build them at a moment
+chosen for them. On a scratch copy on the production host (870,452 sightings, the deployed
+image, the cache warm), built with `CREATE INDEX` directly, they took 1.23 s and 0.54 s,
+median of three, and the statement of the two counts of `finished_runs` took 0.48 s
+instead of 54.5 s; a cold build is not measured. `vedetta check` and `/health` count two
+more objects: the golden file of the API's `check` moved from 42 to 44. Tests:
+`tests/test_migrate_existing_db.py`, `tests/test_index_use.py`, mutants in
+`tests/mutations/schema_indexes.toml`. Suite 2572 to 2579 passed, 5 skipped, 4 xfailed.
+Not deployed.

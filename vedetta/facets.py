@@ -102,9 +102,10 @@ class Selection:
 #
 # How many runs ago any route last returned a posting: the latest run on record minus
 # its `last_seen_run`. Per posting and with no join, on purpose - `posting` has no
-# `source_id`, the only bridge to a source is `sighting`, and nothing indexes
-# `sighting(posting_id)`, so asking after the health of the route would cost on every
-# row of every list.
+# `source_id`, the only bridge to a source is `sighting`, and when this was written
+# nothing indexed `sighting(posting_id)`, so asking after the health of the route
+# would have cost on every row of every list. The `sighting_posting` index has since
+# been added (`vedetta/db.py`), and the measure was left as it is.
 #
 # The price of that is the honest limit of the measure: it says "no run has seen this
 # posting for N runs" and never why. Refused, switched off, unverified, moved, broken
