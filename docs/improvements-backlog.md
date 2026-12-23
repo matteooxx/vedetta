@@ -2588,10 +2588,77 @@ Two things this does not change. The total under `vedetta digest --list`, "N wor
 in total", still adds up the `workable` of every posting a NEVER REPORTED run first saw,
 seeded ones included. And a run of the second paragraph whose digest was lost is still
 listed "seeded, by design", as a run on which every source was seeding, although its
-rebuild is now sent. The live rule the rebuild follows depends on polling order: when
-one employer has an established source and a new one, and both list the same posting
-for the first time on one run, the source polled first creates it, and if that is the
-new source the posting is filed as seeded, out of the digest.
+rebuild is now sent. The live rule the rebuild follows depends on polling order, and can
+keep a new posting out of the digest: D46.
+
+### D46 — A new posting first listed by an employer's new source, beside its established one, is filed as seeded **open, latent, recorded 2026-12-22, not built**
+
+Seeding is decided per source, once, when the run starts (`vedetta/run.py:596`): a source
+with no sighting yet (`run.py:552`) is seeding for the whole run. A posting is then filed
+by the source whose poll created it. `reconcile` (`run.py:655`) answers `is_new` only to
+the poll that inserts the posting (`run.py:420`), only that poll files it
+(`run.py:661`), and it files it as seeded when its own source is seeding
+(`run.py:680`). When one employer has an established source and a newly added one, and
+both list for the first time on the same run a posting that is genuinely new, the source
+polled first creates it. If that is the new source, the posting is filed as seeded and
+kept out of the digest. The established source's poll comes later, finds the posting by
+its identical title and location (rule 2, `run.py:376-386`), records its sighting
+(`run.py:423`) and files it nowhere, although polled alone it would have reported it as
+new. On the next run each source finds its own key and nothing is new, so the posting is
+never reported. Sources are polled by employer display name, then by platform name
+(`run.py:64`): a new source whose platform sorts before the established one's hides the
+posting, one that sorts after does not. Between two sources on the same platform the
+query leaves the order undefined, so either can happen.
+
+This is the failure the project exists to prevent: a new posting nobody is told about.
+The digest gives no sign of it. Its subject reads "nothing new, 1 seeded", and the
+posting is only counted on the SEEDED line, among "existing postings from 1 newly watched
+source(s): Example Corp" (`vedetta/digest/render.py:91`), which also says they are
+history, not news. A new source that lists its back catalogue as well hides the new
+posting in that count. When the two sources give the posting different locations, rule 3
+keeps two postings and the established source's copy is reported as new: the limit needs
+the same normalised title and location from both.
+
+Not reachable in production as it stands. Measured read-only on a copy of the production
+database of 2026-12-15, run 96: 38 sources are polled, one per employer, and no employer
+has two polled sources; one employer has two registered sources, one of them polled. It
+becomes reachable the day a second source is added to an employer already watched: an
+employer moving to another platform, or a second route to the same postings.
+
+Reproduced on a scratch database on 2026-12-22: one employer with an established source
+and a new one, both listing the same new posting on one run, in both polling orders. With
+the new source first the posting was seeded, the subject read "nothing new, 1 seeded" and
+the title was nowhere in the body; with the established source first it was under NEW AND
+WORKABLE. With the new source also listing two older postings, the first order gave
+"nothing new, 3 seeded" and the second "1 new, 2 seeded", the new posting under NEW AND
+WORKABLE. A rebuilt run (`vedetta digest --run N`) agreed with the live one each time.
+
+Three roads, none chosen:
+
+- (a) A posting created by a seeding source moves to `new` when a source that is not
+  seeding sights it on the same run. The rule stays per source and the polling order
+  stops mattering. The price: a posting is no longer filed once, when it is created; the
+  loop must find it under `seeded` and move it, and its entry keeps the platform of the
+  source that created it.
+- (b) Poll established sources before new ones. One change to the order, and the rebuild's
+  rule below still holds as it is. The price: the result rests on the order, so any later
+  change to how sources are polled reopens this without a sign, and the order in which
+  the progress page names the sources changes. So does the order of the digest's SOURCE
+  HEALTH lines, which follow the polls (`vedetta/digest/render.py:175-187`), while a
+  rebuilt digest orders its polls by employer name only (`rebuild.py:159`): the two
+  would list the same sources differently.
+- (c) Decide each posting's bucket at the end of the run, from all of the run's sightings
+  of it: new when any source that sighted it was not seeding. Independent of the order
+  and of the loop's shape. The price: the report is built inside the polls loop today, so
+  this moves the filing of every posting first seen on the run to after the polls.
+
+The rebuild mirrors the live rule: `seeded_postings` (`vedetta/digest/rebuild.py:87`)
+files a posting by the source of its earliest sighting on the run, the one whose poll
+created it (`rebuild.py:101`), and `status.seeded_count` counts with it
+(`vedetta/digest/status.py:36`). Whichever road is taken, the rebuild must follow, or
+`vedetta digest --run N` and `vedetta digest --list` would disagree with what the run
+sent. `tests/test_rebuild_seeding.py` pins today's rule in both orders; under any of
+the three roads its `early` case would expect `new`.
 
 ## Deliberately not doing
 
