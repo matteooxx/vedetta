@@ -37,6 +37,11 @@
 > attempt. The sentence above is left as it was written: it was true of P4, and a record
 > that is rewritten each time it goes stale is no record.
 >
+> **And since 2026-12-23, built and not deployed, 44: 19 tables, 23 indexes and 2
+> triggers**, counted the same way. The two new objects are the indexes
+> `posting_first_seen` on `posting(first_seen_run)` and `sighting_posting` on
+> `sighting(posting_id)` (backlog D47 and D48).
+>
 > The event storming below needed no revision, which is the part worth noticing: the
 > sixteen domain events in time order survived implementation unchanged.
 
@@ -272,23 +277,23 @@ authority. Two things arrived in Phase 2 that it does not show.
 
 **`source.params`**, a nullable `TEXT` column holding a JSON object: the source keys the
 platform's adapter declares in `Adapter.params` that have no column of their own
-(`vedetta/db.py:46-49`; added to existing databases by `MIGRATIONS`, `db.py:344-346`).
+(`vedetta/db.py:46-49`; added to existing databases by `MIGRATIONS`, `db.py:351-353`).
 `sync_watchlist` writes it, `NULL` when there are none (`vedetta/config.py:162-163`,
 `:186`), and `source_dict` spreads it back into the dict `fetch` receives, refusing a stored
-key that collides with another field of the row (`db.py:374-392`). `job_url_pattern` and
+key that collides with another field of the row (`db.py:381-399`). `job_url_pattern` and
 `job_url_exclude` stay columns of their own (`config.py:124-126`).
 
 **`posting_text`**, one row per posting: `posting_id` (primary key, references `posting`,
-`ON DELETE CASCADE`), `text`, `origin`, `stored_at` (`db.py:139-150`). It holds the text
+`ON DELETE CASCADE`), `text`, `origin`, `stored_at` (`db.py:141-152`). It holds the text
 the rule engine read when the posting was first seen, kept whole so that `relabel` judges
 the same words again. `origin` is `first-sight`, `title-fallback` (the adapter gave no
 text, so the title was read as the body), `backfill-greenhouse`, or `late-read` - the
 advert was read by `reread-text` after the posting had been stored with its listing row
-as its whole text (`db.py:144`; `vedetta/run.py:666-672`; `vedetta/backfill.py:29`;
+as its whole text (`db.py:146`; `vedetta/run.py:666-672`; `vedetta/backfill.py:29`;
 `vedetta/reread.py:144`). It is its own table, not a
 column of `posting`, and **a missing row means "never stored"**, which `relabel` treats
 differently from a stored title: for a posting with no row, what cannot be recomputed is
-not deleted (`db.py:139-143`; `run.py:890-898`). A row stored by first sight is never
+not deleted (`db.py:141-145`; `run.py:890-898`). A row stored by first sight is never
 overwritten by `backfill-text` (`backfill.py:93-97`).
 
 `reread-text` is the one command that overwrites a stored text, and it overwrites only a
@@ -303,7 +308,7 @@ writes neither `posting.location` nor `posting.location_norm`: those belong to
 
 The SQL above is not amended; `vedetta/db.py` is. What it holds that the SQL does not,
 as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
-(`db.py:338-356`), some in `CREATE TABLE`:
+(`db.py:345-363`), some in `CREATE TABLE`:
 
 - **`source_poll.outcome` has four values, not three: `ok`, `empty`, `partial`, `error`.**
   `partial` means the platform answered and the postings are usable, but the listing was
@@ -325,7 +330,9 @@ as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
   show: `posting_recon (employer_id, title_norm, location_norm)`, `posting_workable
   (workable, closed_run, id)` and `sighting_key (source_id, platform_key)`, and one on
   each later table (`run_event_run`, `posting_place_place`, `place_meta_parent`,
-  `place_meta_canon`, `posting_skill_term`, `triage_event_posting`). Every foreign key
+  `place_meta_canon`, `posting_skill_term`, `triage_event_posting`); since 2026-12-23,
+  built and not deployed, also `posting_first_seen (first_seen_run)` and
+  `sighting_posting (posting_id)`. Every foreign key
   cascades on delete except the four on `posting` that point at a run or at another
   posting: `first_seen_run`, `last_seen_run`, `closed_run` and `dup_of`. Three columns
   have defaults: `employer.channel` (`'default'`), `source.discovered_by` (`'config'`),

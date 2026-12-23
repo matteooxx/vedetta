@@ -1,0 +1,76 @@
+# Mutants for the two lookup indexes, `sighting_posting` and `posting_first_seen`
+# (tests/test_migrate_existing_db.py, tests/test_index_use.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/schema_indexes.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_migrate_existing_db.py", "tests/test_index_use.py",
+         "tests/test_fakesite.py"]
+
+[[mutant]]
+id = "I1"
+why = "posting_first_seen is never created: the statement is commented out of SCHEMA"
+file = "vedetta/db.py"
+old = 'CREATE INDEX IF NOT EXISTS posting_first_seen ON posting(first_seen_run);'
+new = '-- CREATE INDEX IF NOT EXISTS posting_first_seen ON posting(first_seen_run);'
+kills = [
+    "tests/test_migrate_existing_db.py::test_a_fresh_database_has_the_lookup_indexes",
+    "tests/test_migrate_existing_db.py::test_an_existing_database_gains_the_lookup_indexes_and_keeps_every_row",
+    "tests/test_index_use.py::test_the_counts_of_finished_runs_read_the_first_seen_index",
+]
+
+[[mutant]]
+id = "I2"
+why = "sighting_posting is never created: the statement is commented out of SCHEMA"
+file = "vedetta/db.py"
+old = 'CREATE INDEX IF NOT EXISTS sighting_posting ON sighting(posting_id);'
+new = '-- CREATE INDEX IF NOT EXISTS sighting_posting ON sighting(posting_id);'
+kills = [
+    "tests/test_migrate_existing_db.py::test_a_fresh_database_has_the_lookup_indexes",
+    "tests/test_migrate_existing_db.py::test_an_existing_database_gains_the_lookup_indexes_and_keeps_every_row",
+    "tests/test_index_use.py::test_the_rebuild_reads_the_platform_through_the_index_without_a_sort",
+    "tests/test_index_use.py::test_the_api_posting_read_lists_the_sightings_through_the_index",
+]
+
+[[mutant]]
+id = "I3"
+why = "sighting_posting on the wrong column: run_id instead of posting_id"
+file = "vedetta/db.py"
+old = 'sighting_posting ON sighting(posting_id);'
+new = 'sighting_posting ON sighting(run_id);'
+kills = [
+    "tests/test_migrate_existing_db.py::test_a_fresh_database_has_the_lookup_indexes",
+    "tests/test_migrate_existing_db.py::test_an_existing_database_gains_the_lookup_indexes_and_keeps_every_row",
+    "tests/test_index_use.py::test_the_rebuild_reads_the_platform_through_the_index_without_a_sort",
+    "tests/test_index_use.py::test_the_api_posting_read_lists_the_sightings_through_the_index",
+]
+
+[[mutant]]
+id = "I4"
+why = "posting_first_seen on the wrong column: last_seen_run instead of first_seen_run"
+file = "vedetta/db.py"
+old = 'posting_first_seen ON posting(first_seen_run);'
+new = 'posting_first_seen ON posting(last_seen_run);'
+kills = [
+    "tests/test_migrate_existing_db.py::test_a_fresh_database_has_the_lookup_indexes",
+    "tests/test_migrate_existing_db.py::test_an_existing_database_gains_the_lookup_indexes_and_keeps_every_row",
+    "tests/test_index_use.py::test_the_counts_of_finished_runs_read_the_first_seen_index",
+]
+
+[[mutant]]
+id = "I5"
+why = "the rebuild names the platform of the posting's highest-id sighting"
+file = "vedetta/digest/rebuild.py"
+old = '"WHERE g.posting_id = ? ORDER BY g.id LIMIT 1"'
+new = '"WHERE g.posting_id = ? ORDER BY g.id DESC LIMIT 1"'
+kills = [
+    "tests/test_index_use.py::test_the_rebuild_names_the_platform_of_the_lowest_id_sighting[as-listed]",
+    "tests/test_index_use.py::test_the_rebuild_names_the_platform_of_the_lowest_id_sighting[reversed]",
+]

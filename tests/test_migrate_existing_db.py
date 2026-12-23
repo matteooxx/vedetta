@@ -27,6 +27,10 @@ Every check runs on three frozen schemas:
   three tables (ADR-0018). The other two predate them, so on those IF NOT EXISTS
   creates the three tables whole from the current SCHEMA and a column added to one of
   them without a MIGRATIONS entry would pass; on this one only MIGRATIONS can add it.
+
+An index needs no MIGRATIONS entry either, and the two lookup indexes at the end of
+this file are checked on their own: on a fresh database, and on one built from the
+current SCHEMA without them.
 """
 from __future__ import annotations
 
@@ -356,3 +360,72 @@ def test_d_migration_definitions_are_nullable_or_defaulted_and_match_schema(tabl
     assert migrated_spec == schema_columns[column], (
         f"{table}.{column}: MIGRATIONS says {migrated_spec}, SCHEMA says "
         f"{schema_columns[column]}")
+
+
+# --- the two lookup indexes ---------------------------------------------------------
+
+# {index: (table, columns, its statement in SCHEMA)}. The statement is matched
+# literally, so a change to one in SCHEMA fails here until it is changed here too.
+LOOKUP_INDEXES = {
+    "sighting_posting": (
+        "sighting", ["posting_id"],
+        "CREATE INDEX IF NOT EXISTS sighting_posting ON sighting(posting_id);\n"),
+    "posting_first_seen": (
+        "posting", ["first_seen_run"],
+        "CREATE INDEX IF NOT EXISTS posting_first_seen ON posting(first_seen_run);\n"),
+}
+
+
+def _index(conn: sqlite3.Connection, name: str) -> tuple[str, list[str]] | None:
+    """(table, columns) of the index called `name`, or None when there is none."""
+    row = conn.execute("SELECT tbl_name FROM sqlite_master WHERE type = 'index' "
+                       "AND name = ?", (name,)).fetchone()
+    if row is None:
+        return None
+    return row[0], [r[2] for r in conn.execute(f"PRAGMA index_info({name})")]
+
+
+def test_a_fresh_database_has_the_lookup_indexes(tmp_path):
+    conn = db.connect(tmp_path / "fresh.db")
+    try:
+        for name, (table, columns, _) in LOOKUP_INDEXES.items():
+            assert _index(conn, name) == (table, columns), name
+    finally:
+        conn.close()
+
+
+def test_an_existing_database_gains_the_lookup_indexes_and_keeps_every_row(tmp_path):
+    """The current SCHEMA with the two statements taken out stands for a database
+    created before them: connect() builds both, leaves every row as it was, and a
+    second connect() changes nothing."""
+    old = db.SCHEMA
+    for name, (_, _, statement) in LOOKUP_INDEXES.items():
+        assert old.count(statement) == 1, f"{name}: its statement is not in SCHEMA once"
+        old = old.replace(statement, "")
+    schema = tmp_path / "schema_without_lookup_indexes.sql"
+    schema.write_text(old, encoding="utf-8")
+    path = tmp_path / "existing.db"
+    rows, old_columns, _ = _build_frozen(path, schema)
+    before = sqlite3.connect(str(path))
+    try:
+        assert [_index(before, name) for name in LOOKUP_INDEXES] == [None, None]
+    finally:
+        before.close()
+
+    conn = db.connect(path)
+    try:
+        for name, (table, columns, _) in LOOKUP_INDEXES.items():
+            assert _index(conn, name) == (table, columns), name
+        for table, row in rows.items():
+            cols = list(old_columns[table])
+            got = [tuple(r) for r in conn.execute(
+                f"SELECT {', '.join(cols)} FROM {table} ORDER BY rowid")]
+            assert got == [tuple(row[c] for c in cols)], f"{table}: rows lost or altered"
+        snapshot = _snapshot(conn)
+    finally:
+        conn.close()
+    again = db.connect(path)
+    try:
+        assert _snapshot(again) == snapshot
+    finally:
+        again.close()

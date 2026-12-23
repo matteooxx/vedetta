@@ -368,12 +368,14 @@ def _field_drift(items, known, history, verdict) -> Verdict:
 # second source attached by rule 2 does not update them: only postings created here
 # say anything about what this source sends.
 #
-# `first` must group every sighting of each candidate posting: there is no index on
-# `sighting.posting_id`, and none may be added (a schema change), so it scans the
-# table. The IN restricts the grouping to postings this source has sighted at all,
-# which the (source_id, platform_key) index answers; it changes the cost of the
-# grouping, not the result. Two windows serve two histories in one pass: the last
-# `n` postings, and the last `n` with a `first-sight` text (the body's history).
+# `first` must group every sighting of each candidate posting. When this query was
+# written nothing indexed `sighting.posting_id`, and none was to be added (a schema
+# change), so it scanned the table. The `sighting_posting` index now answers that
+# grouping (`vedetta/db.py`), and the query was left as it was. The IN restricts the
+# grouping to postings this source has sighted at all, which the (source_id,
+# platform_key) index answers; it changes the cost of the grouping, not the result.
+# Two windows serve two histories in one pass: the last `n` postings, and the last
+# `n` with a `first-sight` text (the body's history).
 HISTORY_QUERY = """
 WITH first AS (
     SELECT posting_id, min(id) AS sighting_id FROM sighting

@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-23 (twenty-ninth revision — the deployment of 2026-12-23: production runs `96128dc`; the other paragraphs about production keep the date they were true, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
+**Last updated:** 2026-12-23 (thirtieth revision — two indexes built for D47 and D48, not deployed: production still runs `96128dc`; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -27,6 +27,13 @@ On 2026-12-23 one more followed, by the same procedure (changelog, 2026-12-23): 
 rebuilt digest files each posting of a past run as the run did, source by source, and
 `vedetta digest --list` and the API's `runs` count seeded postings by the same rule
 (D45). No schema change.
+
+**Built on 2026-12-23 and not deployed:** two indexes in `SCHEMA`, `sighting_posting` on
+`sighting(posting_id)` and `posting_first_seen` on `posting(first_seen_run)`, for the
+rebuild of a past run's digest and the counts of `vedetta digest --list` (D47's road (a),
+and D48; changelog, 2026-12-23). The first `connect` after a deploy builds them; D47 says
+which process that is and what the others see meanwhile. Production at `96128dc` does not
+have them.
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 

@@ -89,7 +89,7 @@ If you do not declare it:
   platform by name (`configstore.py:462`, `486-514`, test `tests/test_configstore.py:120-130`);
 - and it would not reach `fetch` anyway: sync stores only the declared parameters
   (`config.py:161-163`), as JSON in `source.params` (`db.py:46-49`), and `source_dict`
-  spreads them back (`db.py:374-392`). `job_url_pattern` and `job_url_exclude` are the two
+  spreads them back (`db.py:381-399`). `job_url_pattern` and `job_url_exclude` are the two
   declared parameters that have a column of their own (`config.py:124-126`).
 
 Declared parameters are also covered by `tests/test_source_params.py:64-76` and `:235-236`,
@@ -215,7 +215,7 @@ boundary; it never edits the items and never touches the adapter
 | R1, key collapse | Over the items that are not re-sightings: an empty key, or one key carried by items whose title, location or url differ | The poll is an **`error`**: nothing from it is recorded, nothing of that employer is closed, the adapter's notes are kept (`run.py:242-272`) | `boundary.py:154-178` |
 | R2, nothing placeable | A non-empty poll none of whose items `reconcile` could place | **`error`**, the same | `boundary.py:180-190` |
 | R3, key continuity | The source has keys on record, the poll returns at least `KEY_CHANGE_FLOOR` (2) distinct keys, and not one is on record | **`partial`**, once: the items are recorded, one note is added, nothing of that employer is closed that day, and the digest says `SHORT` with the reason. Not an error, so it does not recur: the next poll finds these keys known | `boundary.py:201-238`, floor at `:123`, `run.py:297` |
-| R4, field drift | At least `DRIFT_MIN_FRESH` (1) fresh postings, none carrying a location, url, publication date or advert body, though each of the last `DRIFT_HISTORY` (5) postings first recorded from this source had it | A **note** only: never `partial`, never an error. Reads the database, so a replay reports it as not evaluated | `boundary.py:334-361`, constants at `:84-85`, history at `:377-405` |
+| R4, field drift | At least `DRIFT_MIN_FRESH` (1) fresh postings, none carrying a location, url, publication date or advert body, though each of the last `DRIFT_HISTORY` (5) postings first recorded from this source had it | A **note** only: never `partial`, never an error. Reads the database, so a replay reports it as not evaluated | `boundary.py:334-361`, constants at `:84-85`, history at `:379-407` |
 
 Two things to know when you write an adapter. R1 and R2 do not look at re-sightings, so
 they cannot catch an adapter that emits a re-sighting for the wrong key; that is the

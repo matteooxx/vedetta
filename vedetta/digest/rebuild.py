@@ -125,10 +125,12 @@ def report_for(conn, config, run_id: int) -> dict:
     rebuilt: list[dict] = []
     for row in postings:
         labels = _labels_for(conn, row["id"], overrides)
-        # The platform that saw it, taken from the sighting rather than guessed.
+        # The platform that saw it, taken from the sighting rather than guessed: the
+        # one of its lowest-id sighting, which the `sighting_posting` index returns
+        # in order, with no sort.
         platform = conn.execute(
             "SELECT s.platform FROM sighting g JOIN source s ON s.id = g.source_id "
-            "WHERE g.posting_id = ? LIMIT 1", (row["id"],)).fetchone()
+            "WHERE g.posting_id = ? ORDER BY g.id LIMIT 1", (row["id"],)).fetchone()
         rebuilt.append({
             "posting_id": row["id"],
             "employer": row["employer"],

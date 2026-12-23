@@ -362,7 +362,7 @@ copy of the database. Bulk reading belongs on a copy (Phase 2).
 
 1. **The connection.** Only SQLite opens the file, with `mode=ro`, and the connection sets
    `PRAGMA query_only`. `db.connect` is not used on the read path: it creates the
-   directory and the file and migrates the schema (`db.py:395-404`). A missing database is
+   directory and the file and migrates the schema (`db.py:402-411`). A missing database is
    `database_missing`, and nothing is created. A write through the connection fails, and
    the tests of `vedetta/api/core.py` check that.
 2. **The container.** Every read container runs with `--network none`, `--read-only`,
