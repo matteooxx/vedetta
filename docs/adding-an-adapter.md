@@ -101,7 +101,7 @@ editing that file.
 Only for a key that is in `known_keys`, when you are *not* re-reading its page: emit
 `RawPosting(platform_key=key, title="", url=url, resighting=True)`
 (`base.py:464-469`; `smartrecruiters.py:61-63`, `sitemap.py:120-121`,
-`workday.py:101-103`). The runner then keeps the posting open, creates nothing, and carries
+`workday.py:102-104`). The runner then keeps the posting open, creates nothing, and carries
 the previous content hash forward (`run.py:346-355`, `run.py:425-435`).
 
 If you do not set it:
@@ -126,7 +126,7 @@ labels the stored row `title-fallback`; the engine's `body` is then that title
 
 That is acceptable when the platform really has no advert text, and wrong when it has one
 you did not fetch. The five existing adapters all fill it with title, location and body
-(`greenhouse.py:83`, `workday.py:292`, `smartrecruiters.py:170`, `sitemap.py:344`,
+(`greenhouse.py:83`, `workday.py:293`, `smartrecruiters.py:170`, `sitemap.py:344`,
 `ashby.py:112-114`); do the same when you can.
 
 What you put in `text` at first sight is **kept whole** in `posting_text`
@@ -180,9 +180,9 @@ docstring of `Adapter.fetch` (`base.py:451`).
    when every entry is left out, it raises.** A record with no key is counted and the
    listing marked `incomplete` in Greenhouse (`greenhouse.py:62-100`), SmartRecruiters
    (`smartrecruiters.py:51-96`), Ashby (`ashby.py:79-88`, `120-135`), Eightfold (`eightfold.py:151-162`, `506-552`) and Workday
-   (`workday.py:87-98`, `126-141`), where an entry has no key when it has no
+   (`workday.py:88-99`, `127-142`), where an entry has no key when it has no
    `externalPath`, no `bulletFields` and no title that is more than whitespace (`_key`,
-   `workday.py:361-381`, which keeps every key recorded before unchanged); a listing of
+   `workday.py:362-382`, which keeps every key recorded before unchanged); a listing of
    nothing but such records is an `AdapterError`, never an empty board, judged over
    every page of a paginated listing. The sitemap
    adapter counts the job pages it read and could not record, in one note with a count
