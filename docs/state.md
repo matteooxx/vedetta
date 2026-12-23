@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-22 (twenty-eighth revision — the seven deployments of 2026-12-18 to 2026-12-22: production runs `f1b26ad`; the other paragraphs about production keep the date they were true, 2026-12-10, 2026-12-09 and 2026-10-09)
+**Last updated:** 2026-12-23 (twenty-ninth revision — the deployment of 2026-12-23: production runs `96128dc`; the other paragraphs about production keep the date they were true, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -8,7 +8,7 @@
 is published** at `github.com/matteooxx/vedetta` under MIT. It is now in operation,
 and the work ahead is breadth (more adapters) and tuning (the rule file), not design.
 
-**In production since 2026-12-22:** `f1b26ad`. On 2026-12-09, `c18f2bf` was deployed in
+**In production since 2026-12-23:** `96128dc`. On 2026-12-09, `c18f2bf` was deployed in
 three stages - D19, then D15 with per-source identification, then the adapter boundary
 branch - with no schema change (changelog, 2026-12-09). Every change in the list below
 is deployed, and so is the run lock that lasts a long run, which came after it; the
@@ -23,6 +23,10 @@ the 1.0 s pace (D31); D35 and D36; the read verbs of the agent interface, which 
 agent can call while no gate is installed (D33); the Eightfold walk's trace; a run's
 elapsed time from its stamps; the optional AI review, switched off, its three tables
 empty; and a failed first poll no longer counted as seeding, so its run is mailed.
+On 2026-12-23 one more followed, by the same procedure (changelog, 2026-12-23): a
+rebuilt digest files each posting of a past run as the run did, source by source, and
+`vedetta digest --list` and the API's `runs` count seeded postings by the same rule
+(D45). No schema change.
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 
@@ -132,7 +136,7 @@ the EU directive is not live on any European portal yet.
 
 
 `improvements-backlog.md` holds the proposed improvements in priority order (the B and C
-series, and the D series found since, to D47). Six adapters are written — Greenhouse,
+series, and the D series found since, to D48). Six adapters are written — Greenhouse,
 sitemap, SmartRecruiters, Workday, Ashby and Eightfold - all six in production as of 2026-12-09. As of 2026-10-09, four of them were in use,
 covering 36 confirmed sources across 39 employers; the current count is not in the
 repository. As of that date, next were **B2b** (country-less schema.org
@@ -155,6 +159,9 @@ request-volume reasons.
    nine runs that found postings and reported none; seven are from the enrolment days,
    483 workable postings between them, and they are better left as database history than
    mailed as news. The operator may disagree, and one command each rebuilds them.
+   On 2026-12-23, after D45 was deployed, it named six of 104 finished runs, where it
+   had named eight before that deployment: runs 4 and 14, every posting they first saw
+   seeded, now read "nothing to report".
 4. **B8, B9, B10 and B2b are all done** (2026-10-09). The location rules now reach
    everything the platforms give them anything to work with: 21 of 415 workable
    postings have no location verdict, down from 184 of 416, and 16 of those 21 have a

@@ -1843,3 +1843,39 @@ API test fixture gained the earlier sighting its source would have had, and one 
 of the `backfill-report` golden moved from unknown to workday with it. Tests:
 `tests/test_rebuild_seeding.py`, mutants in `tests/mutations/rebuild_seeding.toml`. Suite
 2562 to 2572 passed, 5 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-23 — deployed: a rebuilt digest files each posting as its run did, at `96128dc`
+
+Deployed on 2026-12-23 between 13:04 and 13:18 UTC, moving production from `f1b26ad` to
+`96128dc`, by the same staged procedure as the deployments of 2026-12-18 to 2026-12-22:
+a file system snapshot and a rollback image taken first; the suite run inside the new
+image, 2576 passed, 1 skipped, 4 xfailed; the interface recreated on the new image;
+`/health` ok; and `vedetta check`, read-only, ok. It finished by itself. Two merges went
+in, in this order: file:line citations realigned in four documents, numbers only
+(`af1e6a0`, pull request 21); then the entry "a rebuilt digest files each posting as its
+run did" (`96128dc`, pull request 22). No schema change.
+
+What is live now: `vedetta digest --run N` decides per source which postings of run N
+were seeded, as the run did, and `vedetta digest --list` and the API's `runs` count
+seeded postings by the same rule, so a run whose first-seen postings were all seeded
+reads "nothing to report" instead of NEVER REPORTED. Nothing a live run stores or sends
+changed. Read afterwards on production, read-only, the digest states of the 104 finished
+runs: 89 sent, 7 nothing to report, 6 NEVER REPORTED, 2 seeded, by design. Before the
+deployment 8 were NEVER REPORTED: runs 4 and 14, every posting they first saw seeded
+(4,275 of 4,275 and 72 of 72), now read "nothing to report".
+
+The daily run of 2026-12-23, at 05:00 UTC, ran before the deployment, on `f1b26ad`; the
+first daily run on this code is the one due at 05:00 UTC on 2026-12-24. Since no schema
+changed and nothing a run stores changed, going back is the previous image, which runs
+against the database as it is.
+
+Measured read-only on the production host on 2026-12-23, after the deployment:
+`vedetta digest --list` takes about a minute over the 104 runs, almost all of it in two
+counts the change did not touch (backlog D48).
+
+Still open, unchanged by this deployment: D45's third paragraph and the two things its
+last paragraph says the change does not do, D46, D47 and D48.
+
+The entry "a rebuilt digest files each posting as its run did" says "Not deployed" and is
+left as it was written; the living documents (`state.md` and the backlog's status marker
+for D45) now say deployed 2026-12-23.

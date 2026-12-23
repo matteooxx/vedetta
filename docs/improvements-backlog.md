@@ -2538,7 +2538,7 @@ nothing meets it. If a second thread of that process ever worked an attempt, the
 worker's next cycle would close it under that thread, as D41 describes for another
 process. Keying the record by the thread that opened each attempt would close it.
 
-### D45 — A rebuilt run that seeded one new source beside established ones calls its back catalogue new **recorded 2026-12-22, built 2026-12-22, not deployed; the last paragraph open**
+### D45 — A rebuilt run that seeded one new source beside established ones calls its back catalogue new **recorded 2026-12-22, built 2026-12-22, deployed 2026-12-23; the last paragraph open**
 
 `run.seeding` is 1 only when every source was seeding when the run started
 (`run._execute_in`). A run that polls the employers already watched plus one just added
@@ -2567,7 +2567,8 @@ whose SEEDED line says the postings it first saw came "from N newly watched sour
 run sent nothing, and the line was only printed on the terminal. Both reproduced on a
 scratch database on 2026-12-22.
 
-Built 2026-12-22, not deployed: the first two paragraphs are closed, the third is not.
+Built 2026-12-22, deployed 2026-12-23: the first two paragraphs are closed, the third is
+not.
 `report_for` now decides per source, as the run did. A source was seeding on run N
 when it has no sighting from a run before N, or when `run.seeding` is 1, which also
 covers `--seed`; a posting first seen on run N is seeded when the source of its
@@ -2696,7 +2697,9 @@ asked for by hand. The daily run never rebuilds: its digest is assembled during 
 polls. `vedetta digest --list` (`cli.py:170`) and the API's `runs` count seeded postings
 through `seeded_postings` (`vedetta/digest/status.py:36`), one query on the run's own
 sightings, and do not pay it: `--list` took 2.1 s over all 96 runs, with or without the
-index. The interface never calls `report_for`.
+index. On the production host, measured read-only on 2026-12-23 over 104 runs, it
+took about a minute, and almost none of it here: the time is in two other counts, D48.
+The interface never calls `report_for`.
 
 Not a correctness problem: the lookup returns the same row however long it takes,
 `report_for` only reads, and the command takes no run lock. A rebuild is the recovery
@@ -2730,12 +2733,49 @@ Three roads, none chosen:
   schema change. On the scratch copy it took 0.024 s for run 91, where the lookups took
   118 s, and gave the same platform as today for all 12,585 postings checked; on that
   copy every posting's earliest sighting is on the run that first saw it, 0 of 23,787
-  otherwise. The price: a posting with no sighting on its first run would read
-  `unknown` where today's lookup finds a later one; none on that copy. Without the
-  restriction to the run it scans the table once, 0.66 s. Only the rebuild gets faster:
-  the history queries and `posting` keep their scans.
+  otherwise, and no posting had sightings from two sources; where one has, both queries
+  take the lowest sighting id too: today's lookup the first its scan meets, in id order,
+  this one through `MIN(g.id)`. The price: a posting with no sighting on its first run
+  would read `unknown` where today's lookup finds a later one; none on that copy.
+  Without the restriction to the run it scans the table once, 0.66 s. Only the rebuild
+  gets faster: the history queries and `posting` keep their scans.
 - (c) Leave it. Only commands asked for by hand pay, they finish correctly, and the
   slowest run of that copy took two minutes. It grows with the table. Ranked low.
+
+### D48 — `vedetta digest --list` reads `posting` once for every run to count its postings **open, recorded 2026-12-23, not built**
+
+`status.finished_runs` (`vedetta/digest/status.py:39`) counts, for every finished run, the
+postings it first saw and the workable ones, with two subqueries on `posting` keyed by
+`first_seen_run` (`status.py:41-47`). Besides its primary key `posting` has two indexes,
+`posting_recon` and `posting_workable` (`vedetta/db.py:134-137`), and neither starts with
+`first_seen_run`. On a workstation (SQLite 3.55.0) and a copy of the production database
+of 2026-12-15 (96 finished runs, 23,787 postings), `EXPLAIN QUERY PLAN` reads `SCAN p`
+for the first count and `SEARCH p USING INDEX posting_workable (workable=?)` for the
+second: for each run, the whole table once, and every workable posting once more. This
+statement is older than D45, which added only the per-run seeded counts beside it.
+
+Measured on 2026-12-23, median of three. On the workstation copy: the statement 1.30 s,
+the seeded counts 0.62 s, `finished_runs` whole 1.98 s. On the production host,
+read-only, after the deployment of 2026-12-23 (104 finished runs, 25,335 postings, the
+same two indexes on `posting`): the statement about 57 s, the seeded counts about 5 s,
+so `--list` takes about a minute. That is one day's measurement, three passes in a row;
+the workstation runs the same statement far faster, with 6% fewer postings, and why is
+not measured. The query plan on the production host was not read.
+
+Who pays it: `vedetta digest --list` (`vedetta/cli.py:170`), asked for by hand. The API's
+`runs` counts its page with one grouped query (`vedetta/api/reads.py:178-182`), and the
+daily run and the interface do not call `finished_runs`. The counts only read and give
+the same answer however long they take: a wait, not a loss.
+
+Measured, not chosen: an index on `posting(first_seen_run)`, one `CREATE INDEX IF NOT
+EXISTS` in `SCHEMA`, built by `connect` on the first open after a deploy (`db.py:403`),
+as in D47's road (a), whose price it shares: a schema change, whose build time on the
+production host is not measured. On the scratch copy it was built in 0.016 s and made the
+file 176,128 bytes larger (0.04%); `EXPLAIN QUERY PLAN` then read `SEARCH p USING
+COVERING INDEX ... (first_seen_run=?)` and `SEARCH p USING INDEX ...
+(first_seen_run=?)`, the statement took 0.014 s instead of 1.30 s and `finished_runs`
+0.56 s instead of 1.98 s, with the same rows. What remains is the seeded counts. The
+other road is to leave it: a minute, on a command asked for by hand.
 
 ## Deliberately not doing
 
