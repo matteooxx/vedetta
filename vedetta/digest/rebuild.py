@@ -23,6 +23,17 @@ that run - because closures are recorded against the run that noticed them and
 re-deriving the count would mean trusting the same reasoning twice. It is reported
 as zero and the digest says the run was rebuilt, so nobody reads a rebuilt digest
 as a live one.
+
+Which postings were seeded is decided per source, as the run decided it, and not from
+`run.seeding` alone. That flag says every source was seeding when the run started; a
+run that polled the sources already watched plus one just added stores 0, although
+the new source's postings were kept out of its digest as seeded. Read from the flag
+alone, a rebuild mailed that back catalogue as new. A source was seeding on run N
+when it has no sighting from a run before N (`run.is_seeding_source`, as of the
+moment run N started), or when the flag is 1, which also covers `vedetta run --seed`.
+A posting first seen on run N is seeded when the source that recorded it first on
+run N was seeding: the one whose sighting is the posting's earliest, because the run
+records a sighting the moment a poll creates a posting.
 """
 from __future__ import annotations
 
@@ -54,6 +65,43 @@ def _skills_for(conn, posting_id: int) -> str | None:
     if missing:
         parts.append("theirs: " + ", ".join(missing))
     return " | ".join(parts) or None
+
+
+def seeding_sources(conn, run_id: int, stored: bool) -> set[int]:
+    """The sources of this run that were seeding when it started: every one when the
+    stored flag is up, otherwise each one without a sighting from an earlier run.
+
+    Asked once per source, not per posting: `sighting` is the largest table. The
+    sources are the ones that polled on the run or recorded a sighting on it, read
+    from the `source_poll` and `sighting` keys that begin with the run's id."""
+    sources = [row[0] for row in conn.execute(
+        "SELECT source_id FROM source_poll WHERE run_id = ? "
+        "UNION SELECT source_id FROM sighting WHERE run_id = ?", (run_id, run_id))]
+    if stored:
+        return set(sources)
+    return {source_id for source_id in sources if conn.execute(
+        "SELECT 1 FROM sighting WHERE source_id = ? AND run_id < ? LIMIT 1",
+        (source_id, run_id)).fetchone() is None}
+
+
+def seeded_postings(conn, run_id: int, stored: bool) -> set[int]:
+    """The postings first seen on this run that it recorded as seeded: every one when
+    the stored flag is up, otherwise those a seeding source created."""
+    if stored:
+        return {row[0] for row in conn.execute(
+            "SELECT id FROM posting WHERE first_seen_run = ?", (run_id,))}
+    seeding = seeding_sources(conn, run_id, False)
+    if not seeding:
+        return set()
+    # The source of each posting's earliest sighting on this run, which is the one
+    # whose poll created it. SQLite takes a bare column from the row MIN() chose. A
+    # posting with no sighting on its first run cannot be placed and is not seeded:
+    # it stays in the digest rather than out of it.
+    return {row[0] for row in conn.execute(
+        "SELECT g.posting_id, g.source_id, MIN(g.id) FROM sighting g "
+        "JOIN posting p ON p.id = g.posting_id "
+        "WHERE g.run_id = ? AND p.first_seen_run = ? GROUP BY g.posting_id",
+        (run_id, run_id)) if row[1] in seeding}
 
 
 def report_for(conn, config, run_id: int) -> dict:
@@ -102,36 +150,47 @@ def report_for(conn, config, run_id: int) -> dict:
         })
 
     polls = conn.execute(
-        "SELECT e.display_name AS employer, s.platform AS platform, "
+        "SELECT sp.source_id AS source_id, e.display_name AS employer, "
+        "       s.platform AS platform, "
         "       sp.outcome AS outcome, sp.item_count AS item_count, "
         "       sp.note AS note, sp.error AS error "
         "FROM source_poll sp JOIN source s ON s.id = sp.source_id "
         "JOIN employer e ON e.id = s.employer_id WHERE sp.run_id = ? "
         "ORDER BY e.display_name", (run_id,)).fetchall()
 
-    new = [p for p in rebuilt if p["workable"]]
-    excluded = [p for p in rebuilt if not p["workable"]]
+    # Per source, as the run decided it: see the module docstring.
+    stored = bool(run["seeding"])
+    seeding = seeding_sources(conn, run_id, stored)
+    seeded_ids = seeded_postings(conn, run_id, stored)
+    seeded = [p for p in rebuilt if p["posting_id"] in seeded_ids]
+    reported = [p for p in rebuilt if p["posting_id"] not in seeded_ids]
+    new = [p for p in reported if p["workable"]]
+    excluded = [p for p in reported if not p["workable"]]
     new.sort(key=lambda p: (-p["score"], p["employer"], p["title"]))
     reasons: dict[str, int] = {}
     for posting in excluded:
         for reason in posting["blocked_by"]:
             reasons[reason] = reasons.get(reason, 0) + 1
 
-    seeding = bool(run["seeding"])
+    # A seeding run, whose digest is not sent, as `run._execute_in` decides it after
+    # the polls: every source polled was seeding and recorded a posting on this run.
+    # A source whose poll failed, or recorded nothing, seeded nothing.
+    recorded = {row[0] for row in conn.execute(
+        "SELECT DISTINCT source_id FROM sighting WHERE run_id = ?", (run_id,))}
     return {
         "run_id": run_id,
-        "seeding": seeding,
+        "seeding": bool(polls) and all(
+            p["source_id"] in seeding and p["source_id"] in recorded for p in polls),
         "rebuilt": True,
         "polls": [{"employer": p["employer"], "platform": p["platform"],
                    "outcome": p["outcome"], "count": p["item_count"] or 0,
                    # Without the trace, as the live report carried it.
                    "note": split_trace(p["note"])[0], "error": p["error"],
-                   "seeding": seeding} for p in polls],
-        "new": [] if seeding else new,
-        "seeded": rebuilt if seeding else [],
-        "excluded": [] if seeding else excluded,
-        "excluded_reasons": {} if seeding else dict(
-            sorted(reasons.items(), key=lambda kv: -kv[1])),
+                   "seeding": p["source_id"] in seeding} for p in polls],
+        "new": new,
+        "seeded": seeded,
+        "excluded": excluded,
+        "excluded_reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1])),
         # Not recoverable, and said so rather than guessed. See the module docstring.
         "closed": 0,
         "sources": len(polls),

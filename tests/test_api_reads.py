@@ -186,8 +186,11 @@ def _build(path):
       "(3, 'interested', NULL, ?, 'human')", (_t(5, 9),))
     x("INSERT INTO triage_event (posting_id, state, note, at, source) VALUES "
       "(3, 'applied', 'sent through the form', ?, 'human')", (_t(6, 10),))
-    for run_id, source_id, pid, key in [(4, 3, 3, "job-3"), (11, 3, 3, "job-3"),
-                                        (4, 3, 4, "job-4")]:
+    # Run 2's sighting of posting 7 makes source 3 established by run 4: without a
+    # sighting from an earlier run it was seeding there, and a rebuilt run 4 would
+    # file its postings as seeded rather than new.
+    for run_id, source_id, pid, key in [(2, 3, 7, "job-7"), (4, 3, 3, "job-3"),
+                                        (11, 3, 3, "job-3"), (4, 3, 4, "job-4")]:
         x("INSERT INTO sighting (run_id, source_id, posting_id, platform_key, "
           "content_hash) VALUES (?,?,?,?,?)", (run_id, source_id, pid, key, f"h{pid}"))
     x("INSERT INTO posting_text (posting_id, text, origin, stored_at) VALUES "

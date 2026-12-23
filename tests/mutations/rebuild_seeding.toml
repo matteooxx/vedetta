@@ -1,0 +1,158 @@
+# Mutants for the per-source seeding of a rebuilt digest and of `vedetta digest --list`
+# (tests/test_rebuild_seeding.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/rebuild_seeding.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_rebuild_seeding.py", "tests/test_seeding_failures.py",
+         "tests/test_fakesite.py"]
+
+[[mutant]]
+id = "R1"
+why = "seeded decided from run.seeding alone: no source is seeding unless the flag is up"
+file = "vedetta/digest/rebuild.py"
+old = 'return {source_id for source_id in sources if conn.execute('
+new = 'return set() and {source_id for source_id in sources if conn.execute('
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_new_source_beside_established_ones_is_rebuilt_as_seeded",
+    "tests/test_rebuild_seeding.py::test_digest_run_stdout_does_not_mail_the_new_sources_back_catalogue",
+    "tests/test_rebuild_seeding.py::test_digest_list_counts_only_what_the_run_would_have_reported",
+    "tests/test_rebuild_seeding.py::test_a_new_source_whose_poll_fails_beside_established_ones",
+    "tests/test_rebuild_seeding.py::test_a_posting_found_by_a_new_and_an_established_source[early-seeded]",
+]
+
+[[mutant]]
+id = "R2"
+why = "every posting first seen on the run is rebuilt as seeded"
+file = "vedetta/digest/rebuild.py"
+old = 'seeded_ids = seeded_postings(conn, run_id, stored)'
+new = 'seeded_ids = seeded_postings(conn, run_id, True)'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_new_source_beside_established_ones_is_rebuilt_as_seeded",
+    "tests/test_rebuild_seeding.py::test_digest_run_stdout_does_not_mail_the_new_sources_back_catalogue",
+    "tests/test_rebuild_seeding.py::test_established_sources_only",
+    "tests/test_rebuild_seeding.py::test_a_new_source_whose_poll_fails_beside_established_ones",
+    "tests/test_rebuild_seeding.py::test_a_posting_found_by_a_new_and_an_established_source[later-new]",
+]
+
+[[mutant]]
+id = "R3"
+why = "a source is seeding only without a sighting from ANY run, the rebuilt one and later ones included"
+file = "vedetta/digest/rebuild.py"
+old = 'AND run_id < ? LIMIT 1'
+new = 'AND ? > 0 LIMIT 1'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_new_source_beside_established_ones_is_rebuilt_as_seeded",
+    "tests/test_rebuild_seeding.py::test_digest_run_stdout_does_not_mail_the_new_sources_back_catalogue",
+    "tests/test_rebuild_seeding.py::test_digest_list_counts_only_what_the_run_would_have_reported",
+    "tests/test_rebuild_seeding.py::test_a_posting_found_by_a_new_and_an_established_source[early-seeded]",
+]
+
+[[mutant]]
+id = "R4-postings"
+why = "the OR with run.seeding removed for the postings: a forced seeding run rebuilds its postings as new"
+file = "vedetta/digest/rebuild.py"
+old = '''
+    if stored:
+        return {row[0] for row in conn.execute('''
+new = '''
+    if False:
+        return {row[0] for row in conn.execute('''
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_forced_seeding_run_on_established_sources",
+]
+
+[[mutant]]
+id = "R4-sources"
+why = "the OR with run.seeding removed for the sources: a forced seeding run's polls are not seeding"
+file = "vedetta/digest/rebuild.py"
+old = '''
+    if stored:
+        return set(sources)'''
+new = '''
+    if False:
+        return set(sources)'''
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_forced_seeding_run_on_established_sources",
+]
+
+[[mutant]]
+id = "R5"
+why = "the source that created a posting taken from its LAST sighting on the run, not its first"
+file = "vedetta/digest/rebuild.py"
+old = 'MIN(g.id)'
+new = 'MAX(g.id)'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_posting_found_by_a_new_and_an_established_source[early-seeded]",
+    "tests/test_rebuild_seeding.py::test_a_posting_found_by_a_new_and_an_established_source[later-new]",
+]
+
+[[mutant]]
+id = "R6"
+why = "a seeding source whose poll recorded nothing counted as having seeded: the run is skipped"
+file = "vedetta/digest/rebuild.py"
+old = 'p["source_id"] in seeding and p["source_id"] in recorded for p in polls'
+new = 'p["source_id"] in seeding for p in polls'
+kills = [
+    "tests/test_rebuild_seeding.py::test_every_source_new_and_one_failing_is_rebuilt_to_be_mailed",
+]
+
+[[mutant]]
+id = "R7"
+why = "each poll's seeding flag read from the stored flag, not from its own source"
+file = "vedetta/digest/rebuild.py"
+old = '"seeding": p["source_id"] in seeding} for p in polls]'
+new = '"seeding": stored} for p in polls]'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_new_source_beside_established_ones_is_rebuilt_as_seeded",
+    "tests/test_rebuild_seeding.py::test_a_new_source_whose_poll_fails_beside_established_ones",
+]
+
+[[mutant]]
+id = "R8"
+why = "a seeded posting also reported as new or excluded"
+file = "vedetta/digest/rebuild.py"
+old = 'reported = [p for p in rebuilt if p["posting_id"] not in seeded_ids]'
+new = 'reported = list(rebuilt)'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_new_source_beside_established_ones_is_rebuilt_as_seeded",
+    "tests/test_rebuild_seeding.py::test_every_source_new",
+]
+
+[[mutant]]
+id = "R9"
+why = "no rebuilt run is a seeding run: a seeding run's rebuild would be mailed"
+file = "vedetta/digest/rebuild.py"
+old = '"seeding": bool(polls) and all('
+new = '"seeding": False and all('
+kills = [
+    "tests/test_rebuild_seeding.py::test_every_source_new",
+    "tests/test_rebuild_seeding.py::test_a_forced_seeding_run_on_established_sources",
+]
+
+[[mutant]]
+id = "S1"
+why = "digest --list counts as before: any posting first seen makes the run NEVER REPORTED"
+file = "vedetta/digest/status.py"
+old = 'elif row["first_seen"] > row["seeded"]:'
+new = 'elif row["first_seen"]:'
+kills = [
+    "tests/test_rebuild_seeding.py::test_digest_list_counts_only_what_the_run_would_have_reported",
+]
+
+[[mutant]]
+id = "S2"
+why = "the interface's runs counts no seeded posting, so it drifts from digest --list"
+file = "vedetta/api/reads.py"
+old = '"seeded": digest_status.seeded_count('
+new = '"seeded": 0 and digest_status.seeded_count('
+kills = [
+    "tests/test_rebuild_seeding.py::test_digest_list_counts_only_what_the_run_would_have_reported",
+]

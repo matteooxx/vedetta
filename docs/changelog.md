@@ -1813,3 +1813,33 @@ were written; the living documents (`state.md`, the backlog's status markers for
 D33, D35 and D36, ADR-0018, ADR-0021, `agent-interface.md`, a dated amendment to
 `working-backwards.md`, and the Eightfold passages of `adding-an-adapter.md` and of the
 sources runbook) now say deployed, with the date.
+
+## 2026-12-22 — a rebuilt digest files each posting as its run did: built, not deployed
+
+`vedetta digest --run N` read `run.seeding` alone to decide which postings of run N were
+seeded. That flag is 1 only when every source was seeding when the run started, so a run
+that polled the sources already watched plus one just added stored 0: live, the new
+source's postings were kept out of the digest as seeded; rebuilt, they were listed
+under NEW AND WORKABLE, and `vedetta digest --list` called the run NEVER REPORTED for
+postings it was never going to report. Now the rebuild decides per source, as the run
+did (`vedetta/digest/rebuild.py`): a source was seeding on run N when it has no sighting
+from an earlier run, or when the flag is 1, which also covers `vedetta run --seed`; a
+posting first seen on run N is seeded when the source whose poll created it, the one of
+its earliest sighting on that run, was seeding. Each poll's seeding flag follows its own
+source. A rebuilt run is a seeding run, whose digest is not sent, only when every source
+polled was seeding and recorded a posting on it, as the run decides after its polls: a
+run on which every source was seeding and one poll failed was mailed live and is now
+rebuilt to be mailed, where before the dispatch skipped it.
+
+`status.finished_runs` gives each run a `seeded` count by the same rule, and a run is
+NEVER REPORTED only when it first saw a posting that was not seeded; a run whose
+first-seen postings were all seeded reads "nothing to report". `first_seen` and
+`workable` still count every posting the run saw first, and the API's `runs` classifies
+with the same count. On a database that has such runs, `--list` can therefore name fewer
+runs than before. Seeding is still asked once per source of the run, through the
+`sighting_key` index, not once per posting. No schema change; nothing a live run stores
+or sends changed. ADR-0008 has a dated amendment; backlog D45 says what stays open. The
+API test fixture gained the earlier sighting its source would have had, and one posting
+of the `backfill-report` golden moved from unknown to workday with it. Tests:
+`tests/test_rebuild_seeding.py`, mutants in `tests/mutations/rebuild_seeding.toml`. Suite
+2562 to 2572 passed, 5 skipped, 4 xfailed. Not deployed.
