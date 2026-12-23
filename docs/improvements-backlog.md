@@ -2660,6 +2660,83 @@ created it (`rebuild.py:101`), and `status.seeded_count` counts with it
 sent. `tests/test_rebuild_seeding.py` pins today's rule in both orders; under any of
 the three roads its `early` case would expect `new`.
 
+### D47 — Rebuilding a recent run's digest scans `sighting` once for every posting it first saw **open, recorded 2026-12-23, not built**
+
+`report_for` (`vedetta/digest/rebuild.py:107`) finds the platform of each posting the
+run first saw with one query per posting (`rebuild.py:126-131`), `WHERE g.posting_id = ?
+LIMIT 1` on `sighting`. Nothing indexes `sighting.posting_id` (`vedetta/db.py:177-186`),
+so `EXPLAIN QUERY PLAN` reads `SCAN g`: each lookup reads the table from its first row
+until it meets the posting's earliest sighting. A posting first seen on an early run is
+met at once, one first seen on a recent run near the end. The cost is the number of
+postings times how far into the table their first sightings lie, and it grows with the
+table, since every run appends its sightings.
+
+Measured on 2026-12-23, on a workstation and on a copy of the production database of
+2026-12-15 (96 runs, 795,970 sightings), the rebuild alone, median of three:
+
+| run | postings first seen | mean depth of their first sightings in the table | rebuild |
+|---|---|---|---|
+| 4 | 4,275 | 0.4% | 1.2 s |
+| 12 | 4,164 | 6% | 10.0 s |
+| 91 | 2,613 | 93% | 113 s |
+| 15 | 1,176 | 8% | 2.9 s |
+| 96 | 354 | 99% | 14.0 s |
+| 31 | 291 | 27% | 2.9 s |
+| 80 | 2 | 81% | 0.08 s |
+| 7 | 1 | 2% | 0.01 s |
+
+About 30 to 60 ns per sighting row read, so about 40 ms per posting for the latest run.
+The lookups are nearly all of it: on run 91 they were 2,613 of the 7,922 statements
+executed and 118 s on their own, and with them answered by an index the same rebuild
+took 0.13 s.
+
+Who pays it: `vedetta digest --run N`, with or without `--stdout` (`vedetta/cli.py:197`),
+and the API's `digest-preview` (`vedetta/api/reads.py:566`), 19 s for run 96. Both are
+asked for by hand. The daily run never rebuilds: its digest is assembled during the
+polls. `vedetta digest --list` (`cli.py:170`) and the API's `runs` count seeded postings
+through `seeded_postings` (`vedetta/digest/status.py:36`), one query on the run's own
+sightings, and do not pay it: `--list` took 2.1 s over all 96 runs, with or without the
+index. The interface never calls `report_for`.
+
+Not a correctness problem: the lookup returns the same row however long it takes,
+`report_for` only reads, and the command takes no run lock. A rebuild is the recovery
+path for a digest that went missing, run rarely and late, and two minutes there is a
+wait, not a loss.
+
+The same missing index costs elsewhere, as the code already records. The daily run
+reads each polled source's history with a query that scans `sighting`
+(`vedetta/boundary.py:371-373`, called from `vedetta/run.py:239-241`): 4.4 s for its 40
+sources on the same copy. The API's `posting` lists a posting's sightings by
+`posting_id` (`api/reads.py:436-439`): 0.19 s per call. `vedetta/facets.py:104-107`
+gives the same absence as the reason a list does not join `sighting`.
+
+Three roads, none chosen:
+
+- (a) An index on `sighting(posting_id)`: one `CREATE INDEX IF NOT EXISTS` in `SCHEMA`,
+  which `connect` runs on every open (`db.py:403`), so the first open of an existing
+  database builds it. It needs no entry in `MIGRATIONS`, which is for new columns
+  (`db.py:255-256`). On the scratch copy: built in 0.53 s, the file 8.7 MB larger
+  (1.9%), and one run's sightings (10,546, inserted one at a time, one commit) took
+  0.203 s instead of 0.147 s. It bought run 91's rebuild in 0.13 s instead of 113 s, the
+  history queries in 1.0 s instead of 4.4 s, and `posting` in 0.001 s. The
+  price: a schema change, which `boundary.py:372` records as not allowed when that
+  query was written; the build runs in whichever process opens the database first
+  after a deploy, holding the write lock meanwhile, and its time on the production host
+  is not measured. The lookup has no `ORDER BY`: with the index its query plan changed
+  and it still returned the platform of the lowest-id sighting for all 12,585 postings
+  of the seven runs checked, and `ORDER BY g.id` would make that explicit.
+- (b) One query per run: the platform of each posting's earliest sighting on the run,
+  read like `seeded_postings` (`rebuild.py:100-104`) through the `run_id` key. No
+  schema change. On the scratch copy it took 0.024 s for run 91, where the lookups took
+  118 s, and gave the same platform as today for all 12,585 postings checked; on that
+  copy every posting's earliest sighting is on the run that first saw it, 0 of 23,787
+  otherwise. The price: a posting with no sighting on its first run would read
+  `unknown` where today's lookup finds a later one; none on that copy. Without the
+  restriction to the run it scans the table once, 0.66 s. Only the rebuild gets faster:
+  the history queries and `posting` keep their scans.
+- (c) Leave it. Only commands asked for by hand pay, they finish correctly, and the
+  slowest run of that copy took two minutes. It grows with the table. Ranked low.
+
 ## Deliberately not doing
 
 | Not doing | Why |
