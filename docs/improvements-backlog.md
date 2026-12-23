@@ -2538,7 +2538,7 @@ nothing meets it. If a second thread of that process ever worked an attempt, the
 worker's next cycle would close it under that thread, as D41 describes for another
 process. Keying the record by the thread that opened each attempt would close it.
 
-### D45 — A rebuilt run that seeded one new source beside established ones calls its back catalogue new **recorded 2026-12-22, built 2026-12-22, not deployed; the last paragraph open**
+### D45 — A rebuilt run that seeded one new source beside established ones calls its back catalogue new **recorded 2026-12-22, built 2026-12-22, deployed 2026-12-23; the last paragraph open**
 
 `run.seeding` is 1 only when every source was seeding when the run started
 (`run._execute_in`). A run that polls the employers already watched plus one just added
@@ -2567,7 +2567,8 @@ whose SEEDED line says the postings it first saw came "from N newly watched sour
 run sent nothing, and the line was only printed on the terminal. Both reproduced on a
 scratch database on 2026-12-22.
 
-Built 2026-12-22, not deployed: the first two paragraphs are closed, the third is not.
+Built 2026-12-22, deployed 2026-12-23: the first two paragraphs are closed, the third is
+not.
 `report_for` now decides per source, as the run did. A source was seeding on run N
 when it has no sighting from a run before N, or when `run.seeding` is 1, which also
 covers `--seed`; a posting first seen on run N is seeded when the source of its
@@ -2588,10 +2589,193 @@ Two things this does not change. The total under `vedetta digest --list`, "N wor
 in total", still adds up the `workable` of every posting a NEVER REPORTED run first saw,
 seeded ones included. And a run of the second paragraph whose digest was lost is still
 listed "seeded, by design", as a run on which every source was seeding, although its
-rebuild is now sent. The live rule the rebuild follows depends on polling order: when
-one employer has an established source and a new one, and both list the same posting
-for the first time on one run, the source polled first creates it, and if that is the
-new source the posting is filed as seeded, out of the digest.
+rebuild is now sent. The live rule the rebuild follows depends on polling order, and can
+keep a new posting out of the digest: D46.
+
+### D46 — A new posting first listed by an employer's new source, beside its established one, is filed as seeded **open, latent, recorded 2026-12-22, not built**
+
+Seeding is decided per source, once, when the run starts (`vedetta/run.py:596`): a source
+with no sighting yet (`run.py:552`) is seeding for the whole run. A posting is then filed
+by the source whose poll created it. `reconcile` (`run.py:655`) answers `is_new` only to
+the poll that inserts the posting (`run.py:420`), only that poll files it
+(`run.py:661`), and it files it as seeded when its own source is seeding
+(`run.py:680`). When one employer has an established source and a newly added one, and
+both list for the first time on the same run a posting that is genuinely new, the source
+polled first creates it. If that is the new source, the posting is filed as seeded and
+kept out of the digest. The established source's poll comes later, finds the posting by
+its identical title and location (rule 2, `run.py:376-386`), records its sighting
+(`run.py:423`) and files it nowhere, although polled alone it would have reported it as
+new. On the next run each source finds its own key and nothing is new, so the posting is
+never reported. Sources are polled by employer display name, then by platform name
+(`run.py:64`): a new source whose platform sorts before the established one's hides the
+posting, one that sorts after does not. Between two sources on the same platform the
+query leaves the order undefined, so either can happen.
+
+This is the failure the project exists to prevent: a new posting nobody is told about.
+The digest gives no sign of it. Its subject reads "nothing new, 1 seeded", and the
+posting is only counted on the SEEDED line, among "existing postings from 1 newly watched
+source(s): Example Corp" (`vedetta/digest/render.py:91`), which also says they are
+history, not news. A new source that lists its back catalogue as well hides the new
+posting in that count. When the two sources give the posting different locations, rule 3
+keeps two postings and the established source's copy is reported as new: the limit needs
+the same normalised title and location from both.
+
+Not reachable in production as it stands. Measured read-only on a copy of the production
+database of 2026-12-15, run 96: 38 sources are polled, one per employer, and no employer
+has two polled sources; one employer has two registered sources, one of them polled. It
+becomes reachable the day a second source is added to an employer already watched: an
+employer moving to another platform, or a second route to the same postings.
+
+Reproduced on a scratch database on 2026-12-22: one employer with an established source
+and a new one, both listing the same new posting on one run, in both polling orders. With
+the new source first the posting was seeded, the subject read "nothing new, 1 seeded" and
+the title was nowhere in the body; with the established source first it was under NEW AND
+WORKABLE. With the new source also listing two older postings, the first order gave
+"nothing new, 3 seeded" and the second "1 new, 2 seeded", the new posting under NEW AND
+WORKABLE. A rebuilt run (`vedetta digest --run N`) agreed with the live one each time.
+
+Three roads, none chosen:
+
+- (a) A posting created by a seeding source moves to `new` when a source that is not
+  seeding sights it on the same run. The rule stays per source and the polling order
+  stops mattering. The price: a posting is no longer filed once, when it is created; the
+  loop must find it under `seeded` and move it, and its entry keeps the platform of the
+  source that created it.
+- (b) Poll established sources before new ones. One change to the order, and the rebuild's
+  rule below still holds as it is. The price: the result rests on the order, so any later
+  change to how sources are polled reopens this without a sign, and the order in which
+  the progress page names the sources changes. So does the order of the digest's SOURCE
+  HEALTH lines, which follow the polls (`vedetta/digest/render.py:175-187`), while a
+  rebuilt digest orders its polls by employer name only (`rebuild.py:159`): the two
+  would list the same sources differently.
+- (c) Decide each posting's bucket at the end of the run, from all of the run's sightings
+  of it: new when any source that sighted it was not seeding. Independent of the order
+  and of the loop's shape. The price: the report is built inside the polls loop today, so
+  this moves the filing of every posting first seen on the run to after the polls.
+
+The rebuild mirrors the live rule: `seeded_postings` (`vedetta/digest/rebuild.py:87`)
+files a posting by the source of its earliest sighting on the run, the one whose poll
+created it (`rebuild.py:101`), and `status.seeded_count` counts with it
+(`vedetta/digest/status.py:36`). Whichever road is taken, the rebuild must follow, or
+`vedetta digest --run N` and `vedetta digest --list` would disagree with what the run
+sent. `tests/test_rebuild_seeding.py` pins today's rule in both orders; under any of
+the three roads its `early` case would expect `new`.
+
+### D47 — Rebuilding a recent run's digest scans `sighting` once for every posting it first saw **open, recorded 2026-12-23, not built**
+
+`report_for` (`vedetta/digest/rebuild.py:107`) finds the platform of each posting the
+run first saw with one query per posting (`rebuild.py:126-131`), `WHERE g.posting_id = ?
+LIMIT 1` on `sighting`. Nothing indexes `sighting.posting_id` (`vedetta/db.py:177-186`),
+so `EXPLAIN QUERY PLAN` reads `SCAN g`: each lookup reads the table from its first row
+until it meets the posting's earliest sighting. A posting first seen on an early run is
+met at once, one first seen on a recent run near the end. The cost is the number of
+postings times how far into the table their first sightings lie, and it grows with the
+table, since every run appends its sightings.
+
+Measured on 2026-12-23, on a workstation and on a copy of the production database of
+2026-12-15 (96 runs, 795,970 sightings), the rebuild alone, median of three:
+
+| run | postings first seen | mean depth of their first sightings in the table | rebuild |
+|---|---|---|---|
+| 4 | 4,275 | 0.4% | 1.2 s |
+| 12 | 4,164 | 6% | 10.0 s |
+| 91 | 2,613 | 93% | 113 s |
+| 15 | 1,176 | 8% | 2.9 s |
+| 96 | 354 | 99% | 14.0 s |
+| 31 | 291 | 27% | 2.9 s |
+| 80 | 2 | 81% | 0.08 s |
+| 7 | 1 | 2% | 0.01 s |
+
+About 30 to 60 ns per sighting row read, so about 40 ms per posting for the latest run.
+The lookups are nearly all of it: on run 91 they were 2,613 of the 7,922 statements
+executed and 118 s on their own, and with them answered by an index the same rebuild
+took 0.13 s.
+
+Who pays it: `vedetta digest --run N`, with or without `--stdout` (`vedetta/cli.py:197`),
+and the API's `digest-preview` (`vedetta/api/reads.py:566`), 19 s for run 96. Both are
+asked for by hand. The daily run never rebuilds: its digest is assembled during the
+polls. `vedetta digest --list` (`cli.py:170`) and the API's `runs` count seeded postings
+through `seeded_postings` (`vedetta/digest/status.py:36`), one query on the run's own
+sightings, and do not pay it: `--list` took 2.1 s over all 96 runs, with or without the
+index. On the production host, measured read-only on 2026-12-23 over 104 runs, it
+took about a minute, and almost none of it here: the time is in two other counts, D48.
+The interface never calls `report_for`.
+
+Not a correctness problem: the lookup returns the same row however long it takes,
+`report_for` only reads, and the command takes no run lock. A rebuild is the recovery
+path for a digest that went missing, run rarely and late, and two minutes there is a
+wait, not a loss.
+
+The same missing index costs elsewhere, as the code already records. The daily run
+reads each polled source's history with a query that scans `sighting`
+(`vedetta/boundary.py:371-373`, called from `vedetta/run.py:239-241`): 4.4 s for its 40
+sources on the same copy. The API's `posting` lists a posting's sightings by
+`posting_id` (`api/reads.py:436-439`): 0.19 s per call. `vedetta/facets.py:104-107`
+gives the same absence as the reason a list does not join `sighting`.
+
+Three roads, none chosen:
+
+- (a) An index on `sighting(posting_id)`: one `CREATE INDEX IF NOT EXISTS` in `SCHEMA`,
+  which `connect` runs on every open (`db.py:403`), so the first open of an existing
+  database builds it. It needs no entry in `MIGRATIONS`, which is for new columns
+  (`db.py:255-256`). On the scratch copy: built in 0.53 s, the file 8.7 MB larger
+  (1.9%), and one run's sightings (10,546, inserted one at a time, one commit) took
+  0.203 s instead of 0.147 s. It bought run 91's rebuild in 0.13 s instead of 113 s, the
+  history queries in 1.0 s instead of 4.4 s, and `posting` in 0.001 s. The
+  price: a schema change, which `boundary.py:372` records as not allowed when that
+  query was written; the build runs in whichever process opens the database first
+  after a deploy, holding the write lock meanwhile, and its time on the production host
+  is not measured. The lookup has no `ORDER BY`: with the index its query plan changed
+  and it still returned the platform of the lowest-id sighting for all 12,585 postings
+  of the seven runs checked, and `ORDER BY g.id` would make that explicit.
+- (b) One query per run: the platform of each posting's earliest sighting on the run,
+  read like `seeded_postings` (`rebuild.py:100-104`) through the `run_id` key. No
+  schema change. On the scratch copy it took 0.024 s for run 91, where the lookups took
+  118 s, and gave the same platform as today for all 12,585 postings checked; on that
+  copy every posting's earliest sighting is on the run that first saw it, 0 of 23,787
+  otherwise, and no posting had sightings from two sources; where one has, both queries
+  take the lowest sighting id too: today's lookup the first its scan meets, in id order,
+  this one through `MIN(g.id)`. The price: a posting with no sighting on its first run
+  would read `unknown` where today's lookup finds a later one; none on that copy.
+  Without the restriction to the run it scans the table once, 0.66 s. Only the rebuild
+  gets faster: the history queries and `posting` keep their scans.
+- (c) Leave it. Only commands asked for by hand pay, they finish correctly, and the
+  slowest run of that copy took two minutes. It grows with the table. Ranked low.
+
+### D48 — `vedetta digest --list` reads `posting` once for every run to count its postings **open, recorded 2026-12-23, not built**
+
+`status.finished_runs` (`vedetta/digest/status.py:39`) counts, for every finished run, the
+postings it first saw and the workable ones, with two subqueries on `posting` keyed by
+`first_seen_run` (`status.py:41-47`). Besides its primary key `posting` has two indexes,
+`posting_recon` and `posting_workable` (`vedetta/db.py:134-137`), and neither starts with
+`first_seen_run`. On a workstation (SQLite 3.55.0) and a copy of the production database
+of 2026-12-15 (96 finished runs, 23,787 postings), `EXPLAIN QUERY PLAN` reads `SCAN p`
+for the first count and `SEARCH p USING INDEX posting_workable (workable=?)` for the
+second: for each run, the whole table once, and every workable posting once more. This
+statement is older than D45, which added only the per-run seeded counts beside it.
+
+Measured on 2026-12-23, median of three. On the workstation copy: the statement 1.30 s,
+the seeded counts 0.62 s, `finished_runs` whole 1.98 s. On the production host,
+read-only, after the deployment of 2026-12-23 (104 finished runs, 25,335 postings, the
+same two indexes on `posting`): the statement about 57 s, the seeded counts about 5 s,
+so `--list` takes about a minute. That is one day's measurement, three passes in a row;
+the workstation runs the same statement far faster, with 6% fewer postings, and why is
+not measured. The query plan on the production host was not read.
+
+Who pays it: `vedetta digest --list` (`vedetta/cli.py:170`), asked for by hand. The API's
+`runs` counts its page with one grouped query (`vedetta/api/reads.py:178-182`), and the
+daily run and the interface do not call `finished_runs`. The counts only read and give
+the same answer however long they take: a wait, not a loss.
+
+Measured, not chosen: an index on `posting(first_seen_run)`, one `CREATE INDEX IF NOT
+EXISTS` in `SCHEMA`, built by `connect` on the first open after a deploy (`db.py:403`),
+as in D47's road (a), whose price it shares: a schema change, whose build time on the
+production host is not measured. On the scratch copy it was built in 0.016 s and made the
+file 176,128 bytes larger (0.04%); `EXPLAIN QUERY PLAN` then read `SEARCH p USING
+COVERING INDEX ... (first_seen_run=?)` and `SEARCH p USING INDEX ...
+(first_seen_run=?)`, the statement took 0.014 s instead of 1.30 s and `finished_runs`
+0.56 s instead of 1.98 s, with the same rows. What remains is the seeded counts. The
+other road is to leave it: a minute, on a command asked for by hand.
 
 ## Deliberately not doing
 
