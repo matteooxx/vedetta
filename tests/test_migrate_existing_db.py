@@ -125,6 +125,11 @@ def _rows(n: int) -> dict[str, dict]:
                           marks='{"q1": "yes"}', reply="It fits.", prompt_tokens=900,
                           output_tokens=120, duration_ms=35000),
         "ai_state": dict(key=f"key-{n}", value="17", at="2026-12-01T10:01:00Z"),
+        # In none of the three frozen schemas: they arrived after all of them (ADR-0022).
+        "no_route_event": dict(id=n, run_id=n, posting_id=n, employer_id=n, kind="ended",
+                               why="no enabled and verified source", anchor_run=n,
+                               run_days=28),
+        "no_route_notice": dict(run_id=n, employer_id=n, anchor_run=n, open_count=3),
         # Only in the prod schema. Empty in production; filled here anyway, so that
         # (b) proves connect() leaves the rows of a table it does not know alone.
         "mail_observation": dict(id=n, message_id=f"<msg-{n}@example.invalid>",
