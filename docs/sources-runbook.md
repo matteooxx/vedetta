@@ -186,6 +186,40 @@ changes four things:
    compare with and cannot fire (`boundary.py:225-226`); field drift (R4) needs five
    earlier postings (`boundary.py:84`, `drifted`).
 
+**A source for an employer already watched** (a second route, or a move to another
+platform) seeds the same way: seeding is decided per source, so its first poll records as
+seeded everything it lists that is not matched to a posting already on record, and no
+digest names any of it, including what the employer published while its old source was
+failing. On the one move on record nothing was matched: the two platforms wrote
+locations differently. After that first run, read by hand what it recorded for the
+employer. In the interface, the postings list filtered to the employer
+(`/postings?employer=<key>`, with the employer's key in the watchlist, or click its name
+on one of its postings) shows its open workable postings, newest first, each with its
+publication date; "Everything" adds the excluded ones. Or with the agent interface's
+reads (`docs/agent-interface.md`):
+
+```sh
+vedetta api v1 source <new source id>
+vedetta api v1 source <old source id> --polls 200
+vedetta api v1 postings --employer <key> --scope all --state all --limit 200 |
+  python -c '
+import json, sys
+n = int(sys.argv[1])
+d = json.load(sys.stdin)["data"]
+print("next_before", d["next_before"])
+for p in d["postings"]:
+    if p["first_seen_run"] == n:
+        kind = "workable" if p["workable"] else "excluded"
+        print(p["id"], p["published_at"], kind, p["title"])
+' N
+```
+
+The first gives the run of the new source's first poll, `N`; the second the old source's
+polls, newest first, and so its last `ok`; the third prints the postings run `N` first
+saw for that employer, with their publication dates; when it prints a `next_before` that
+is not `None`, run it again with `--before` and that id. Those published after the old
+source's last ok poll are what nobody read while it failed. Backlog D46 and D49 say why.
+
 ### 2.4 Read what was recorded
 
 The capture is `DIR/run-<run>-source-<id>-<platform>.vedetta-capture.json`

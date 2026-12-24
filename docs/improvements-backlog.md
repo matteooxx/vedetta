@@ -2596,7 +2596,7 @@ listed "seeded, by design", as a run on which every source was seeding, although
 rebuild is now sent. The live rule the rebuild follows depends on polling order, and can
 keep a new posting out of the digest: D46.
 
-### D46 — A new posting first listed by an employer's new source, beside its established one, is filed as seeded **open, latent, recorded 2026-12-22, not built**
+### D46 — A new posting first listed by an employer's new source, beside its established one, is filed as seeded **open, latent, recorded 2026-12-22, roads measured 2026-12-23, not built**
 
 Seeding is decided per source, once, when the run starts (`vedetta/run.py:596`): a source
 with no sighting yet (`run.py:552`) is seeding for the whole run. A posting is then filed
@@ -2664,6 +2664,76 @@ created it (`rebuild.py:101`), and `status.seeded_count` counts with it
 `vedetta digest --run N` and `vedetta digest --list` would disagree with what the run
 sent. `tests/test_rebuild_seeding.py` pins today's rule in both orders; under any of
 the three roads its `early` case would expect `new`.
+
+Measured 2026-12-23: each road built on a scratch copy and run against these cases, with
+invented employers and fake boards. All three close the same cases, in both polling
+orders and between two sources on one platform: the posting above; the same with the new
+source also listing older postings; two established sources and one new, or one and two;
+an established source that answers partially but lists the posting; titles that differ
+only in what normalisation removes, such as a "(m/f/d)" suffix. An old posting that the
+established source lists for the first time on the day the new one is added, and that is
+in the new one's back catalogue, is then reported, as the established source alone would
+report it. With different locations rule 3 still keeps two postings, as today. Over the
+96 runs of the copy of 2026-12-15 none of the three changes what any run filed: no
+employer there had two sources on one run.
+
+- (a) 40 lines added and 16 removed in `vedetta/run.py` and `vedetta/digest/rebuild.py`,
+  and no SQL statement more. The posting's entry in the digest keeps more than the
+  creating source's platform: its URL, labels and workability too. With texts that
+  differed, the posting went under EXCLUDED with the new source's URL when the new source
+  was polled first, and under NEW AND WORKABLE with the established source's URL when the
+  established one was. The order stops mattering on one run, given the same earlier runs:
+  with the order of every run changed, 13 of 200 random sequences of runs reported
+  different postings, through rule 3's `dup_of`, which does the same today.
+- (b) 12 lines added and 1 removed, 3 of them executable: a sort of the run's sources in
+  `run.py`, and the same order for the rebuilt polls in `rebuild.py`. The text above
+  presents the disagreement in the order of SOURCE HEALTH between a live and a rebuilt
+  digest as the price of (b): it exists today. On a scratch database an employer with two
+  sources had its two lines in one order in the live digest and in the other in the
+  rebuilt one, on each run of these cases; with (b) they agree for runs made after the
+  change, and a run made before it is rebuilt with the same buckets in a different order.
+  What the text above leaves out: the contested posting is then always judged on the
+  established source's text, and its URL, publication date, labels and workability come
+  from that source too. And a price measured: an established source with more new postings
+  than its detail budget of 150 per poll (`run.py:209`), on the run the new source is
+  added, defers the rest, and the new source creates them, seeded. With 160 new postings
+  listed by both, 150 were reported and 10 never were. The established source's poll was
+  SHORT, with a note that a later poll reads them, false for those 10: on the next run
+  rule 2 finds the new source's posting and files it nowhere. (a) and (c) gave the same
+  150 and 10; today it is 0 of the 160 with the new source first. The guarantee rests on
+  the sort: polls run in parallel, or a second pass for retries, would reopen the case
+  without a sign.
+- (c) 32 lines added and 18 removed in the same two files. The text above says this moves
+  the filing of every posting first seen on the run to after the polls; what moves is an
+  append to the report in memory, and no write. On 8,000 postings the run took 14.9 s and
+  14.3 MB at peak, against 15.3 s and 14.0 MB today. After a crash once the polls are
+  done, with the new source polled first, `vedetta digest --run N` says new where today it
+  says seeded. The posting's entry in the digest is still built from the creating source's
+  text, as in (a), read in the code and not run.
+
+For (a) and (c), a run made before the change that met this case is rebuilt differently
+from what it recorded: on a scratch database, a run whose digest read "nothing new, 1
+seeded" was listed NEVER REPORTED by `vedetta digest --list` and rebuilt as "1 new". None
+in production: on the copy no run changes.
+
+None of the three closes the same hole across runs. Each looks at one run, and the
+posting is filed once, on the new source's first poll. In each of these cases, run on a
+scratch database with today's code and with each road, the posting was seeded on that
+run and never reported on a later one:
+
+- the established source fails on that run and lists the posting on the next: the
+  subject says "1 source failing" and SOURCE HEALTH names the source FAILED; nothing
+  points to the posting;
+- it answers partially, without the posting: SHORT under SOURCE HEALTH, nothing in the
+  subject;
+- it defers the posting beyond its budget: SHORT, with the note above that a later poll
+  reads it;
+- it serves the posting without a title: its poll stays ok, with a NOTE that a posting
+  was served with no title, and on the next run rule 2 matches the titled posting;
+- it lists the posting one run or more later: no sign at all.
+
+In each the digest counts the posting on the SEEDED line, as history. The one platform
+change on record, in sequence, falls in the same hole: D49.
 
 ### D47 — Rebuilding a recent run's digest scans `sighting` once for every posting it first saw **recorded 2026-12-23, road (a) built 2026-12-23, not deployed**
 
@@ -2884,6 +2954,100 @@ and `SEARCH p USING INDEX ... (first_seen_run=?)` after. Still open: the seeded 
 which are most of what remains and were not timed there; a whole `vedetta digest --list`
 with the index, not timed there either; and the production database itself, in use, where
 the statement took about 57 s and which does not have the index.
+
+### D49 — A source added to an employer already watched seeds everything it lists, including what was published while the old source was failing **open, measured 2026-12-23, recorded 2026-12-24, not built**
+
+Seeding is decided per source, from that source's own sightings
+(`vedetta/run.py:552-566`): a source with none is seeding, whatever its employer already
+has on record. So a source added to an employer already watched, a second route or a move
+to another platform, seeds on its first poll as a new employer's would: everything it
+lists that `reconcile` does not match to a posting on record is filed as seeded and kept
+out of the digest. An old source that is switched off is no longer polled (`run.py:63`),
+and `close_missing` closes postings only for an employer polled on the run with every poll
+healthy (`run.py:530-539`). While the old source fails, and after it is switched off, the
+employer's postings stay open and what it publishes is read by nothing; the new source's
+first poll then seeds it.
+
+The one case on record, measured read-only on the copy of the production database of
+2026-12-15 (96 runs). One employer's old source was polled on runs 4 to 60. Its last ok
+poll was on run 49 (2026-11-02); it failed on every run from 50 to 60 and was then
+switched off. A new source on another platform was first polled on run 91 (2026-12-10).
+The two were never polled on the same run. On run 91 the new source created 128 postings,
+all seeded, none matched to a posting the old source had recorded: 66 have the normalised
+title of one of the employer's 212 older postings, 0 the same title and location, because
+the two platforms write locations differently. By `published_at`, 60 were published after
+run 49 began, 39 after run 60 began, and 3 on or after 2026-12-09. 2 of the 128 are
+workable for the reader's profile, published 2026-11-04 and 2026-11-24 and still open on
+that copy; seeded on run 91, they were named by no digest. The same run closed the 152
+postings the old source had left open since run 49. In 96 runs this is the only source
+ever added to an employer already watched, so these 128 are every posting seeded that way:
+of the 12,239 seeded in all, 11,770 on the first run of a new employer, 341 on runs with
+the seed flag, and 128 here.
+
+Three rules, each built on a scratch copy on 2026-12-23 and run against the cases of D46
+and against the 96 runs of the copy. None chosen.
+
+- **Late promotion.** A seeded posting is reported, once, on the first later run on which
+  a source that was established when the posting was created sights it. It closes the
+  cases of D46 across runs when the established source eventually lists the posting under
+  the same title and location: after a failure, a partial answer, a deferral, a posting
+  served without a title, or a delay of one run or many. It reports nothing on run 91 or
+  after, since the old source never answered again, and it leaves the same-run case to one
+  of D46's roads. The 96 runs rebuild as they were sent. 114 lines added and 17 removed in
+  five files. The price: it was built with an index on `sighting(posting_id, source_id,
+  run_id)`, and without it the counts of `vedetta digest --list` took 12 to 14 times as
+  long on the copy (38 s instead of 3.1 s); whether the index on `sighting(posting_id)`
+  built for D47 is enough is not measured. A posting the reader has already handled in the
+  interface, marked applied for instance, arrives under NEW AND WORKABLE. There is no age
+  limit: on a scratch database, after 39 failed runs a posting months old arrives as new,
+  with the new source's text and URL. And a promotion is spent without being sent when an
+  established source first sights the posting on a run with the seed flag, or on a run
+  that is killed.
+- **Publication date.** What a new source of an employer already watched creates is new
+  when its `published_at` falls on or after the UTC day of the last ok poll of one of the
+  employer's established sources, and seeded otherwise. On run 91 it would have reported
+  60 of the 128, 2 of them workable. 95 lines added and 15 removed in three files. The
+  price runs both ways. It hides: of the 11,548 postings that established sources created
+  on ordinary runs on the copy, the nearest thing on record to genuinely new postings,
+  9,461 carry a date on or after the day of their source's previous ok poll, so about one
+  genuinely new posting in five would stay hidden. And it floods when a date does not mean
+  first publication: the Workday adapter turns "Posted 30+ Days Ago" into today minus 30
+  days (`vedetta/adapters/workday.py:429-434`), so after a gap longer than 30 days a whole
+  Workday catalogue passes. On a scratch database 7 of 7 postings were reported, one of
+  them mailed 88 days before; on the copy the four Workday catalogues seeded on run 15
+  carry exactly that date on 47 of 125, 106 of 364, 63 of 115 and 89 of 167 postings. It
+  relies on `published_at` never changing, as today: it is written once, in the insert
+  that creates the posting (`run.py:412-419`). A rebuilt run 91 would change, 60 postings
+  out of seeded.
+- **No seeding for an employer already watched.** A source is seeding only when no source
+  of its employer has a sighting, so everything the new source creates and `reconcile`
+  does not match is new. It closes every case, in the sense that the posting is reported
+  at least once, and makes D46's roads unnecessary: all sources of an employer share one
+  state on a run. 16 lines added and 4 removed in two files. On run 91 it would have
+  reported all 128, 2 workable and 126 excluded by the profile. The price is noise without
+  a sign. Postings already on record come back, since the two platforms write locations
+  differently: 66 of the 128 carry an older posting's title, and 21 of those older
+  postings were mailed in digests of runs 17 to 46. So does a posting with an identical
+  title and location when the copy on record is a duplicate by location, because rule 2
+  matches only postings whose `dup_of` is NULL (`run.py:378`), and on the copy 3,064 of
+  the 11,081 open postings carry `dup_of`. The largest digest measured: a new route for
+  the employer with the most open workable postings on the copy, 91 of its 1,388, matching
+  none of them, would report about 91 workable postings in one day. A rebuilt run 91 would
+  change, 128 postings out of seeded, and `vedetta digest --run 91` would mail them.
+
+What none of them does. None sends the 2 workable postings of run 91: publication date and
+no seeding change a rebuilt run 91, but that run is recorded as sent, and `vedetta digest
+--run 91` would mail with them everything else the rule changes. None touches the first
+run of a brand-new employer, which seeds by design, or a new source registered under
+another employer key, which is a new employer to all three. None matches across platforms.
+Matching on the title alone against the employer's open postings is an idea, not built: it
+would have matched 61 of the 128 (66 against all its older postings), none of them
+workable, and 13 of the 66 were published after the last day the old source listed that
+title, candidates for a wrong merge.
+
+Not known: how often this happens, from one event in 96 runs; how real adapters behave,
+since every case ran with fake boards; and what each platform means by its date, first
+publication or last change, which is not verified and which no test fixes.
 
 ## Deliberately not doing
 

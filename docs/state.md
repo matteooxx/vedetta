@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-23 (thirtieth revision — two indexes built for D47 and D48, not deployed: production still runs `96128dc`; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
+**Last updated:** 2026-12-24 (thirty-first revision — D46's roads measured on scratch copies and D49 recorded, nothing built: production still runs `96128dc`, and the two indexes for D47 and D48 are built, not deployed; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -143,7 +143,7 @@ the EU directive is not live on any European portal yet.
 
 
 `improvements-backlog.md` holds the proposed improvements in priority order (the B and C
-series, and the D series found since, to D48). Six adapters are written — Greenhouse,
+series, and the D series found since, to D49). Six adapters are written — Greenhouse,
 sitemap, SmartRecruiters, Workday, Ashby and Eightfold - all six in production as of 2026-12-09. As of 2026-10-09, four of them were in use,
 covering 36 confirmed sources across 39 employers; the current count is not in the
 repository. As of that date, next were **B2b** (country-less schema.org
