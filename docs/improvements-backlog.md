@@ -1026,14 +1026,13 @@ rule recorded in
 would end the open postings of an enabled employer that has no enabled, verified
 source, after a wait, label them as ended for no route and never as closed, and
 restore them when a route comes back or the rule is switched off. The state is
-this: ADR-0022 is proposed, nothing is built, and the three values still await
-the operator's written acceptance in the record. They are 28 noticed
-scheduled-run dates, a limit of 750 postings in one run, all or nothing, and
-employers switched off as a whole staying out. So the hole remains. Three shapes
-stay unfixed, as the record declares them: employers switched off as a whole;
-sources removed from the watchlist file, which stay enabled and are polled; and
-sources that are enabled and verified but silent, refused or failing, which close
-nothing.)*
+this: the operator accepted ADR-0022 and its three values on 2026-12-24, and
+nothing is built. The values are 28 noticed scheduled-run dates, a limit of 750
+postings in one run, all or nothing, and employers switched off as a whole
+staying out. So the hole remains. Three shapes stay unfixed, as the record
+declares them: employers switched off as a whole; sources removed from the
+watchlist file, which stay enabled and are polled; and sources that are enabled
+and verified but silent, refused or failing, which close nothing.)*
 
 #### The adapter, written 2026-12-07
 

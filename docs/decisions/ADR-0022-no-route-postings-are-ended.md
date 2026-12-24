@@ -1,8 +1,8 @@
 # ADR-0022 — Postings of an employer with no route left to poll are ended by the daily run, after a wait, reported, and restored when a route comes back
 
 **Date:** 2026-12-24
-**Status:** Proposed. **Not accepted until the operator's acceptance line below is filled.
-Nothing is built.** No code of this change is merged before that line is filled.
+**Status:** Accepted by the operator on 2026-12-24 (the acceptance line at the end of this
+record). **Nothing is built.**
 
 ## Context
 
@@ -360,9 +360,7 @@ The tests are planned, not built. Two limits of their coverage are known:
 
 ## Acceptance by the operator
 
-The three values below must be accepted by the operator, in writing and dated, on this
-line. **Acceptance has not been given yet. No code of this change is merged before it
-is.**
+The operator accepted the three values below, in writing, on 2026-12-24.
 
 > Accepted: **28 noticed scheduled-run dates**; **a limit of 750**; **disabled employers
-> out**. Accepted by: ____________ Date: ____________
+> out**. Accepted by: the operator. Date: 2026-12-24
