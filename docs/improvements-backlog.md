@@ -1774,8 +1774,8 @@ callers, per posting and with no join — `posting` has no `source_id`, the only
 is `sighting`, and nothing indexes `sighting(posting_id)`, so asking after the route's
 health would cost on every row of every list. The price is that the measure carries no
 diagnosis: refused, switched off, unverified, moved and quietly withdrawn read alike.
-Since 2026-12-23 `sighting_posting` indexes `sighting(posting_id)` (D47, built, not
-deployed); the measure was left as it is.
+Since 2026-12-23 `sighting_posting` indexes `sighting(posting_id)` (D47, built
+2026-12-23, deployed 2026-12-24); the measure was left as it is.
 
 Three limits, written down rather than fixed:
 
@@ -1984,8 +1984,8 @@ R4 (`boundary.py:334-361`) notes when new postings lack a field the source alway
   change (`boundary.py:379-407`): 14.6 s for a whole run on a copy with 40 sources and
   724,076 sightings, and it grows with the table. The operator saw the figure and chose to
   build it as planned, on every poll. Since 2026-12-23 the `sighting_posting` index
-  answers its grouping (D47, built, not deployed): 0.72 s instead of 3.59 s for the 38
-  sources of a run, on a copy with 795,970 sightings.
+  answers its grouping (D47, built 2026-12-23, deployed 2026-12-24): 0.72 s instead of
+  3.59 s for the 38 sources of a run, on a copy with 795,970 sightings.
 - **Two ways to skip the read are provably identical in result and not built:** when
   fewer fresh items come than the minimum, and when every field is present on some fresh
   item.
@@ -2735,7 +2735,7 @@ run and never reported on a later one:
 In each the digest counts the posting on the SEEDED line, as history. The one platform
 change on record, in sequence, falls in the same hole: D49.
 
-### D47 — Rebuilding a recent run's digest scans `sighting` once for every posting it first saw **recorded 2026-12-23, road (a) built 2026-12-23, not deployed**
+### D47 — Rebuilding a recent run's digest scans `sighting` once for every posting it first saw **recorded 2026-12-23, road (a) built 2026-12-23, deployed 2026-12-24**
 
 `report_for` (`vedetta/digest/rebuild.py:107`) finds the platform of each posting the
 run first saw with one query per posting (`rebuild.py:126-133`), `WHERE g.posting_id = ?
@@ -2816,7 +2816,7 @@ Three roads, none chosen:
 - (c) Leave it. Only commands asked for by hand pay, they finish correctly, and the
   slowest run of that copy took two minutes. It grows with the table. Ranked low.
 
-Built 2026-12-23, not deployed: road (a). `SCHEMA` creates `sighting_posting` on
+Built 2026-12-23, deployed 2026-12-24: road (a). `SCHEMA` creates `sighting_posting` on
 `sighting(posting_id)`, beside the table (`vedetta/db.py:189-193`), and `connect` builds
 it on the first open of a database that lacks it; `MIGRATIONS` is untouched. The lookup in
 `report_for` now reads `ORDER BY g.id` (`rebuild.py:128-133`): the platform of the
@@ -2890,6 +2890,32 @@ moment chosen for them, as the review's tables were on 2026-12-21: one writing c
 right after the deploy, away from a run, such as `vedetta digest --list`, which builds them
 and then uses them.
 
+Deployed on 2026-12-24, and built in production that way. After the deployment the
+production database still had 45 objects and neither index: nothing had opened it
+through `connect`, and starting the interface, `/health` and `vedetta check` do not. The
+first writing open was one `vedetta digest --list` run by hand right after the
+deployment, away from the daily run: it returned in 6.46 s, the build included, and then
+the database had 47 objects, both indexes among them, and its file had grown from
+494,923,776 to 504,901,632 bytes (2.0%). How long the build alone took is not measured,
+and nor is a rebuild (`vedetta digest --run N`) on the production database; D48 gives the
+listing before and after. `/health`, read shortly afterwards, still answered 45 objects,
+its integrity check 109 s old: the object count is taken inside that check and is as old
+as it (`vedetta/web/health.py:11-14`), and an ok check is reused for up to 15 minutes
+(`health.py:67`) before the probe that notices refreshes it in the background
+(`health.py:36-37`).
+
+In the interface's container the command needs both paths, as
+`vedetta --root /data --config-dir /data/config digest --list`. The image's entry point
+passes them to `vedetta` (`Dockerfile:25`), but that container runs `vedetta-web`, which
+takes its paths from the environment (`vedetta/web/app.py:43-44`, set at
+`Dockerfile:23`); `vedetta` takes its paths only from its options, and `--root` defaults
+to the working directory (`vedetta/cli.py:1284`), `/app` in the image (`Dockerfile:7`).
+Run there without them, `vedetta digest --list` looked for the database under
+`/app/runtime`, the default `runtime/vedetta.db` under that root (`vedetta/config.py:50`),
+and failed on the container's read-only file system when `connect` went to create that
+directory (`vedetta/db.py:404`), writing nothing. The sources runbook says so beside its
+note on deploying (section 3.1).
+
 On the production host, on 2026-12-23, on a scratch copy of its database (104 finished
 runs, 25,175 postings, 870,452 sightings), inside the deployed image (SQLite 3.46.1) and
 with nothing else using the file, the two indexes were built three times:
@@ -2903,7 +2929,7 @@ most after for 20 postings first seen on run 104, with the same platforms; `EXPL
 PLAN` read `SCAN g` before and `SEARCH g USING INDEX ... (posting_id=?)` after. `PRAGMA
 quick_check` said `ok` afterwards. D48 gives the counts.
 
-### D48 — `vedetta digest --list` reads `posting` once for every run to count its postings **recorded 2026-12-23, built 2026-12-23, not deployed; the seeded counts open**
+### D48 — `vedetta digest --list` reads `posting` once for every run to count its postings **recorded 2026-12-23, built 2026-12-23, deployed 2026-12-24; the seeded counts open**
 
 `status.finished_runs` (`vedetta/digest/status.py:39`) counts, for every finished run, the
 postings it first saw and the workable ones, with two subqueries on `posting` keyed by
@@ -2938,7 +2964,7 @@ COVERING INDEX ... (first_seen_run=?)` and `SEARCH p USING INDEX ...
 0.56 s instead of 1.98 s, with the same rows. What remains is the seeded counts. The
 other road is to leave it: a minute, on a command asked for by hand.
 
-Built 2026-12-23 with D47's road (a), not deployed: `posting_first_seen` on
+Built 2026-12-23 with D47's road (a), deployed 2026-12-24: `posting_first_seen` on
 `posting(first_seen_run)`, beside the table (`vedetta/db.py:138-139`), built by the same
 first `connect` and with the same upgrade note (D47). On the same copy `EXPLAIN QUERY
 PLAN` now reads `SEARCH p USING COVERING INDEX posting_first_seen (first_seen_run=?)` for
@@ -2954,6 +2980,15 @@ and `SEARCH p USING INDEX ... (first_seen_run=?)` after. Still open: the seeded 
 which are most of what remains and were not timed there; a whole `vedetta digest --list`
 with the index, not timed there either; and the production database itself, in use, where
 the statement took about 57 s and which does not have the index.
+
+Deployed 2026-12-24, and built in production by one `vedetta digest --list` run by hand
+(D47). On the production database that listing took 6.46 s, the build of both indexes
+included, and a second one 4.6 s, with the same output byte for byte: 105 finished runs,
+90 sent, 7 nothing to report, 6 NEVER REPORTED and 2 seeded, by design. On 2026-12-23,
+before the indexes, the statement alone took about 57 s there and `finished_runs` whole
+about 62 s. Of the three things left open above, the whole listing with the index, on
+the production database, is now measured; the seeded counts were not timed apart, and
+how much of the 4.6 s they take is not measured.
 
 ### D49 — A source added to an employer already watched seeds everything it lists, including what was published while the old source was failing **open, measured 2026-12-23, recorded 2026-12-24, not built**
 

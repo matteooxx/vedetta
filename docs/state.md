@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-24 (thirty-first revision — D46's roads measured on scratch copies and D49 recorded, nothing built: production still runs `96128dc`, and the two indexes for D47 and D48 are built, not deployed; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
+**Last updated:** 2026-12-24 (thirty-second revision — the deployment of 2026-12-24: production runs `fc0148e`, and the two indexes for D47 and D48 are deployed and built in its database; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -8,7 +8,7 @@
 is published** at `github.com/matteooxx/vedetta` under MIT. It is now in operation,
 and the work ahead is breadth (more adapters) and tuning (the rule file), not design.
 
-**In production since 2026-12-23:** `96128dc`. On 2026-12-09, `c18f2bf` was deployed in
+**In production since 2026-12-24:** `fc0148e`. On 2026-12-09, `c18f2bf` was deployed in
 three stages - D19, then D15 with per-source identification, then the adapter boundary
 branch - with no schema change (changelog, 2026-12-09). Every change in the list below
 is deployed, and so is the run lock that lasts a long run, which came after it; the
@@ -26,14 +26,17 @@ empty; and a failed first poll no longer counted as seeding, so its run is maile
 On 2026-12-23 one more followed, by the same procedure (changelog, 2026-12-23): a
 rebuilt digest files each posting of a past run as the run did, source by source, and
 `vedetta digest --list` and the API's `runs` count seeded postings by the same rule
-(D45). No schema change.
+(D45). No schema change. On 2026-12-24 one more followed, by the same procedure
+(changelog, 2026-12-24): the two indexes below, the only change in `SCHEMA`.
 
-**Built on 2026-12-23 and not deployed:** two indexes in `SCHEMA`, `sighting_posting` on
-`sighting(posting_id)` and `posting_first_seen` on `posting(first_seen_run)`, for the
-rebuild of a past run's digest and the counts of `vedetta digest --list` (D47's road (a),
-and D48; changelog, 2026-12-23). The first `connect` after a deploy builds them; D47 says
-which process that is and what the others see meanwhile. Production at `96128dc` does not
-have them.
+**Built on 2026-12-23, deployed on 2026-12-24:** two indexes in `SCHEMA`,
+`sighting_posting` on `sighting(posting_id)` and `posting_first_seen` on
+`posting(first_seen_run)`, for the rebuild of a past run's digest and the counts of
+`vedetta digest --list` (D47's road (a), and D48; changelog, 2026-12-23). The first
+`connect` after a deploy builds them; D47 says which process that is and what the others
+see meanwhile. In production that was one `vedetta digest --list` run by hand right after
+the deployment, away from the daily run: the database went from 45 objects to 47, and the
+listing from about a minute on 2026-12-23 to 4.6 s once they were built (D48).
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 

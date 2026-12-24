@@ -1937,3 +1937,51 @@ scratch copies and measured; none is chosen, and both entries stay open.
 `docs/sources-runbook.md` now tells whoever adds a source to an employer already watched
 what its first poll keeps out of the digest and how to read it by hand. No code, test or
 deployment changed; production still runs `96128dc`.
+
+## 2026-12-24 — deployed: two indexes, for the lookups by posting and by run, at `fc0148e`
+
+Deployed on 2026-12-24 between 07:47 and 08:03 UTC, moving production from `96128dc` to
+`fc0148e`, by the same staged procedure as the deployments of 2026-12-18 to 2026-12-23:
+a file system snapshot and a rollback image taken first; the suite run inside the new
+image, 2583 passed, 1 skipped, 4 xfailed; the interface recreated on the new image;
+`/health` ok; and `vedetta check`, read-only, ok, with 45 objects. It finished by itself.
+One merge went in: the entry "two indexes, for the lookups by posting and by run"
+(`fc0148e`, pull request 24). The schema gained the two indexes and nothing else; no
+column changed. Before the deployment, on a copy of the production database of
+2026-12-15 (37 objects, an older schema), `vedetta check` read it without the indexes,
+one `vedetta digest --list` built them, with the rest that older schema lacked, in
+0.93 s, listing included, and brought it to 47 objects, and `vedetta check` was ok
+afterwards.
+
+The indexes came at a moment chosen for them, as backlog D47 advises, not with whichever
+connection came first. After the deployment the production database still had 45
+objects and neither index: starting the interface, `/health` and `vedetta check` do not
+open it for writing. The first writing open was one `vedetta digest --list` run by hand
+right after, away from the daily run. It returned in 6.46 s, the build included; then
+the database had 47 objects, `posting_first_seen` and `sighting_posting` among them, and
+its file had grown from 494,923,776 to 504,901,632 bytes (2.0%). A second `vedetta digest
+--list` took 4.6 s, with the same output byte for byte; on 2026-12-23, before the
+indexes, the statement of its two counts alone took about 57 s on the production
+database and `finished_runs` whole about 62 s (backlog D48). The listing showed 105
+finished runs: 90 sent, 7 nothing to report, 6 NEVER REPORTED and 2 seeded, by design.
+`vedetta check`, read-only, afterwards: ok, 47 objects, `quick_check` ok. `/health`, read
+about 20 s after that, still answered 45 objects, its integrity check 109 s old: it
+counts the objects inside the check it reuses, so the count is as old as that check.
+
+In the interface's container a command run by hand needs `--root /data --config-dir
+/data/config`, which the image's entry point gives `vedetta` and that container, running
+`vedetta-web`, does not: run without them, `vedetta digest --list` looked for the
+database under the image's working directory and failed on the read-only file system,
+writing nothing. Backlog D47 and the sources runbook, section 3.1, say why.
+
+The deployment came after the hour of the daily run, 05:00 UTC; the first daily run on
+this code is the one due at 05:00 UTC on 2026-12-25. Not measured on the production
+database: how long the build of the two indexes alone took, inside the 6.46 s, and a
+rebuild of a past run's digest (`vedetta digest --run N`).
+
+Still open, unchanged by this deployment: the seeded counts of D48, and D45, D46 and D49
+as their entries say.
+
+The entry "two indexes, for the lookups by posting and by run" says "Not deployed" and is
+left as it was written; the living documents (`state.md`, `data-model.md` and the
+backlog's D47 and D48, with their status markers) now say deployed 2026-12-24.
