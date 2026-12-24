@@ -91,7 +91,7 @@ count of runs, not a diagnosis: still polled every run.</p>
 <p class="small">These employers have no confirmed route. They are listed so the gap is
 visible &mdash; leaving them out would look exactly like having nothing to report.</p>
 <table>
-  <thead><tr><th>Employer</th><th>Careers page</th></tr></thead>
+  <thead><tr><th>Employer</th><th>Careers page</th><th>Open postings</th><th>Last seen</th><th>Last polled</th><th>Gap</th></tr></thead>
   <tbody>
   {# An employer with no careers page recorded used to get a link anyway:
      `<a href="">—</a>`, whose empty href resolves to this very page and whose whole
@@ -104,7 +104,11 @@ visible &mdash; leaving them out would look exactly like having nothing to repor
       <td class="small">
         {%- if u.careers_url %}<a href="{{ u.careers_url }}" rel="noopener">{{ u.careers_url }}</a>
         {%- else %}<span class="muted">No careers page recorded</span>
-        {%- endif %}</td></tr>
+        {%- endif %}</td>
+      <td>{% if u.open_postings %}<a href="{{ url_for('postings', employer=[u.key], scope='all') }}">{{ u.open_postings }}</a>{% else %}0{% endif %}</td>
+      <td class="small">{{ u.last_seen or '—' }}</td>
+      <td class="small">{{ u.last_polled or '—' }}</td>
+      <td class="small">{{ u.gap }}</td></tr>
   {% endfor %}
   </tbody>
 </table>

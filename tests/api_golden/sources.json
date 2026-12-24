@@ -183,7 +183,12 @@
   "unwatched": [
     {
       "careers_url": "https://nowhere-works.invalid/jobs",
-      "display_name": "Nowhere Works"
+      "display_name": "Nowhere Works",
+      "gap": "never confirmed",
+      "key": "nowhere-works",
+      "last_polled": null,
+      "last_seen": null,
+      "open_postings": 0
     }
   ]
 }

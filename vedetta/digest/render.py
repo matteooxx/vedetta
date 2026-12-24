@@ -68,6 +68,24 @@ def subject(report: dict, prefix: str = "Vedetta") -> str:
     return f"{prefix}{late}: " + ", ".join(bits)
 
 
+def _unwatched_detail(row: dict) -> str:
+    """One short line under a not-watched employer: what is still counted, and why.
+
+    Rows from older reports carry only the name and the careers page; they get the
+    gap alone.
+    """
+    gap = row.get("gap")
+    n = row.get("open_postings")
+    if n is None:
+        return gap or ""
+    if not n:
+        return f"no open postings - {gap}" if gap else "no open postings"
+    seen = f", last seen {row['last_seen']}" if row.get("last_seen") else ""
+    noun = "posting" if n == 1 else "postings"
+    tail = f" - {gap}" if gap else ""
+    return f"{n} open {noun} still counted{seen}{tail}"
+
+
 def render_text(report: dict, config=None) -> str:
     lines: list[str] = []
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -253,6 +271,9 @@ def render_text(report: dict, config=None) -> str:
         for row in report["unwatched"]:
             url = f" - {row['careers_url']}" if row.get("careers_url") else ""
             lines.append(f"  {row['display_name']}{url}")
+            detail = _unwatched_detail(row)
+            if detail:
+                lines.append(f"      {detail}")
         lines.append("  (listed so the gap is visible; absence here would look like silence)")
 
     lines.append("")

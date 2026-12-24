@@ -1443,3 +1443,10 @@ def test_a_missing_database_is_database_missing_for_the_second_half(env, tmp_pat
         answer = reads.config_check(missing, env.config, name, candidates[name])
         assert answer["would_save"] is True and answer["effect"]["kind"] == name
     assert not (tmp_path / "nowhere").exists()
+
+
+def test_sources_unwatched_rows_carry_the_report_fields(db):
+    (row,) = reads.sources(db)["unwatched"]
+    assert set(row) == {"key", "display_name", "careers_url", "open_postings",
+                        "last_seen", "last_polled", "gap"}
+    assert row["gap"] == "never confirmed" and row["open_postings"] == 0

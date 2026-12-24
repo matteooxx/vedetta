@@ -208,7 +208,7 @@ file's name after `config-check` adds that file's `effect`.
 | --- | --- |
 | `runs` | `data`: `runs`, `next_before`; `runs`: `id`, `started_at`, `finished_at`, `state`, `trigger`, `seeding`, `error`, `digest`, `polls`, `first_seen`, `workable` |
 | `run` | `data`: `snapshot`, `polls`; `snapshot`: `run_id`, `state`, `started_at`, `finished_at`, `heartbeat_at`, `trigger`, `error`, `sources_total`, `sources_done`, `outcomes`, `current`, `events`, `seconds`; `polls`: `source_id`, `employer`, `platform`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
-| `sources` | `data`: `sources`, `unwatched`, `silent_after`; `sources`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `unwatched`: `display_name`, `careers_url` |
+| `sources` | `data`: `sources`, `unwatched`, `silent_after`; `sources`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `unwatched`: `key`, `display_name`, `careers_url`, `open_postings`, `last_seen`, `last_polled`, `gap` |
 | `source` | `data`: `source`, `polls`; `source`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `polls`: `run_id`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
 | `postings` | `data`: `selection`, `postings`, `total`, `next_before`; `selection`: `scope`, `state`, `q`, `employer`, `place`, `label`, `triage`, `skill`, `mode`, `age`, `unseen`; `postings`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing` |
 | `posting` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`; `posting`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing`; `triage`: `state`, `note`, `decided_at`; `triage_events`: `state`, `note`, `at`, `source`; `sightings`: `run_id`, `source_id`, `platform`, `platform_key`; `text_origin`: `origin`, `stored_at`, `length` |
@@ -255,7 +255,11 @@ What the keys hold, where the table does not say:
   `last_poll` is `{run_id, outcome, http_status, item_count, duration_ms, error, note}`,
   or `null` for a source never polled. `params` holds the stored parameters, `{}` when
   there are none. `unwatched` is `run.unwatched`: the enabled employers with no enabled,
-  verified source.
+  verified source. Each row also says what the gap leaves behind: `open_postings`
+  (those with `closed_run` empty), `last_seen` (the date the newest run to have seen one
+  of them started, or `null`), `last_polled` (the date of the latest poll of any of its
+  sources, or `null`) and `gap` (`route switched off` when a source is verified but
+  disabled, `never confirmed` otherwise).
 - **`source ID [--polls N]`.** `polls` is the source's latest polls, newest first.
 - **`postings`.** The selection fields are `scope`, `state`, `q`, `employer`, `place`,
   `label`, `triage`, `skill`, `mode`, `age` and `unseen`, those of the web interface
