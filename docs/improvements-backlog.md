@@ -1020,6 +1020,21 @@ posting list filtered by that employer. The counts are unchanged and no posting 
 closed: the hole described here remains. A digest rebuilt for a past run still has an
 empty list. The `NOT WATCHED` text is now asserted in `tests/test_unwatched_report.py`.)*
 
+*(2026-12-24: this hole is to be closed in general on the write side, by the
+rule recorded in
+[ADR-0022](decisions/ADR-0022-no-route-postings-are-ended.md). A scheduled run
+would end the open postings of an enabled employer that has no enabled, verified
+source, after a wait, label them as ended for no route and never as closed, and
+restore them when a route comes back or the rule is switched off. The state is
+this: ADR-0022 is proposed, nothing is built, and the three values still await
+the operator's written acceptance in the record. They are 28 noticed
+scheduled-run dates, a limit of 750 postings in one run, all or nothing, and
+employers switched off as a whole staying out. So the hole remains. Three shapes
+stay unfixed, as the record declares them: employers switched off as a whole;
+sources removed from the watchlist file, which stay enabled and are polled; and
+sources that are enabled and verified but silent, refused or failing, which close
+nothing.)*
+
 #### The adapter, written 2026-12-07
 
 `vedetta/adapters/ashby.py`, registered with one import and one entry. It serves the
