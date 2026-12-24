@@ -1918,3 +1918,22 @@ more objects: the golden file of the API's `check` moved from 42 to 44. Tests:
 `tests/test_migrate_existing_db.py`, `tests/test_index_use.py`, mutants in
 `tests/mutations/schema_indexes.toml`. Suite 2572 to 2579 passed, 5 skipped, 4 xfailed.
 Not deployed.
+
+## 2026-12-24 — D46's three roads measured on scratch copies, and D49 recorded: nothing built
+
+Backlog D46 now records what each of its three roads did when built on a scratch copy and
+run against its cases on 2026-12-23: which cases each closes, its size, and the price
+measured, including two things the entry had wrong. The order of SOURCE HEALTH already
+differs between a live and a rebuilt digest today, and road (c) moves an append in memory,
+not a write. It also records the same hole across runs, which none of the three closes: an
+established source that fails, answers short, defers the posting, serves it without a
+title, or lists it later.
+
+D49 is new: a source added to an employer already watched seeds everything it lists,
+including what was published while its old source was failing. The one case on record,
+on the copy of the production database of 2026-12-15, is 128 postings seeded on run 91,
+2 of them workable and named by no digest. Three rules that cross runs were built on
+scratch copies and measured; none is chosen, and both entries stay open.
+`docs/sources-runbook.md` now tells whoever adds a source to an employer already watched
+what its first poll keeps out of the digest and how to read it by hand. No code, test or
+deployment changed; production still runs `96128dc`.
