@@ -196,5 +196,7 @@ def report_for(conn, config, run_id: int) -> dict:
         # Not recoverable, and said so rather than guessed. See the module docstring.
         "closed": 0,
         "sources": len(polls),
+        # Empty on purpose: the not-watched list describes the database as it is now,
+        # and the current state (routes, open postings) would be wrong for a past run.
         "unwatched": [],
     }

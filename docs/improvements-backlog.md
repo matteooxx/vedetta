@@ -1012,6 +1012,14 @@ and `vedetta check` (`db.check`) reports no source count at all, so a source dis
 after being verified is in neither. No test asserts the `NOT WATCHED` text; the two
 that mention `unwatched` pass it empty.
 
+*(2026-12-24: the report now carries the two things listed above as missing. Each
+`unwatched` row has `open_postings`, `last_seen`, `last_polled` and `gap` (`route
+switched off` or `never confirmed`), the digest's `NOT WATCHED` lines and the
+dashboard's "Not watched" table show them, and the dashboard's count links to the
+posting list filtered by that employer. The counts are unchanged and no posting is
+closed: the hole described here remains. A digest rebuilt for a past run still has an
+empty list. The `NOT WATCHED` text is now asserted in `tests/test_unwatched_report.py`.)*
+
 #### The adapter, written 2026-12-07
 
 `vedetta/adapters/ashby.py`, registered with one import and one entry. It serves the

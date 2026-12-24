@@ -66,14 +66,40 @@ def verified_sources(conn) -> list[dict]:
     return [source_dict(r) for r in rows]
 
 
+GAP_SWITCHED_OFF = "route switched off"
+GAP_NEVER_CONFIRMED = "never confirmed"
+
+
 def unwatched(conn) -> list[dict]:
     """Employers with no usable route.
 
     Reported in the digest. An employer we cannot watch must appear as 'unwatched',
     never as 'nothing new'.
+
+    Each row says what the gap leaves behind, without changing any count: its
+    ``open_postings`` (``closed_run IS NULL``, exactly as every other view counts
+    them), ``last_seen`` (the date the newest run to have seen one of them started,
+    None if there are none), ``last_polled`` (the date of the latest poll of any of
+    its sources, None if none was ever polled) and ``gap``: "route switched off" when
+    a source is verified but disabled, "never confirmed" otherwise. One query.
     """
     rows = conn.execute(
-        """SELECT e.display_name, e.careers_url
+        """SELECT e.key AS key, e.display_name, e.careers_url,
+                  (SELECT count(*) FROM posting p
+                    WHERE p.employer_id = e.id AND p.closed_run IS NULL)
+                    AS open_postings,
+                  (SELECT substr(r.started_at, 1, 10) FROM run r
+                    WHERE r.id = (SELECT max(p.last_seen_run) FROM posting p
+                                   WHERE p.employer_id = e.id
+                                     AND p.closed_run IS NULL)) AS last_seen,
+                  (SELECT substr(max(r.started_at), 1, 10)
+                     FROM source_poll sp
+                     JOIN source s ON s.id = sp.source_id
+                     JOIN run r ON r.id = sp.run_id
+                    WHERE s.employer_id = e.id) AS last_polled,
+                  EXISTS (SELECT 1 FROM source s
+                           WHERE s.employer_id = e.id AND s.enabled = 0
+                             AND s.verified_on IS NOT NULL) AS switched_off
            FROM employer e
            WHERE e.enabled = 1
              AND NOT EXISTS (
@@ -82,7 +108,12 @@ def unwatched(conn) -> list[dict]:
                  AND s.verified_on IS NOT NULL)
            ORDER BY e.display_name"""
     ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["gap"] = GAP_SWITCHED_OFF if d.pop("switched_off") else GAP_NEVER_CONFIRMED
+        out.append(d)
+    return out
 
 
 # A source is silent once its last SILENT_AFTER polls hold no `ok` and no `partial`

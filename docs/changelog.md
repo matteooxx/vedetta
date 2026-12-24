@@ -1985,3 +1985,7 @@ as their entries say.
 The entry "two indexes, for the lookups by posting and by run" says "Not deployed" and is
 left as it was written; the living documents (`state.md`, `data-model.md` and the
 backlog's D47 and D48, with their status markers) now say deployed 2026-12-24.
+- 2026-12-24 — The not-watched report is honest about what it leaves behind: each
+  `run.unwatched` row (digest `NOT WATCHED`, dashboard "Not watched", the `sources`
+  API verb) now carries `open_postings`, `last_seen`, `last_polled` and `gap`. No
+  count and no row changed; the open postings stay open (backlog D15).
