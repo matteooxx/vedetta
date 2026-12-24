@@ -37,10 +37,12 @@
 > attempt. The sentence above is left as it was written: it was true of P4, and a record
 > that is rewritten each time it goes stale is no record.
 >
-> **And since 2026-12-23, built and not deployed, 44: 19 tables, 23 indexes and 2
+> **And since 2026-12-23, deployed 2026-12-24, 44: 19 tables, 23 indexes and 2
 > triggers**, counted the same way. The two new objects are the indexes
 > `posting_first_seen` on `posting(first_seen_run)` and `sighting_posting` on
-> `sighting(posting_id)` (backlog D47 and D48).
+> `sighting(posting_id)` (backlog D47 and D48). The production database, read-only on
+> 2026-12-24, counted 45 objects after the deployment and 47 once the first writing open
+> had built the two: three more than the shipped schema, before and after.
 >
 > The event storming below needed no revision, which is the part worth noticing: the
 > sixteen domain events in time order survived implementation unchanged.
@@ -331,7 +333,7 @@ as of 2026-12-08 (commit `c3482da`). Some arrived by `MIGRATIONS`
   (workable, closed_run, id)` and `sighting_key (source_id, platform_key)`, and one on
   each later table (`run_event_run`, `posting_place_place`, `place_meta_parent`,
   `place_meta_canon`, `posting_skill_term`, `triage_event_posting`); since 2026-12-23,
-  built and not deployed, also `posting_first_seen (first_seen_run)` and
+  deployed 2026-12-24, also `posting_first_seen (first_seen_run)` and
   `sighting_posting (posting_id)`. Every foreign key
   cascades on delete except the four on `posting` that point at a run or at another
   posting: `first_seen_run`, `last_seen_run`, `closed_run` and `dup_of`. Three columns

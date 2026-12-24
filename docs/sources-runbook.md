@@ -373,6 +373,14 @@ both containers while no run is in progress, and start none until both are up: t
 version before judges a lock by its start and deletes any lock when it ends, so a mixed
 pair can run two runs at once or stop a long run.
 
+**A command run by hand in the interface's container** needs `--root /data --config-dir
+/data/config`, as in `vedetta --root /data --config-dir /data/config digest --list`. The
+image's entry point gives them to `vedetta` (`Dockerfile:25`), but that container runs
+`vedetta-web`, and `vedetta` does not read the environment the interface reads: without
+`--root` it takes the working directory, where there is no database, and on 2026-12-24
+`vedetta digest --list` failed there on the read-only file system, writing nothing
+(backlog D47).
+
 For a source that only needs configuration (404, a pattern), the cycle is: edit the
 watchlist, section 2.3, section 2.4.
 
