@@ -9,7 +9,8 @@ in the digest is one `no_route_notice` row. Both tables are created by `db.SCHEM
 
 This module holds the read side: who qualifies (`off_route`), how long each has been
 waiting and whether it is due (`status`), the test for "ended by this rule"
-(`ended_clause`), and the settings switch (`switched_on`).
+(`ended_clause`), and the settings switch (`switched_on`). It also holds the restore
+step (`restore`), which reopens what the rule still holds once a route is back.
 
 The tables exist only once a writing open (`db.connect`) has run on the database: a
 read-only reader can meet a database without them, so every reader here checks
@@ -193,6 +194,65 @@ def status(conn, run_id: int | None = None) -> dict:
         "wait_days": WAIT_DAYS,
         "limit": LIMIT,
     }
+
+
+# The employers the run polls: those with a source that `run.verified_sources` reads,
+# by the same condition. Stated here rather than imported, because `run` imports this
+# module.
+_POLLING_SELECTION = """p.employer_id IN (
+  SELECT s.employer_id FROM source s JOIN employer e ON e.id = s.employer_id
+  WHERE s.enabled = 1 AND e.enabled = 1 AND s.verified_on IS NOT NULL
+)"""
+
+
+def restore(conn, run_id: int, everything: bool) -> list[dict]:
+    """The restore step, run before the polls of every run: reopen the postings this
+    rule still holds ended, for the employers back in the polling selection, or, with
+    `everything` (the switch off), for every employer.
+
+    Each reopened posting gets one `restored` event of run `run_id`, with `why`
+    'route back' or 'rule switched off'; then `_reopen` clears its `closed_run`, and
+    one commit at the end makes both stand. Nothing is committed before that commit,
+    so a caller that rolls back after an error undoes everything the step began. An
+    error is not caught here. `first_seen_run` and `last_seen_run` are kept.
+
+    Returns one row per employer with at least one reopened posting (keys
+    `RESTORED_KEYS`), ordered by `display_name`, with `posting_ids` in id order. With
+    nothing to reopen it answers [] and writes nothing; so it does without
+    `no_route_event`, where `ended_clause` holds no posting.
+    """
+    selection = "1 = 1" if everything else _POLLING_SELECTION
+    held = _dicts(conn.execute(
+        f"""SELECT p.id AS posting_id, p.employer_id AS employer_id,
+                   e.display_name AS display_name
+            FROM posting p JOIN employer e ON e.id = p.employer_id
+            WHERE {ended_clause(conn, "p")}
+              AND {selection}
+            ORDER BY e.display_name, p.employer_id, p.id"""))
+    if not held:
+        return []
+    why = "rule switched off" if everything else "route back"
+    conn.executemany(
+        """INSERT INTO no_route_event (run_id, posting_id, employer_id, kind, why)
+           VALUES (?, ?, ?, 'restored', ?)""",
+        [(run_id, row["posting_id"], row["employer_id"], why) for row in held])
+    _reopen(conn, [row["posting_id"] for row in held])
+    conn.commit()
+    answer: dict[int, dict] = {}
+    for row in held:
+        values = answer.setdefault(row["employer_id"], {
+            "employer_id": row["employer_id"], "display_name": row["display_name"],
+            "restored": 0, "why": why, "posting_ids": []})
+        values["restored"] += 1
+        values["posting_ids"].append(row["posting_id"])
+    return [{key: values[key] for key in RESTORED_KEYS} for values in answer.values()]
+
+
+def _reopen(conn, posting_ids: list[int]) -> None:
+    """Clear `closed_run` on `posting_ids`; no commit. A seam of its own, so that a
+    test can make the restore step fail half way."""
+    conn.executemany("UPDATE posting SET closed_run = NULL WHERE id = ?",
+                     [(posting_id,) for posting_id in posting_ids])
 
 
 def switched_on(config) -> bool:

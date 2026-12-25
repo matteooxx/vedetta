@@ -806,3 +806,285 @@ def test_pending_dates_and_order_are_those_of_unwatched(conn):
         assert dates == expected[row["key"]], row["key"]
         assert dates == (unwatched[row["key"]]["last_seen"],
                          unwatched[row["key"]]["last_polled"]), row["key"]
+
+
+# ===================================================================================
+# The restore step, noroute.restore: before the polls of every run, reopen the postings
+# the rule still holds, for the employers back in the polling selection (switch on) or
+# for all of them (switch off).
+
+
+def _ended_by_rule(conn, employer_id: int, seen_run: int, ended_run: int,
+                   title: str) -> int:
+    """A posting the rule ended in `ended_run`: closed there, with its `ended` event."""
+    posting = _posting(conn, employer_id, seen_run, closed_run=ended_run, title=title)
+    _event(conn, ended_run, posting, employer_id)
+    return posting
+
+
+def _closed_runs(conn, posting_ids) -> dict:
+    return {posting: conn.execute("SELECT closed_run FROM posting WHERE id = ?",
+                                  (posting,)).fetchone()[0]
+            for posting in posting_ids}
+
+
+def _restored_events(conn) -> list[tuple]:
+    """Every `restored` event, as (run_id, posting_id, employer_id, why, anchor_run,
+    run_days), in posting order."""
+    return [tuple(r) for r in conn.execute(
+        """SELECT run_id, posting_id, employer_id, why, anchor_run, run_days
+           FROM no_route_event WHERE kind = 'restored' ORDER BY posting_id, id""")]
+
+
+def _other_postings(conn, seen_run: int, count: int = 10) -> None:
+    """Postings of a disabled employer nobody restores, so that the ids of postings
+    and of employers made after them never coincide."""
+    filler = _employer(conn, "filler", enabled=0)
+    for n in range(count):
+        _posting(conn, filler, seen_run, title=f"Other {n}")
+
+
+def _employer_with(conn, key: str, employer_enabled: int = 1, source_enabled: int = 1,
+                   verified: bool = True) -> int:
+    """An employer with one source of the given state."""
+    employer = _employer(conn, key, enabled=employer_enabled)
+    _source(conn, employer, enabled=source_enabled, verified=verified)
+    return employer
+
+
+def test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection(conn):
+    """The rule ended one posting of each of five employers. Since then one employer has
+    an enabled, verified source again; the others are each short of one condition of
+    the polling selection (employer disabled, source disabled, source never confirmed),
+    or still have no source at all. Only the first gets its posting back."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    _other_postings(conn, seen)
+    back = _employer_with(conn, "back")
+    employer_off = _employer_with(conn, "employer-off", employer_enabled=0)
+    source_off = _employer_with(conn, "source-off", source_enabled=0)
+    unverified = _employer_with(conn, "unverified", verified=False)
+    no_source = _employer(conn, "no-source")
+    postings = {employer: _ended_by_rule(conn, employer, seen, ended_run, f"Ended {employer}")
+                for employer in (back, employer_off, source_off, unverified, no_source)}
+    this_run = _run(conn, 31, state="running")
+
+    answer = noroute.restore(conn, this_run, everything=False)
+
+    assert answer == [{"employer_id": back, "display_name": "Employer back", "restored": 1,
+                       "why": "route back", "posting_ids": [postings[back]]}]
+    closed = _closed_runs(conn, postings.values())
+    assert closed == {posting: None if employer == back else ended_run
+                      for employer, posting in postings.items()}
+    assert _restored_events(conn) == [(this_run, postings[back], back, "route back",
+                                       None, None)]
+    assert _held(conn) == sorted(p for e, p in postings.items() if e != back)
+
+
+def test_t24_restore_reopens_only_rows_the_rule_still_holds(conn):
+    """The employer is back in the polling selection. Of its closed postings only the
+    one the rule still holds is reopened: not one the rule ended and the ordinary rule
+    closed again in a later run, not one the ordinary rule closed in the very run in
+    which the rule ended another, and not one closed by the ordinary rule alone. An
+    open posting gets no event. Its first and last sightings are kept."""
+    employer = _employer_with(conn, "back")
+    seen = _run(conn, 0)
+    later_seen = _run(conn, 1)
+    ended_run = _run(conn, 30)
+    ordinary = _run(conn, 31)
+    held = _ended_by_rule(conn, employer, seen, ended_run, "Held")
+    conn.execute("UPDATE posting SET last_seen_run = ? WHERE id = ?", (later_seen, held))
+    conn.commit()
+    closed_again = _ended_by_rule(conn, employer, seen, ended_run, "Closed again")
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (ordinary, closed_again))
+    conn.commit()
+    same_run = _posting(conn, employer, seen, closed_run=ended_run, title="Same run")
+    plain = _posting(conn, employer, seen, closed_run=ordinary, title="Ordinary")
+    open_ = _posting(conn, employer, seen, title="Open")
+    this_run = _run(conn, 32, state="running")
+
+    answer = noroute.restore(conn, this_run, everything=False)
+
+    assert [(r["employer_id"], r["restored"], r["posting_ids"]) for r in answer] == \
+        [(employer, 1, [held])]
+    assert _closed_runs(conn, [held, closed_again, same_run, plain, open_]) == {
+        held: None, closed_again: ordinary, same_run: ended_run, plain: ordinary,
+        open_: None}
+    assert _restored_events(conn) == [(this_run, held, employer, "route back", None, None)]
+    assert tuple(conn.execute(
+        "SELECT first_seen_run, last_seen_run FROM posting WHERE id = ?",
+        (held,)).fetchone()) == (seen, later_seen)
+
+
+def test_t19_restore_with_the_switch_off_reopens_every_held_row(conn):
+    """With the switch off every posting the rule holds comes back, whatever its
+    employer's route: no source, a disabled employer, a route back. A posting closed by
+    the ordinary rule stays closed."""
+    seen = _run(conn, 0)
+    later_seen = _run(conn, 1)
+    ended_run = _run(conn, 30)
+    _other_postings(conn, seen)
+    no_source = _employer(conn, "no-source")
+    employer_off = _employer_with(conn, "employer-off", employer_enabled=0)
+    back = _employer_with(conn, "back")
+    held = [_ended_by_rule(conn, employer, seen, ended_run, f"Held {employer}")
+            for employer in (no_source, employer_off, back)]
+    conn.execute("UPDATE posting SET last_seen_run = ? WHERE id = ?", (later_seen, held[0]))
+    conn.commit()
+    plain = _posting(conn, no_source, seen, closed_run=ended_run, title="Ordinary")
+    this_run = _run(conn, 31, state="running")
+
+    answer = noroute.restore(conn, this_run, everything=True)
+
+    assert sorted(p for r in answer for p in r["posting_ids"]) == held
+    assert {r["why"] for r in answer} == {"rule switched off"}
+    assert _closed_runs(conn, [*held, plain]) == {**{p: None for p in held},
+                                                  plain: ended_run}
+    assert _restored_events(conn) == [
+        (this_run, posting, employer, "rule switched off", None, None)
+        for posting, employer in zip(held, (no_source, employer_off, back))]
+    assert _held(conn) == []
+    assert tuple(conn.execute(
+        "SELECT first_seen_run, last_seen_run FROM posting WHERE id = ?",
+        (held[0],)).fetchone()) == (seen, later_seen)
+
+
+def test_restore_answers_one_row_per_employer_in_name_order(conn):
+    """Two employers back, inserted in the reverse of their name order, with two and
+    three held postings: one row each, with the recorded keys, the count, and the
+    posting ids in id order."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    b = _employer_with(conn, "b")
+    a = _employer_with(conn, "a")
+    b_postings = [_ended_by_rule(conn, b, seen, ended_run, f"b{n}") for n in range(2)]
+    a_postings = [_ended_by_rule(conn, a, seen, ended_run, f"a{n}") for n in range(3)]
+    this_run = _run(conn, 31, state="running")
+
+    answer = noroute.restore(conn, this_run, everything=False)
+
+    assert [tuple(row) for row in answer] == [noroute.RESTORED_KEYS] * 2
+    assert answer == [
+        {"employer_id": a, "display_name": "Employer a", "restored": 3,
+         "why": "route back", "posting_ids": a_postings},
+        {"employer_id": b, "display_name": "Employer b", "restored": 2,
+         "why": "route back", "posting_ids": b_postings},
+    ]
+    assert len(_restored_events(conn)) == 5
+
+
+def test_a_second_restore_restores_nothing(conn, monkeypatch):
+    """A reopened posting is no longer held, so the next run's restore finds nothing,
+    writes nothing, does not call `_reopen` and opens no write at all."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    employer = _employer_with(conn, "back")
+    _ended_by_rule(conn, employer, seen, ended_run, "Held")
+    assert len(noroute.restore(conn, _run(conn, 31), everything=False)) == 1
+    events = _restored_events(conn)
+    changes = conn.total_changes
+
+    def no_reopen(connection, posting_ids):
+        raise AssertionError(f"_reopen called with {posting_ids!r}")
+
+    monkeypatch.setattr(noroute, "_reopen", no_reopen)
+    assert noroute.restore(conn, _run(conn, 32, state="running"), everything=True) == []
+    assert _restored_events(conn) == events
+    assert conn.total_changes == changes + 1     # the run row inserted above, nothing else
+    assert not conn.in_transaction
+
+
+def test_restore_commits_once_at_its_end(conn):
+    """After `restore` returns, a rollback on the same connection undoes nothing."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    employer = _employer_with(conn, "back")
+    held = _ended_by_rule(conn, employer, seen, ended_run, "Held")
+    this_run = _run(conn, 31, state="running")
+
+    noroute.restore(conn, this_run, everything=False)
+    conn.rollback()
+
+    assert _closed_runs(conn, [held]) == {held: None}
+    assert _restored_events(conn) == [(this_run, held, employer, "route back", None, None)]
+
+
+def test_restore_inserts_the_events_then_reopens_and_commits_nothing_before(conn,
+                                                                             monkeypatch):
+    """`_reopen` is called once the `restored` events are inserted and before any
+    commit: when it raises, `restore` lets the error out, and the caller's rollback
+    leaves no `restored` event and every posting still held."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    employer = _employer_with(conn, "back")
+    held = [_ended_by_rule(conn, employer, seen, ended_run, f"Held {n}") for n in range(2)]
+    this_run = _run(conn, 31, state="running")
+    seen_by_reopen = {}
+
+    def failing_reopen(connection, posting_ids):
+        seen_by_reopen["events"] = _restored_events(connection)
+        seen_by_reopen["held"] = _held(connection)
+        seen_by_reopen["posting_ids"] = sorted(posting_ids)
+        raise RuntimeError("reopen failed half way")
+
+    monkeypatch.setattr(noroute, "_reopen", failing_reopen)
+    with pytest.raises(RuntimeError, match="reopen failed half way"):
+        noroute.restore(conn, this_run, everything=False)
+    assert seen_by_reopen == {
+        "events": [(this_run, posting, employer, "route back", None, None)
+                   for posting in held],
+        "held": held,
+        "posting_ids": held,
+    }
+    conn.rollback()
+
+    assert _restored_events(conn) == []
+    assert _held(conn) == held
+    assert _closed_runs(conn, held) == {posting: ended_run for posting in held}
+
+
+def test_restore_without_the_event_table_restores_nothing(tmp_path):
+    """A database without `no_route_event` (no writing open since the deployment): the
+    rule never ended anything, so there is nothing to restore, and no error."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.executescript(_schema_without_no_route())
+        conn.executescript("""
+            INSERT INTO employer (id, key, display_name) VALUES (1, 'a', 'Employer a');
+            INSERT INTO source (id, employer_id, platform, identifier, verified_on, enabled)
+              VALUES (1, 1, 'greenhouse', 'a.example.invalid', '2026-08-01', 1);
+            INSERT INTO run (id, started_at, trigger, state)
+              VALUES (1, '2026-09-01T05:00:00+00:00', 'schedule', 'finished');
+            INSERT INTO run (id, started_at, trigger, state)
+              VALUES (2, '2026-09-02T05:00:00+00:00', 'schedule', 'running');
+            INSERT INTO posting (id, employer_id, title, title_norm, first_seen_run,
+                                 last_seen_run, closed_run)
+              VALUES (1, 1, 'Engineer', 'engineer', 1, 1, 1);
+        """)
+        conn.commit()
+        assert noroute.restore(conn, 2, everything=False) == []
+        assert noroute.restore(conn, 2, everything=True) == []
+        assert conn.execute("SELECT closed_run FROM posting WHERE id = 1").fetchone()[0] == 1
+        assert not conn.in_transaction
+    finally:
+        conn.close()
+
+
+def test_restore_orders_employers_of_one_name_by_id(conn):
+    """Two employers back under the same display name: a row each, the older first."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    first = _employer_with(conn, "same-1")
+    second = _employer_with(conn, "same-2")
+    conn.execute("UPDATE employer SET display_name = 'Employer same' WHERE id IN (?, ?)",
+                 (first, second))
+    conn.commit()
+    _ended_by_rule(conn, second, seen, ended_run, "Second's")
+    _ended_by_rule(conn, first, seen, ended_run, "First's")
+
+    answer = noroute.restore(conn, _run(conn, 31, state="running"), everything=False)
+
+    assert [(r["employer_id"], r["display_name"], r["restored"]) for r in answer] == \
+        [(first, "Employer same", 1), (second, "Employer same", 1)]

@@ -317,3 +317,387 @@ new = 'ORDER BY e.display_name DESC, e.id'
 kills = [
     "tests/test_no_route.py::test_pending_dates_and_order_are_those_of_unwatched",
 ]
+
+[[mutant]]
+id = "NR31"
+why = "T24: with the switch on, every held row is reopened, not only the polling selection's"
+file = "vedetta/noroute.py"
+old = 'else _POLLING_SELECTION'
+new = 'else "1 = 1"'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+]
+
+[[mutant]]
+id = "NR32"
+why = "T24: with the switch on, the events say 'rule switched off' instead of 'route back'"
+file = "vedetta/noroute.py"
+old = 'else "route back"'
+new = 'else "rule switched off"'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+    "tests/test_no_route.py::test_restore_commits_once_at_its_end",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR33"
+why = "T24: the polling selection drops 'source enabled', so a switched-off route counts as back"
+file = "vedetta/noroute.py"
+old = 'WHERE s.enabled = 1 AND e.enabled = 1 AND'
+new = 'WHERE e.enabled = 1 AND'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+]
+
+[[mutant]]
+id = "NR34"
+why = "T24: the polling selection drops 'employer enabled', so a disabled employer counts as back"
+file = "vedetta/noroute.py"
+old = 's.enabled = 1 AND e.enabled = 1 AND s.verified_on'
+new = 's.enabled = 1 AND s.verified_on'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+]
+
+[[mutant]]
+id = "NR35"
+why = "T24: the polling selection drops 'source verified', so a route nobody confirmed counts as back"
+file = "vedetta/noroute.py"
+old = 'AND e.enabled = 1 AND s.verified_on IS NOT NULL'
+new = 'AND e.enabled = 1'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+]
+
+[[mutant]]
+id = "NR36"
+why = "T24: the polling selection reads 'employer enabled' from any employer, not the source's"
+file = "vedetta/noroute.py"
+old = 'JOIN employer e ON e.id = s.employer_id'
+new = 'JOIN employer e ON e.id = s.employer_id OR 1 = 1'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+]
+
+[[mutant]]
+id = "NR37"
+why = "T24: the polling selection holds for every employer, whose source it is or not"
+file = "vedetta/noroute.py"
+old = "p.employer_id IN (\n  SELECT s.employer_id"
+new = "p.employer_id + 0 > 0 OR p.employer_id IN (\n  SELECT s.employer_id"
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_restore_without_the_event_table_restores_nothing",
+]
+
+[[mutant]]
+id = "NR38"
+why = "T24: 'still held' becomes 'closed', so rows the ordinary rule closed are reopened too"
+file = "vedetta/noroute.py"
+old = 'WHERE {ended_clause(conn, "p")}'
+new = 'WHERE p.closed_run IS NOT NULL'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_restore_without_the_event_table_restores_nothing",
+]
+
+[[mutant]]
+id = "NR39"
+why = "T19: with the switch off nothing is reopened"
+file = "vedetta/noroute.py"
+old = 'selection = "1 = 1" if everything'
+new = 'selection = "0" if everything'
+kills = [
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+]
+
+[[mutant]]
+id = "NR40"
+why = "T19: with the switch off only the polling selection is reopened"
+file = "vedetta/noroute.py"
+old = 'selection = "1 = 1" if everything else _POLLING_SELECTION'
+new = 'selection = _POLLING_SELECTION'
+kills = [
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+]
+
+[[mutant]]
+id = "NR41"
+why = "T19: with the switch off, the events say 'route back' instead of 'rule switched off'"
+file = "vedetta/noroute.py"
+old = 'why = "rule switched off" if'
+new = 'why = "route back" if'
+kills = [
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+]
+
+[[mutant]]
+id = "NR42"
+why = "T19/T24: the reason is chosen the wrong way round"
+file = "vedetta/noroute.py"
+old = 'why = "rule switched off" if everything'
+new = 'why = "rule switched off" if not everything'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+    "tests/test_no_route.py::test_restore_commits_once_at_its_end",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR43"
+why = "restore: the inserted event is of kind 'ended', not 'restored'"
+file = "vedetta/noroute.py"
+old = "VALUES (?, ?, ?, 'restored', ?)"
+new = "VALUES (?, ?, ?, 'ended', ?)"
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+    "tests/test_no_route.py::test_restore_commits_once_at_its_end",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR44"
+why = "restore: the event carries another run's id"
+file = "vedetta/noroute.py"
+old = '[(run_id, row["posting_id"]'
+new = '[(run_id - 1, row["posting_id"]'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_restore_commits_once_at_its_end",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR45"
+why = "restore: the event's employer_id is the posting's id"
+file = "vedetta/noroute.py"
+old = 'row["employer_id"], why) for row in held]'
+new = 'row["posting_id"], why) for row in held]'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR46"
+why = "restore: the event's posting_id is the employer's id"
+file = "vedetta/noroute.py"
+old = '[(run_id, row["posting_id"], row["employer_id"]'
+new = '[(run_id, row["employer_id"], row["employer_id"]'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR47"
+why = "restore: the rows are never reopened"
+file = "vedetta/noroute.py"
+old = "    _reopen(conn, [row[\"posting_id\"] for row in held])\n"
+new = ''
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_a_second_restore_restores_nothing",
+    "tests/test_no_route.py::test_restore_commits_once_at_its_end",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR48"
+why = "restore: no commit at its end, so a rollback after it undoes the restore"
+file = "vedetta/noroute.py"
+old = "    _reopen(conn, [row[\"posting_id\"] for row in held])\n    conn.commit()\n"
+new = "    _reopen(conn, [row[\"posting_id\"] for row in held])\n"
+kills = [
+    "tests/test_no_route.py::test_restore_commits_once_at_its_end",
+]
+
+[[mutant]]
+id = "NR49"
+why = "restore: a commit before the rows are reopened, so a failing reopen leaves events behind"
+file = "vedetta/noroute.py"
+old = "    _reopen(conn, [row[\"posting_id\"] for row in held])\n"
+new = "    conn.commit()\n    _reopen(conn, [row[\"posting_id\"] for row in held])\n"
+kills = [
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR50"
+why = "restore: the rows are reopened before the events are inserted"
+file = "vedetta/noroute.py"
+old = "    conn.executemany(\n        \"\"\"INSERT INTO no_route_event (run_id, posting_id, employer_id, kind, why)\n           VALUES (?, ?, ?, 'restored', ?)\"\"\",\n        [(run_id, row[\"posting_id\"], row[\"employer_id\"], why) for row in held])\n    _reopen(conn, [row[\"posting_id\"] for row in held])\n"
+new = "    _reopen(conn, [row[\"posting_id\"] for row in held])\n    conn.executemany(\n        \"\"\"INSERT INTO no_route_event (run_id, posting_id, employer_id, kind, why)\n           VALUES (?, ?, ?, 'restored', ?)\"\"\",\n        [(run_id, row[\"posting_id\"], row[\"employer_id\"], why) for row in held])\n"
+kills = [
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR51"
+why = "restore: with nothing held it still calls _reopen and commits"
+file = "vedetta/noroute.py"
+old = "    if not held:\n        return []\n"
+new = ''
+kills = [
+    "tests/test_no_route.py::test_a_second_restore_restores_nothing",
+    "tests/test_no_route.py::test_restore_without_the_event_table_restores_nothing",
+]
+
+[[mutant]]
+id = "NR52"
+why = "_reopen: closed_run is left as it was"
+file = "vedetta/noroute.py"
+old = 'SET closed_run = NULL WHERE id = ?'
+new = 'SET closed_run = closed_run WHERE id = ?'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_a_second_restore_restores_nothing",
+    "tests/test_no_route.py::test_restore_commits_once_at_its_end",
+]
+
+[[mutant]]
+id = "NR53"
+why = "_reopen: last_seen_run is rewritten"
+file = "vedetta/noroute.py"
+old = 'SET closed_run = NULL WHERE id = ?'
+new = 'SET closed_run = NULL, last_seen_run = closed_run WHERE id = ?'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+]
+
+[[mutant]]
+id = "NR54"
+why = "_reopen: first_seen_run is rewritten"
+file = "vedetta/noroute.py"
+old = 'SET closed_run = NULL WHERE id = ?'
+new = 'SET closed_run = NULL, first_seen_run = closed_run WHERE id = ?'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+]
+
+[[mutant]]
+id = "NR55"
+why = "_reopen: only the first posting is reopened"
+file = "vedetta/noroute.py"
+old = '[(posting_id,) for posting_id in posting_ids]'
+new = '[(posting_id,) for posting_id in posting_ids[:1]]'
+kills = [
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+]
+
+[[mutant]]
+id = "NR56"
+why = "restore: the employers come in reverse name order"
+file = "vedetta/noroute.py"
+old = 'ORDER BY e.display_name, p.employer_id, p.id'
+new = 'ORDER BY e.display_name DESC, p.employer_id, p.id'
+kills = [
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+]
+
+[[mutant]]
+id = "NR57"
+why = "restore: employers of one name come newest first"
+file = "vedetta/noroute.py"
+old = 'ORDER BY e.display_name, p.employer_id, p.id'
+new = 'ORDER BY e.display_name, p.employer_id DESC, p.id'
+kills = [
+    "tests/test_no_route.py::test_restore_orders_employers_of_one_name_by_id",
+]
+
+[[mutant]]
+id = "NR58"
+why = "restore: posting_ids come in reverse id order"
+file = "vedetta/noroute.py"
+old = 'ORDER BY e.display_name, p.employer_id, p.id'
+new = 'ORDER BY e.display_name, p.employer_id, p.id DESC'
+kills = [
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+]
+
+[[mutant]]
+id = "NR59"
+why = "restore: the display name is read from the employer whose id is the posting's"
+file = "vedetta/noroute.py"
+old = 'FROM posting p JOIN employer e ON e.id = p.employer_id'
+new = 'FROM posting p JOIN employer e ON e.id = p.id'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+    "tests/test_no_route.py::test_restore_inserts_the_events_then_reopens_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR60"
+why = "restore: the answer's count starts at 1"
+file = "vedetta/noroute.py"
+old = '"restored": 0, "why"'
+new = '"restored": 1, "why"'
+kills = [
+    "tests/test_no_route.py::test_t24_restore_with_the_switch_on_reopens_only_the_polling_selection",
+    "tests/test_no_route.py::test_t24_restore_reopens_only_rows_the_rule_still_holds",
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+]
+
+[[mutant]]
+id = "NR61"
+why = "restore: the answer's count is not summed"
+file = "vedetta/noroute.py"
+old = 'values["restored"] += 1'
+new = 'values["restored"] = 1'
+kills = [
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+]
+
+[[mutant]]
+id = "NR62"
+why = "restore: the answer always says 'route back'"
+file = "vedetta/noroute.py"
+old = '"restored": 0, "why": why,'
+new = '"restored": 0, "why": "route back",'
+kills = [
+    "tests/test_no_route.py::test_t19_restore_with_the_switch_off_reopens_every_held_row",
+]
+
+[[mutant]]
+id = "NR63"
+why = "restore: the answer keeps only the last posting id of each employer"
+file = "vedetta/noroute.py"
+old = 'values["posting_ids"].append(row["posting_id"])'
+new = 'values["posting_ids"][:] = [row["posting_id"]]'
+kills = [
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+]
+
+[[mutant]]
+id = "NR64"
+why = "restore: the answer groups by a name prefix, not by employer"
+file = "vedetta/noroute.py"
+old = 'answer.setdefault(row["employer_id"]'
+new = 'answer.setdefault(row["display_name"][:8]'
+kills = [
+    "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
+]
