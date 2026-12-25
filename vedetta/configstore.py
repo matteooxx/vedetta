@@ -171,6 +171,8 @@ KNOWN_KEYS = {
         "discovery.headless_browser",
         "ai_worker", "ai_worker.url",
         "saved_views", "saved_views[].name", "saved_views[].query",
+        # The no-route rule's switch (ADR-0022), read by noroute.switched_on.
+        "no_route", "no_route.enabled",
         # Declared in the example and read by nothing yet - the tracker import is
         # backlog item C4. Listed so the shipped example validates, and listed HERE
         # rather than silently tolerated so that whoever implements C4 finds it.
@@ -545,6 +547,15 @@ def _validate_settings(doc: dict) -> None:
         for severity, value in weights.items():
             if not isinstance(value, int):
                 raise ConfigError(f"ranking weight '{severity}' must be a whole number")
+
+    # A null `enabled` would read as false and switch the rule off, so only a real
+    # boolean is accepted (ADR-0022).
+    no_route = doc.get("no_route")
+    if no_route is not None:
+        if not isinstance(no_route, dict):
+            raise ConfigError("'no_route' must be a mapping")
+        if "enabled" in no_route and not isinstance(no_route["enabled"], bool):
+            raise ConfigError("'no_route.enabled' must be true or false")
 
 
 # ------------------------------------------------------------------------- writing

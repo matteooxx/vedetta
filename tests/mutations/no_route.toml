@@ -3553,3 +3553,90 @@ kills = [
     "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
     "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
 ]
+
+[[mutant]]
+id = "NR331"
+why = "T19: the switch always reads on, so `no_route.enabled: false` switches nothing off"
+file = "vedetta/noroute.py"
+old = '.get("enabled", True))'
+new = '.get("enabled", True)) or True'
+kills = [
+    "tests/test_no_route.py::test_switched_on_reads_no_route_enabled_and_defaults_to_true",
+    "tests/test_no_route.py::test_t19_a_saved_enabled_false_loaded_by_the_real_loader_switches_the_rule_off",
+    "tests/test_no_route.py::test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing",
+]
+
+[[mutant]]
+id = "NR332"
+why = "T19: an unknown key under no_route is whitelisted, so it saves and does nothing"
+file = "vedetta/configstore.py"
+old = '"no_route.enabled",'
+new = '"no_route.enabled", "no_route.wait_days",'
+kills = [
+    "tests/test_no_route.py::test_t19_an_unknown_key_under_no_route_is_refused_and_named",
+    "tests/test_no_route.py::test_t19_config_check_settings_answers_the_switch_and_its_refusals",
+]
+
+[[mutant]]
+id = "NR333"
+why = "T19: a null no_route block is checked as if it were a value, and refused"
+file = "vedetta/configstore.py"
+old = 'if no_route is not None:'
+new = 'if True:'
+kills = [
+    "tests/test_no_route.py::test_t19_a_settings_file_with_the_switch_is_accepted[null]",
+]
+
+[[mutant]]
+id = "NR334"
+why = "T19: no_route that is not a mapping is no longer refused"
+file = "vedetta/configstore.py"
+old = 'not isinstance(no_route, dict)'
+new = 'False'
+kills = [
+    "tests/test_no_route.py::test_t19_no_route_that_is_not_a_mapping_is_refused[true]",
+    "tests/test_no_route.py::test_t19_no_route_that_is_not_a_mapping_is_refused[off]",
+    "tests/test_no_route.py::test_t19_no_route_that_is_not_a_mapping_is_refused[string]",
+    "tests/test_no_route.py::test_t19_no_route_that_is_not_a_mapping_is_refused[list]",
+    "tests/test_no_route.py::test_t19_no_route_that_is_not_a_mapping_is_refused[number]",
+    "tests/test_no_route.py::test_t19_the_save_path_refuses_what_validate_refuses_and_keeps_the_file",
+]
+
+[[mutant]]
+id = "NR335"
+why = "T19: `enabled` is read even when absent, so an empty no_route mapping raises"
+file = "vedetta/configstore.py"
+old = '"enabled" in no_route and '
+new = ''
+kills = [
+    "tests/test_no_route.py::test_t19_a_settings_file_with_the_switch_is_accepted[empty]",
+]
+
+[[mutant]]
+id = "NR336"
+why = "T19: no_route.enabled that is not a boolean is no longer refused"
+file = "vedetta/configstore.py"
+old = 'not isinstance(no_route["enabled"], bool)'
+new = 'False'
+kills = [
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[string-false]",
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[string-true]",
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[zero]",
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[one]",
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[null]",
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[string]",
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[list]",
+    "tests/test_no_route.py::test_t19_the_save_path_refuses_what_validate_refuses_and_keeps_the_file",
+    "tests/test_no_route.py::test_t19_config_check_settings_answers_the_switch_and_its_refusals",
+]
+
+[[mutant]]
+id = "NR337"
+why = "T19: a whole number passes for a boolean, so `enabled: 0` saves and switches the rule off"
+file = "vedetta/configstore.py"
+old = 'no_route["enabled"], bool)'
+new = 'no_route["enabled"], int)'
+kills = [
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[zero]",
+    "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[one]",
+]

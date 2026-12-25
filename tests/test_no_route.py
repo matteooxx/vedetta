@@ -3327,3 +3327,149 @@ def test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures(
 
     assert (rows["a"]["appeared"], rows["a"]["closed"], rows["a"]["net"]) == (4, 2, 2)
     assert (rows["b"]["appeared"], rows["b"]["closed"], rows["b"]["net"]) == (3, 2, 1)
+
+
+# --- T19: the switch in the settings file ----------------------------------------------
+#
+# The run-level and module-level halves of T19 are above (the restore and close-out
+# steps, the run, the dashboard). Here: what the settings file accepts and refuses under
+# `no_route`, through `configstore.validate`, the save path and `config-check settings`;
+# the digest of a scheduled run with the switch off; and a settings file that saves with
+# `enabled: false`, loaded by the real loader, switching the rule off.
+
+# The unknown key the refusal below uses; the whitelist mutant adds exactly this key.
+UNKNOWN_NO_ROUTE_KEY = "no_route.wait_days"
+
+NOT_A_MAPPING = "'no_route' must be a mapping"
+NOT_A_BOOLEAN = "'no_route.enabled' must be true or false"
+
+
+def _settings_text(block: str) -> str:
+    """The shipped settings example with `block` appended."""
+    example = Path(__file__).resolve().parent.parent / "config" / "settings.example.yaml"
+    return example.read_text(encoding="utf-8") + "\n" + block
+
+
+def _refusal(block: str) -> str:
+    from vedetta import configstore
+    with pytest.raises(configstore.ConfigError) as caught:
+        configstore.validate("settings", _settings_text(block))
+    return str(caught.value)
+
+
+@pytest.mark.parametrize("block, enabled", [
+    ("no_route:\n  enabled: true\n", True),
+    ("no_route:\n  enabled: false\n", False),
+    ("no_route: {}\n", None),
+    ("no_route:\n", None),
+], ids=["on", "off", "empty", "null"])
+def test_t19_a_settings_file_with_the_switch_is_accepted(block, enabled):
+    from vedetta import configstore
+    doc = configstore.validate("settings", _settings_text(block))
+    assert "no_route" in doc
+    assert (doc["no_route"] or {}).get("enabled") is enabled
+
+
+def test_t19_an_unknown_key_under_no_route_is_refused_and_named():
+    message = _refusal("no_route:\n  enabled: false\n  wait_days: 10\n")
+    assert message.startswith("nothing in this program reads these keys")
+    listed = [line.strip() for line in message.splitlines() if line.startswith("  ")]
+    assert [line.split("  - ")[0] for line in listed] == [UNKNOWN_NO_ROUTE_KEY]
+
+
+@pytest.mark.parametrize("value", ["true", "off", "'false'", "[true]", "7"],
+                         ids=["true", "off", "string", "list", "number"])
+def test_t19_no_route_that_is_not_a_mapping_is_refused(value):
+    assert _refusal(f"no_route: {value}\n") == NOT_A_MAPPING
+
+
+@pytest.mark.parametrize("value", ["'false'", "'true'", "0", "1", "null", "no_route",
+                                   "[false]"],
+                         ids=["string-false", "string-true", "zero", "one", "null",
+                              "string", "list"])
+def test_t19_no_route_enabled_that_is_not_a_boolean_is_refused(value):
+    assert _refusal(f"no_route:\n  enabled: {value}\n") == NOT_A_BOOLEAN
+
+
+def test_t19_the_save_path_refuses_what_validate_refuses_and_keeps_the_file(tmp_path):
+    from vedetta import configstore
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    good = _settings_text("no_route:\n  enabled: false\n")
+    configstore.save(config_dir, "settings", good, None)
+    for block, expected in (("no_route:\n  enabled: 'false'\n", NOT_A_BOOLEAN),
+                            ("no_route: false\n", NOT_A_MAPPING)):
+        with pytest.raises(configstore.ConfigError) as caught:
+            configstore.save(config_dir, "settings", _settings_text(block), None)
+        assert str(caught.value) == expected
+    assert (config_dir / "settings.yaml").read_text(encoding="utf-8") == good
+
+
+def test_t19_config_check_settings_answers_the_switch_and_its_refusals(tmp_path,
+                                                                        offline_config):
+    """The API verb `config-check settings`: the switch turned off would save, and is
+    the one change; a string for `enabled` and an unknown key would not, with the
+    reason."""
+    database = tmp_path / "absent.db"
+    off = reads.config_check(database, offline_config, "settings",
+                             _settings_text("no_route:\n  enabled: false\n"))
+    assert (off["would_save"], off["error"]) == (True, None)
+    assert off["effect"]["changes"] == [
+        {"key": "no_route.enabled", "was": None, "now": False}]
+    text = reads.config_check(database, offline_config, "settings",
+                              _settings_text("no_route:\n  enabled: 'false'\n"))
+    assert (text["would_save"], text["error"], text["effect"]) == (
+        False, NOT_A_BOOLEAN, None)
+    unknown = reads.config_check(database, offline_config, "settings",
+                                 _settings_text("no_route:\n  wait_days: 10\n"))
+    assert unknown["would_save"] is False and unknown["effect"] is None
+    assert f"\n  {UNKNOWN_NO_ROUTE_KEY}" in unknown["error"]
+
+
+def test_t19_a_saved_enabled_false_loaded_by_the_real_loader_switches_the_rule_off(
+        tmp_path, offline_config):
+    from vedetta import configstore
+    loaded = config_mod.load(tmp_path, offline_config)
+    assert "no_route" not in loaded.settings
+    assert noroute.switched_on(loaded) is True
+    text = _settings_text("no_route:\n  enabled: false\n")
+    configstore.validate("settings", text)
+    (Path(offline_config) / "settings.yaml").write_text(text, encoding="utf-8")
+    loaded = config_mod.load(tmp_path, offline_config)
+    assert loaded.sources_used["settings"] == "settings.yaml"
+    assert noroute.switched_on(loaded) is False
+
+
+def test_t19_the_shipped_example_documents_the_switch_and_validates_uncommented():
+    from vedetta import configstore
+    example = (Path(__file__).resolve().parent.parent / "config"
+               / "settings.example.yaml").read_text(encoding="utf-8")
+    commented = "# no_route:\n#   enabled: true\n"
+    assert example.count(commented) == 1
+    assert "ADR-0022" in example
+    assert "no_route" not in configstore.validate("settings", example)
+    uncommented = example.replace(commented, "no_route:\n  enabled: true\n")
+    assert configstore.validate("settings", uncommented)["no_route"] == {"enabled": True}
+
+
+def test_t19_with_the_switch_off_the_digest_has_no_to_be_ended_block_and_no_day_one_bit(
+        conn, tmp_path, monkeypatch):
+    """Employers are pending and the postings without a route exceed the limit: with
+    the switch off the run's digest lists nothing to be ended and its subject has no
+    day-one bit. The same world with the switch on shows both."""
+    monkeypatch.setattr(noroute, "LIMIT", 2)
+    _waiting(conn, {"a": (2, 5), "b": (2, 3)})
+
+    _off_run, off = _scheduled(conn, tmp_path, enabled=False)
+
+    assert off["no_route"]["state"] == "off"
+    lines = render.render_text(off).splitlines()
+    assert not any(line.startswith("TO BE ENDED") for line in lines)
+    assert "without a route" not in render.subject(off)
+
+    _on_run, on = _scheduled(conn, tmp_path)
+
+    assert on["no_route"]["state"] == "acted"
+    lines = render.render_text(on).splitlines()
+    assert sum(line.startswith("TO BE ENDED") for line in lines) == 1
+    assert re.search(r", \d+ postings without a route$", render.subject(on))
