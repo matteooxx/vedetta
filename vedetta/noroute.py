@@ -9,8 +9,10 @@ in the digest is one `no_route_notice` row. Both tables are created by `db.SCHEM
 
 This module holds the read side: who qualifies (`off_route`), how long each has been
 waiting and whether it is due (`status`), the test for "ended by this rule"
-(`ended_clause`), and the settings switch (`switched_on`). It also holds the restore
-step (`restore`), which reopens what the rule still holds once a route is back.
+(`ended_clause`), and the settings switch (`switched_on`). It also holds the two steps
+of a run: the restore step (`restore`), which reopens what the rule still holds once a
+route is back, and the end step (`close_out`), which ends the due employers and writes
+the notices; and the answer of a run whose rule raised (`failed`).
 
 The tables exist only once a writing open (`db.connect`) has run on the database: a
 read-only reader can meet a database without them, so every reader here checks
@@ -258,3 +260,147 @@ def _reopen(conn, posting_ids: list[int]) -> None:
 def switched_on(config) -> bool:
     """`no_route.enabled` in the settings; true when absent (ADR-0022)."""
     return bool(((config.settings or {}).get("no_route") or {}).get("enabled", True))
+
+
+# The one cause an `ended` event records: disabled employers are not this rule's case,
+# so "employer switched off", which the table's comment also names, is never written.
+_WHY_ENDED = "no enabled and verified source"
+
+# The open postings of one employer: those the end step ends.
+_OPEN_POSTINGS = ("SELECT id FROM posting WHERE employer_id = :e AND closed_run IS NULL"
+                  " ORDER BY id")
+
+# The states in which the end step writes: notices in both, endings in `acted` only.
+_WRITING = ("held", "acted")
+
+
+def close_out(conn, run_id: int, restored: list[dict], act: bool, defer: bool) -> dict:
+    """The end step, run after the polls and `close_missing`: decide the run's state,
+    end the open postings of the due employers, write the notices. Answers
+    `report["no_route"]` (keys `REPORT_KEYS`).
+
+    `act` is the switch and `defer` is true when the run's digest will not be sent
+    (fully seeded, nothing new). The trigger is read from the run row. The first state
+    that applies is the run's: `off` (the switch is off), `not_scheduled` (a manual or
+    web run), `deferred`, `held` (the open postings of all due employers together are
+    more than `LIMIT`: all or nothing), else `acted`. Only `acted` ends postings; only
+    `held` and `acted` write notices, one per listed employer still holding open
+    postings after the endings, so none for an employer ended here.
+
+    Each ended posting gets one `ended` event (`anchor_run` the anchor, `run_days` the
+    count), then `closed_run = run_id`; then `_write_notices`; then one commit. Nothing
+    is committed before it, and an error is not caught here: the caller rolls back. A
+    state that writes nothing opens no transaction.
+
+    `restored` is the restore step's answer of this run; each row comes back with
+    `closed_again`, how many of its postings this run closed again. The pending rows
+    are the listed employers not ended, with `d`, the number the digest shows: the
+    count, plus 1 when the run writes a notice on a date not yet counted, at most
+    `WAIT_DAYS`. In state `off` nothing is listed and `without_route` is None.
+    """
+    trigger, today = conn.execute(
+        "SELECT trigger, substr(started_at, 1, 10) FROM run WHERE id = ?",
+        (run_id,)).fetchone()
+    values = {"state": "off", "ended": [],
+              "restored": _closed_again(conn, run_id, restored), "pending": [],
+              "held_total": 0, "without_route": None, "limit": LIMIT,
+              "wait_days": WAIT_DAYS, "failed_step": None, "error": None}
+    if act:
+        info = status(conn, run_id)
+        due_total = info["due_total"]
+        if trigger != "schedule":
+            state = "not_scheduled"
+        elif defer:
+            state = "deferred"
+        elif due_total > LIMIT:
+            state = "held"
+        else:
+            state = "acted"
+        ending = state == "acted"
+        rest = [row for row in info["pending"] if not (ending and row["due"])]
+        pending = []
+        for row in rest:
+            d = row["days"]
+            if state in _WRITING and not _dated(conn, row, run_id, today):
+                d += 1
+            values_row = {**row, "d": min(d, WAIT_DAYS)}
+            pending.append({key: values_row[key] for key in REPORT_PENDING_KEYS})
+        if ending:
+            values["ended"] = [_end(conn, run_id, row)
+                               for row in info["pending"] if row["due"]]
+        if state in _WRITING:
+            _write_notices(conn, run_id, rest)
+            conn.commit()
+        values.update(state=state, pending=pending, without_route=info["without_route"],
+                      held_total=due_total if state == "held" else 0)
+    return {key: values[key] for key in REPORT_KEYS}
+
+
+def _closed_again(conn, run_id: int, restored: list[dict]) -> list[dict]:
+    """The restored rows, each with `closed_again`: how many of its postings carry
+    `closed_run = run_id`."""
+    closed = {r[0] for r in conn.execute("SELECT id FROM posting WHERE closed_run = ?",
+                                         (run_id,))}
+    return [{**{key: row[key] for key in RESTORED_KEYS},
+             "closed_again": sum(1 for posting_id in row["posting_ids"]
+                                 if posting_id in closed)}
+            for row in restored]
+
+
+def _dated(conn, row: dict, run_id: int, today: str) -> bool:
+    """Whether the dates counted before `run_id` for the employer of `row` already
+    include `today`."""
+    sql = (_COUNT_HEAD + _COUNT_BEFORE + _COUNT_TAIL
+           + "\n  AND substr(r.started_at, 1, 10) = :today")
+    return conn.execute(sql, {"e": row["employer_id"], "anchor": row["anchor_run"],
+                              "this_run": run_id, "today": today}).fetchone()[0] > 0
+
+
+def _end(conn, run_id: int, row: dict) -> dict:
+    """End the open postings of the due employer of `row` (a `status` pending row): one
+    `ended` event each, then `closed_run = run_id`. No commit. Answers its `ended` row,
+    the triaged postings named in id order."""
+    employer_id = row["employer_id"]
+    posting_ids = [r[0] for r in conn.execute(_OPEN_POSTINGS, {"e": employer_id})]
+    chosen = set(posting_ids)
+    triaged = [{"title": title, "state": state} for posting_id, title, state in
+               conn.execute("""SELECT p.id, p.title, t.state
+                               FROM triage t JOIN posting p ON p.id = t.posting_id
+                               WHERE p.employer_id = ? ORDER BY p.id""", (employer_id,))
+               if posting_id in chosen]
+    conn.executemany(
+        """INSERT INTO no_route_event (run_id, posting_id, employer_id, kind, why,
+                                       anchor_run, run_days)
+           VALUES (?, ?, ?, 'ended', ?, ?, ?)""",
+        [(run_id, posting_id, employer_id, _WHY_ENDED, row["anchor_run"], row["days"])
+         for posting_id in posting_ids])
+    conn.execute("UPDATE posting SET closed_run = ?"
+                 " WHERE employer_id = ? AND closed_run IS NULL",
+                 (run_id, employer_id))
+    values = {"employer_id": employer_id, "display_name": row["display_name"],
+              "count": len(posting_ids), "last_seen": row["last_seen"],
+              "last_polled": row["last_polled"], "why": _WHY_ENDED, "triaged": triaged}
+    return {key: values[key] for key in ENDED_KEYS}
+
+
+def _write_notices(conn, run_id: int, rows: list[dict]) -> None:
+    """One `no_route_notice` of run `run_id` per `status` pending row in `rows`, with
+    its anchor and open count; no commit. A seam of its own, so that a test can make
+    the end step fail after the endings."""
+    conn.executemany(
+        """INSERT INTO no_route_notice (run_id, employer_id, anchor_run, open_count)
+           VALUES (?, ?, ?, ?)""",
+        [(run_id, row["employer_id"], row["anchor_run"], row["open_count"])
+         for row in rows])
+
+
+def failed(step: str, exc: BaseException, restored: list[dict]) -> dict:
+    """`report["no_route"]` of a run whose rule raised at `step` ('restore' or 'end'):
+    nothing ended or pending, the restore step's rows (if it completed) with
+    `closed_again` unknown, and the error. A plain dictionary that queries nothing, so
+    that it cannot raise in its turn."""
+    return {"state": "failed", "ended": [],
+            "restored": [{**row, "closed_again": None} for row in restored],
+            "pending": [], "held_total": 0, "without_route": None, "limit": LIMIT,
+            "wait_days": WAIT_DAYS, "failed_step": step,
+            "error": f"{type(exc).__name__}: {exc}"}

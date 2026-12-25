@@ -701,3 +701,893 @@ new = 'answer.setdefault(row["display_name"][:8]'
 kills = [
     "tests/test_no_route.py::test_restore_answers_one_row_per_employer_in_name_order",
 ]
+
+[[mutant]]
+id = "NR65"
+why = "T3: the trigger test negated, so a manual or web run ends and notices, and a scheduled one does not"
+file = "vedetta/noroute.py"
+old = "if trigger != \"schedule\":"
+new = "if trigger == \"schedule\":"
+kills = [
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[manual]",
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[web]",
+]
+
+[[mutant]]
+id = "NR66"
+why = "T8: the limit never applies, so six due postings over a limit of five are ended"
+file = "vedetta/noroute.py"
+old = "due_total > LIMIT"
+new = "False"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+    "tests/test_no_route.py::test_close_out_the_first_state_that_applies_wins[True-schedule-False-held]",
+]
+
+[[mutant]]
+id = "NR67"
+why = "T8: exactly the limit is already held"
+file = "vedetta/noroute.py"
+old = "due_total > LIMIT"
+new = "due_total >= LIMIT"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR68"
+why = "T12: ended_clause holds a posting for any ended event, after a restore and a later ordinary closure too"
+file = "vedetta/noroute.py"
+old = " AND x.run_id = {alias}.closed_run"
+new = ""
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR69"
+why = "T12: rows carrying dup_of are not ended"
+file = "vedetta/noroute.py"
+old = "WHERE employer_id = :e AND closed_run IS NULL"
+new = "WHERE employer_id = :e AND closed_run IS NULL AND dup_of IS NULL"
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR70"
+why = "T12: triaged rows are not ended"
+file = "vedetta/noroute.py"
+old = "WHERE employer_id = :e AND closed_run IS NULL"
+new = "WHERE employer_id = :e AND closed_run IS NULL AND id NOT IN (SELECT posting_id FROM triage)"
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR71"
+why = "T12: dup_of followed across employers, so another employer's duplicate of an ended original is ended too"
+file = "vedetta/noroute.py"
+old = "WHERE employer_id = :e AND closed_run IS NULL"
+new = "WHERE (employer_id = :e OR dup_of IN (SELECT id FROM posting WHERE employer_id = :e)) AND closed_run IS NULL"
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR72"
+why = "T9 at module level: the deferred state never applies, so a fully seeded run ends and notices"
+file = "vedetta/noroute.py"
+old = "if defer:"
+new = "if False:"
+kills = [
+    "tests/test_no_route.py::test_close_out_the_first_state_that_applies_wins[True-schedule-True-deferred]",
+    "tests/test_no_route.py::test_a_deferred_run_ends_nothing_and_the_next_run_that_mails_does",
+]
+
+[[mutant]]
+id = "NR73"
+why = "close_out: the switch ignored, so a run with the switch off ends and notices"
+file = "vedetta/noroute.py"
+old = "if act:"
+new = "if True:"
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR74"
+why = "close_out: the switch read backwards"
+file = "vedetta/noroute.py"
+old = "if act:"
+new = "if not act:"
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR75"
+why = "close_out: a run not scheduled is reported before the switch, so off loses to not_scheduled"
+file = "vedetta/noroute.py"
+old = "if act:"
+new = "if act or trigger != \"schedule\":"
+kills = [
+    "tests/test_no_route.py::test_close_out_the_first_state_that_applies_wins[False-manual-True-off]",
+]
+
+[[mutant]]
+id = "NR76"
+why = "close_out: the not_scheduled state misnamed"
+file = "vedetta/noroute.py"
+old = "state = \"not_scheduled\""
+new = "state = \"manual\""
+kills = [
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[manual]",
+]
+
+[[mutant]]
+id = "NR77"
+why = "close_out: the deferred state misnamed, and a deferred run is not recognised"
+file = "vedetta/noroute.py"
+old = "state = \"deferred\""
+new = "state = \"skipped\""
+kills = [
+    "tests/test_no_route.py::test_close_out_the_first_state_that_applies_wins[True-schedule-True-deferred]",
+    "tests/test_no_route.py::test_a_deferred_run_ends_nothing_and_the_next_run_that_mails_does",
+]
+
+[[mutant]]
+id = "NR78"
+why = "close_out: the held state misnamed, so a held run writes no notice and reports nothing held"
+file = "vedetta/noroute.py"
+old = "state = \"held\""
+new = "state = \"limit\""
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR79"
+why = "close_out: the acted state misnamed, so a run with nothing skipped ends nothing"
+file = "vedetta/noroute.py"
+old = "state = \"acted\""
+new = "state = \"done\""
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR80"
+why = "close_out: the off state misnamed"
+file = "vedetta/noroute.py"
+old = "\"state\": \"off\""
+new = "\"state\": \"of\""
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR81"
+why = "close_out: deferred decided before not_scheduled"
+file = "vedetta/noroute.py"
+old = "        if trigger != \"schedule\":\n            state = \"not_scheduled\"\n        elif defer:\n            state = \"deferred\"\n"
+new = "        if defer:\n            state = \"deferred\"\n        elif trigger != \"schedule\":\n            state = \"not_scheduled\"\n"
+kills = [
+    "tests/test_no_route.py::test_close_out_the_first_state_that_applies_wins[True-manual-True-not_scheduled]",
+]
+
+[[mutant]]
+id = "NR82"
+why = "close_out: held decided before deferred, so a fully seeded run over the limit writes notices"
+file = "vedetta/noroute.py"
+old = "        elif defer:\n            state = \"deferred\"\n        elif due_total > LIMIT:\n            state = \"held\"\n"
+new = "        elif due_total > LIMIT:\n            state = \"held\"\n        elif defer:\n            state = \"deferred\"\n"
+kills = [
+    "tests/test_no_route.py::test_close_out_the_first_state_that_applies_wins[True-schedule-True-deferred]",
+]
+
+[[mutant]]
+id = "NR83"
+why = "close_out: the limit compares every listed posting, due or not"
+file = "vedetta/noroute.py"
+old = "elif due_total > LIMIT:"
+new = "elif info[\"without_route\"] > LIMIT:"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR84"
+why = "close_out: the limit compares each due employer alone, not all of them together"
+file = "vedetta/noroute.py"
+old = "due_total = info[\"due_total\"]"
+new = "due_total = max([r[\"open_count\"] for r in info[\"pending\"] if r[\"due\"]] or [0])"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR85"
+why = "close_out: a held run ends the due employers"
+file = "vedetta/noroute.py"
+old = "ending = state == \"acted\""
+new = "ending = state in _WRITING"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR86"
+why = "close_out: every state ends the due employers"
+file = "vedetta/noroute.py"
+old = "ending = state == \"acted\""
+new = "ending = True"
+kills = [
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[manual]",
+    "tests/test_no_route.py::test_a_deferred_run_ends_nothing_and_the_next_run_that_mails_does",
+]
+
+[[mutant]]
+id = "NR87"
+why = "close_out: due employers dropped from the pending rows of a run that ends nothing"
+file = "vedetta/noroute.py"
+old = "if not (ending and row[\"due\"])"
+new = "if not row[\"due\"]"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[manual]",
+]
+
+[[mutant]]
+id = "NR88"
+why = "close_out: an acted run lists, and notices, the employers it ended"
+file = "vedetta/noroute.py"
+old = "if not (ending and row[\"due\"])"
+new = "if True"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR89"
+why = "close_out: a run that writes no notice still adds 1 to the digest number"
+file = "vedetta/noroute.py"
+old = "if state in _WRITING and not _dated"
+new = "if not _dated"
+kills = [
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[manual]",
+]
+
+[[mutant]]
+id = "NR90"
+why = "close_out: the digest number adds 1 even when the run's date is already counted"
+file = "vedetta/noroute.py"
+old = "if state in _WRITING and not _dated(conn, row, run_id, today):"
+new = "if state in _WRITING:"
+kills = [
+    "tests/test_no_route.py::test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4",
+]
+
+[[mutant]]
+id = "NR91"
+why = "close_out: the digest number never adds the run's own date"
+file = "vedetta/noroute.py"
+old = "                d += 1\n"
+new = "                d += 0\n"
+kills = [
+    "tests/test_no_route.py::test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4",
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR92"
+why = "close_out: the digest number is not capped at WAIT_DAYS"
+file = "vedetta/noroute.py"
+old = "\"d\": min(d, WAIT_DAYS)"
+new = "\"d\": d"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR93"
+why = "close_out: every earlier counted date taken for the run's own date"
+file = "vedetta/noroute.py"
+old = "+ \"\\n  AND substr(r.started_at, 1, 10) = :today\")"
+new = "+ \"\\n  AND substr(r.started_at, 1, 10) <= :today\")"
+kills = [
+    "tests/test_no_route.py::test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4",
+]
+
+[[mutant]]
+id = "NR94"
+why = "close_out: the run's date always taken as counted"
+file = "vedetta/noroute.py"
+old = ".fetchone()[0] > 0"
+new = ".fetchone()[0] >= 0"
+kills = [
+    "tests/test_no_route.py::test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4",
+]
+
+[[mutant]]
+id = "NR95"
+why = "close_out: dates noticed before the anchor counted for the run's own date"
+file = "vedetta/noroute.py"
+old = "\"anchor\": row[\"anchor_run\"],"
+new = "\"anchor\": 0,"
+kills = [
+    "tests/test_no_route.py::test_the_digest_number_counts_no_date_noticed_before_the_anchor",
+]
+
+[[mutant]]
+id = "NR96"
+why = "close_out: the run's date looked up for no employer"
+file = "vedetta/noroute.py"
+old = "return conn.execute(sql, {\"e\": row[\"employer_id\"]"
+new = "return conn.execute(sql, {\"e\": 0"
+kills = [
+    "tests/test_no_route.py::test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4",
+]
+
+[[mutant]]
+id = "NR97"
+why = "close_out: the run's date looked up as an empty string"
+file = "vedetta/noroute.py"
+old = "\"today\": today}"
+new = "\"today\": \"\"}"
+kills = [
+    "tests/test_no_route.py::test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4",
+]
+
+[[mutant]]
+id = "NR98"
+why = "close_out: the run's date read as a month"
+file = "vedetta/noroute.py"
+old = "\"SELECT trigger, substr(started_at, 1, 10) FROM run WHERE id = ?\""
+new = "\"SELECT trigger, substr(started_at, 1, 7) FROM run WHERE id = ?\""
+kills = [
+    "tests/test_no_route.py::test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4",
+]
+
+[[mutant]]
+id = "NR99"
+why = "close_out: the trigger not read from the run row, every run taken as scheduled"
+file = "vedetta/noroute.py"
+old = "\"SELECT trigger, substr(started_at, 1, 10) FROM run WHERE id = ?\""
+new = "\"SELECT 'schedule', substr(started_at, 1, 10) FROM run WHERE id = ?\""
+kills = [
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[manual]",
+]
+
+[[mutant]]
+id = "NR100"
+why = "close_out: the non-due employers ended instead of the due ones"
+file = "vedetta/noroute.py"
+old = "for row in info[\"pending\"] if row[\"due\"]]"
+new = "for row in info[\"pending\"] if not row[\"due\"]]"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR101"
+why = "close_out: the employers ended in the run are noticed too"
+file = "vedetta/noroute.py"
+old = "_write_notices(conn, run_id, rest)"
+new = "_write_notices(conn, run_id, info[\"pending\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR102"
+why = "close_out: no commit at its end, so a rollback after it undoes the step"
+file = "vedetta/noroute.py"
+old = "            _write_notices(conn, run_id, rest)\n            conn.commit()\n"
+new = "            _write_notices(conn, run_id, rest)\n"
+kills = [
+    "tests/test_no_route.py::test_close_out_commits_once_at_its_end",
+]
+
+[[mutant]]
+id = "NR103"
+why = "close_out: a commit before the notices, so a failing notice leaves the endings behind"
+file = "vedetta/noroute.py"
+old = "            _write_notices(conn, run_id, rest)\n            conn.commit()\n"
+new = "            conn.commit()\n            _write_notices(conn, run_id, rest)\n"
+kills = [
+    "tests/test_no_route.py::test_close_out_ends_first_then_writes_notices_and_commits_nothing_before",
+]
+
+[[mutant]]
+id = "NR104"
+why = "close_out: notices written in every state the switch allows, not_scheduled and deferred included"
+file = "vedetta/noroute.py"
+old = "        if state in _WRITING:\n            _write_notices"
+new = "        if True:\n            _write_notices"
+kills = [
+    "tests/test_no_route.py::test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing[manual]",
+    "tests/test_no_route.py::test_a_deferred_run_ends_nothing_and_the_next_run_that_mails_does",
+]
+
+[[mutant]]
+id = "NR105"
+why = "close_out: a held run writes no notice and adds no 1"
+file = "vedetta/noroute.py"
+old = "_WRITING = (\"held\", \"acted\")"
+new = "_WRITING = (\"acted\",)"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR106"
+why = "close_out: a deferred run writes notices"
+file = "vedetta/noroute.py"
+old = "_WRITING = (\"held\", \"acted\")"
+new = "_WRITING = (\"held\", \"acted\", \"deferred\")"
+kills = [
+    "tests/test_no_route.py::test_a_deferred_run_ends_nothing_and_the_next_run_that_mails_does",
+]
+
+[[mutant]]
+id = "NR107"
+why = "close_out: without_route reports the due postings only"
+file = "vedetta/noroute.py"
+old = "without_route=info[\"without_route\"]"
+new = "without_route=info[\"due_total\"]"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR108"
+why = "close_out: held_total reported outside the held state"
+file = "vedetta/noroute.py"
+old = "held_total=due_total if state == \"held\" else 0"
+new = "held_total=due_total"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR109"
+why = "close_out: held_total counts every listed posting, due or not"
+file = "vedetta/noroute.py"
+old = "held_total=due_total if state == \"held\" else 0"
+new = "held_total=info[\"without_route\"] if state == \"held\" else 0"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR110"
+why = "close_out: the pending rows not reported"
+file = "vedetta/noroute.py"
+old = "values.update(state=state, pending=pending,"
+new = "values.update(state=state, pending=[],"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR111"
+why = "close_out: without_route is 0, not None, with the switch off"
+file = "vedetta/noroute.py"
+old = "\"held_total\": 0, \"without_route\": None, \"limit\": LIMIT,\n              \"wait_days\""
+new = "\"held_total\": 0, \"without_route\": 0, \"limit\": LIMIT,\n              \"wait_days\""
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR112"
+why = "close_out: held_total is None, not 0, with the switch off"
+file = "vedetta/noroute.py"
+old = "\"held_total\": 0, \"without_route\": None, \"limit\": LIMIT,\n              \"wait_days\""
+new = "\"held_total\": None, \"without_route\": None, \"limit\": LIMIT,\n              \"wait_days\""
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR113"
+why = "close_out: the limit reported as 750 whatever the constant"
+file = "vedetta/noroute.py"
+old = "\"held_total\": 0, \"without_route\": None, \"limit\": LIMIT,\n              \"wait_days\""
+new = "\"held_total\": 0, \"without_route\": None, \"limit\": 750,\n              \"wait_days\""
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR114"
+why = "close_out: wait_days reported as the limit"
+file = "vedetta/noroute.py"
+old = "\"wait_days\": WAIT_DAYS, \"failed_step\": None, \"error\": None}"
+new = "\"wait_days\": LIMIT, \"failed_step\": None, \"error\": None}"
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR115"
+why = "close_out: failed_step set outside a failure"
+file = "vedetta/noroute.py"
+old = "\"wait_days\": WAIT_DAYS, \"failed_step\": None, \"error\": None}"
+new = "\"wait_days\": WAIT_DAYS, \"failed_step\": \"end\", \"error\": None}"
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR116"
+why = "close_out: error set outside a failure"
+file = "vedetta/noroute.py"
+old = "\"wait_days\": WAIT_DAYS, \"failed_step\": None, \"error\": None}"
+new = "\"wait_days\": WAIT_DAYS, \"failed_step\": None, \"error\": \"\"}"
+kills = [
+    "tests/test_no_route.py::test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR117"
+why = "close_out: the restored rows come back without closed_again"
+file = "vedetta/noroute.py"
+old = "\"restored\": _closed_again(conn, run_id, restored)"
+new = "\"restored\": restored"
+kills = [
+    "tests/test_no_route.py::test_close_out_reports_how_many_restored_rows_this_run_closed_again",
+]
+
+[[mutant]]
+id = "NR118"
+why = "close_out: closed_again counts the closures of another run"
+file = "vedetta/noroute.py"
+old = "                                         (run_id,))}"
+new = "                                         (run_id - 1,))}"
+kills = [
+    "tests/test_no_route.py::test_close_out_reports_how_many_restored_rows_this_run_closed_again",
+]
+
+[[mutant]]
+id = "NR119"
+why = "close_out: closed_again counts the postings not closed again"
+file = "vedetta/noroute.py"
+old = "if posting_id in closed)}"
+new = "if posting_id not in closed)}"
+kills = [
+    "tests/test_no_route.py::test_close_out_reports_how_many_restored_rows_this_run_closed_again",
+]
+
+[[mutant]]
+id = "NR120"
+why = "close_out: closed_again counts every restored posting"
+file = "vedetta/noroute.py"
+old = "\"closed_again\": sum(1 for posting_id"
+new = "\"closed_again\": len(row[\"posting_ids\"]) or sum(1 for posting_id"
+kills = [
+    "tests/test_no_route.py::test_close_out_reports_how_many_restored_rows_this_run_closed_again",
+]
+
+[[mutant]]
+id = "NR121"
+why = "close_out: the end selection takes postings already closed, so it ends them again"
+file = "vedetta/noroute.py"
+old = "employer_id = :e AND closed_run IS NULL\""
+new = "employer_id = :e\""
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR122"
+why = "close_out: triaged names the employer's triaged postings that were not ended"
+file = "vedetta/noroute.py"
+old = "if posting_id in chosen]"
+new = "if True]"
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR123"
+why = "close_out: triaged named in reverse id order"
+file = "vedetta/noroute.py"
+old = "WHERE p.employer_id = ? ORDER BY p.id\"\"\""
+new = "WHERE p.employer_id = ? ORDER BY p.id DESC\"\"\""
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR124"
+why = "close_out: triaged named by the normalised title"
+file = "vedetta/noroute.py"
+old = "SELECT p.id, p.title, t.state"
+new = "SELECT p.id, p.title_norm, t.state"
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR125"
+why = "close_out: triaged carries the decision date, not the stage"
+file = "vedetta/noroute.py"
+old = "SELECT p.id, p.title, t.state"
+new = "SELECT p.id, p.title, t.decided_at"
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR126"
+why = "close_out: the endings recorded as restored events"
+file = "vedetta/noroute.py"
+old = "VALUES (?, ?, ?, 'ended', ?, ?, ?)"
+new = "VALUES (?, ?, ?, 'restored', ?, ?, ?)"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR127"
+why = "close_out: an ended event records the anchor as its run"
+file = "vedetta/noroute.py"
+old = "[(run_id, posting_id, employer_id, _WHY_ENDED, row[\"anchor_run\"], row[\"days\"])"
+new = "[(row[\"anchor_run\"], posting_id, employer_id, _WHY_ENDED, row[\"anchor_run\"], row[\"days\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR128"
+why = "close_out: an ended event records the wrong employer"
+file = "vedetta/noroute.py"
+old = "[(run_id, posting_id, employer_id, _WHY_ENDED, row[\"anchor_run\"], row[\"days\"])"
+new = "[(run_id, posting_id, 1, _WHY_ENDED, row[\"anchor_run\"], row[\"days\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR129"
+why = "close_out: an ended event records 'ended' as its why"
+file = "vedetta/noroute.py"
+old = "[(run_id, posting_id, employer_id, _WHY_ENDED, row[\"anchor_run\"], row[\"days\"])"
+new = "[(run_id, posting_id, employer_id, \"ended\", row[\"anchor_run\"], row[\"days\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR130"
+why = "close_out: an ended event records no anchor"
+file = "vedetta/noroute.py"
+old = "[(run_id, posting_id, employer_id, _WHY_ENDED, row[\"anchor_run\"], row[\"days\"])"
+new = "[(run_id, posting_id, employer_id, _WHY_ENDED, None, row[\"days\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR131"
+why = "close_out: an ended event records WAIT_DAYS, not the count, as run_days"
+file = "vedetta/noroute.py"
+old = "[(run_id, posting_id, employer_id, _WHY_ENDED, row[\"anchor_run\"], row[\"days\"])"
+new = "[(run_id, posting_id, employer_id, _WHY_ENDED, row[\"anchor_run\"], WAIT_DAYS)"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR132"
+why = "close_out: the ended postings get the anchor as closed_run"
+file = "vedetta/noroute.py"
+old = "(run_id, employer_id))"
+new = "(row[\"anchor_run\"], employer_id))"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR133"
+why = "close_out: the ended row's last_seen is the last poll"
+file = "vedetta/noroute.py"
+old = "\"count\": len(posting_ids), \"last_seen\": row[\"last_seen\"],"
+new = "\"count\": len(posting_ids), \"last_seen\": row[\"last_polled\"],"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR134"
+why = "close_out: the ended row's last_polled is the last sighting"
+file = "vedetta/noroute.py"
+old = "\"last_polled\": row[\"last_polled\"], \"why\": _WHY_ENDED, \"triaged\": triaged}"
+new = "\"last_polled\": row[\"last_seen\"], \"why\": _WHY_ENDED, \"triaged\": triaged}"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR135"
+why = "close_out: the ended row's why is the employer key"
+file = "vedetta/noroute.py"
+old = "\"last_polled\": row[\"last_polled\"], \"why\": _WHY_ENDED, \"triaged\": triaged}"
+new = "\"last_polled\": row[\"last_polled\"], \"why\": row[\"key\"], \"triaged\": triaged}"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR136"
+why = "close_out: the ended row names no triaged posting"
+file = "vedetta/noroute.py"
+old = "\"last_polled\": row[\"last_polled\"], \"why\": _WHY_ENDED, \"triaged\": triaged}"
+new = "\"last_polled\": row[\"last_polled\"], \"why\": _WHY_ENDED, \"triaged\": []}"
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR137"
+why = "close_out: the ended row's display name is the employer key"
+file = "vedetta/noroute.py"
+old = "\"display_name\": row[\"display_name\"],\n              \"count\""
+new = "\"display_name\": row[\"key\"],\n              \"count\""
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR138"
+why = "close_out: the ended row's count is one short"
+file = "vedetta/noroute.py"
+old = "\"count\": len(posting_ids),"
+new = "\"count\": len(posting_ids) - 1,"
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR139"
+why = "close_out: the why of an ended event is 'employer switched off'"
+file = "vedetta/noroute.py"
+old = "_WHY_ENDED = \"no enabled and verified source\""
+new = "_WHY_ENDED = \"employer switched off\""
+kills = [
+    "tests/test_no_route.py::test_t8_exactly_the_limit_is_ended",
+]
+
+[[mutant]]
+id = "NR140"
+why = "_write_notices: no anchor stored"
+file = "vedetta/noroute.py"
+old = "[(run_id, row[\"employer_id\"], row[\"anchor_run\"], row[\"open_count\"])"
+new = "[(run_id, row[\"employer_id\"], None, row[\"open_count\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR141"
+why = "_write_notices: the count of dates stored as the open count"
+file = "vedetta/noroute.py"
+old = "[(run_id, row[\"employer_id\"], row[\"anchor_run\"], row[\"open_count\"])"
+new = "[(run_id, row[\"employer_id\"], row[\"anchor_run\"], row[\"days\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR142"
+why = "_write_notices: the notice written for the anchor run"
+file = "vedetta/noroute.py"
+old = "[(run_id, row[\"employer_id\"], row[\"anchor_run\"], row[\"open_count\"])"
+new = "[(row[\"anchor_run\"], row[\"employer_id\"], row[\"anchor_run\"], row[\"open_count\"])"
+kills = [
+    "tests/test_no_route.py::test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held",
+]
+
+[[mutant]]
+id = "NR143"
+why = "failed: the restored rows come back without closed_again"
+file = "vedetta/noroute.py"
+old = "\"restored\": [{**row, \"closed_again\": None} for row in restored]"
+new = "\"restored\": restored"
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR144"
+why = "failed: closed_again is 0, not unknown"
+file = "vedetta/noroute.py"
+old = "\"restored\": [{**row, \"closed_again\": None} for row in restored]"
+new = "\"restored\": [{**row, \"closed_again\": 0} for row in restored]"
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR145"
+why = "failed: the error names the class, not its name"
+file = "vedetta/noroute.py"
+old = "\"error\": f\"{type(exc).__name__}: {exc}\""
+new = "\"error\": f\"{type(exc)}: {exc}\""
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR146"
+why = "failed: the error carries the message only"
+file = "vedetta/noroute.py"
+old = "\"error\": f\"{type(exc).__name__}: {exc}\""
+new = "\"error\": f\"{exc}\""
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR147"
+why = "failed: the state is off"
+file = "vedetta/noroute.py"
+old = "return {\"state\": \"failed\", \"ended\": []"
+new = "return {\"state\": \"off\", \"ended\": []"
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR148"
+why = "failed: held_total None, without_route 0 and the limit a literal"
+file = "vedetta/noroute.py"
+old = "\"pending\": [], \"held_total\": 0, \"without_route\": None, \"limit\": LIMIT,\n            \"wait_days\""
+new = "\"pending\": [], \"held_total\": None, \"without_route\": 0, \"limit\": 750,\n            \"wait_days\""
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR149"
+why = "failed: wait_days a literal and no failed step"
+file = "vedetta/noroute.py"
+old = "\"wait_days\": WAIT_DAYS, \"failed_step\": step,"
+new = "\"wait_days\": 28, \"failed_step\": None,"
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR150"
+why = "close_out: the notice of an unfinished run makes this run's date look counted"
+file = "vedetta/noroute.py"
+old = "sql = (_COUNT_HEAD + _COUNT_BEFORE + _COUNT_TAIL"
+new = "sql = (_COUNT_HEAD + _COUNT_BEFORE + \"  AND 1 = 1\""
+kills = [
+    "tests/test_no_route.py::test_t3_a_notice_of_a_failed_run_does_not_count_the_date",
+    "tests/test_no_route.py::test_t3_a_notice_of_a_running_run_does_not_count_the_date",
+]
+
+[[mutant]]
+id = "NR151"
+why = "close_out: the end step's UPDATE also closes the employer's postings closed before"
+file = "vedetta/noroute.py"
+old = "\" WHERE employer_id = ? AND closed_run IS NULL\","
+new = "\" WHERE employer_id = ?\","
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR152"
+why = "close_out: the end step's UPDATE closes the open postings of every employer"
+file = "vedetta/noroute.py"
+old = "\" WHERE employer_id = ? AND closed_run IS NULL\","
+new = "\" WHERE ? > 0 AND closed_run IS NULL\","
+kills = [
+    "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]

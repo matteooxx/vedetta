@@ -1088,3 +1088,498 @@ def test_restore_orders_employers_of_one_name_by_id(conn):
 
     assert [(r["employer_id"], r["display_name"], r["restored"]) for r in answer] == \
         [(first, "Employer same", 1), (second, "Employer same", 1)]
+
+
+# ===================================================================================
+# The end step, noroute.close_out: the state of the run, the limit, the endings of the
+# due employers, the notices written after them, all in one transaction; and the
+# answer of a run whose rule raised, noroute.failed.
+
+WHY_ENDED = "no enabled and verified source"
+
+
+def _waiting(conn, plan: dict[str, tuple[int, int]]) -> tuple[dict[str, int], int]:
+    """Employers with no route, all polled for the last time in one run on DAY0 (the
+    anchor), their source then switched off, and listed on a number of noticed dates
+    since: one finished scheduled run per date, days 1, 2 and so on. `plan` maps a key
+    to (open postings, noticed dates). Returns ({key: employer_id}, anchor)."""
+    _other_postings(conn, _run(conn, 0, hour=3))
+    anchor = _run(conn, 0)
+    ids = {}
+    for key, (postings, _dates) in plan.items():
+        employer = _employer(conn, key)
+        source = _source(conn, employer)
+        _poll(conn, anchor, source)
+        for n in range(postings):
+            _posting(conn, employer, anchor, title=f"{key} {n}")
+        conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (source,))
+        conn.commit()
+        ids[key] = employer
+    for day in range(1, max((d for _p, d in plan.values()), default=0) + 1):
+        run_id = _run(conn, day)
+        for key, (postings, dates) in plan.items():
+            if day <= dates:
+                _notice(conn, run_id, ids[key], anchor, open_count=postings)
+    return ids, anchor
+
+
+def _ended_events(conn) -> list[tuple]:
+    """Every `ended` event, as (run_id, posting_id, employer_id, why, anchor_run,
+    run_days), in posting order."""
+    return [tuple(r) for r in conn.execute(
+        """SELECT run_id, posting_id, employer_id, why, anchor_run, run_days
+           FROM no_route_event WHERE kind = 'ended' ORDER BY posting_id, id""")]
+
+
+def _notices_of(conn, run_id: int) -> list[tuple]:
+    """The notices of run `run_id`, as (run_id, employer_id, anchor_run, open_count),
+    in employer order."""
+    return [tuple(r) for r in conn.execute(
+        """SELECT run_id, employer_id, anchor_run, open_count FROM no_route_notice
+           WHERE run_id = ? ORDER BY employer_id""", (run_id,))]
+
+
+def _postings_of(conn, employer_id: int) -> list[int]:
+    return [r[0] for r in conn.execute(
+        "SELECT id FROM posting WHERE employer_id = ? ORDER BY id", (employer_id,))]
+
+
+def _closed_run_of(conn, employer_id: int) -> set:
+    """The distinct `closed_run` values of the employer's postings."""
+    return {r[0] for r in conn.execute(
+        "SELECT closed_run FROM posting WHERE employer_id = ?", (employer_id,))}
+
+
+def _report_pending(employer_id: int, key: str, open_count: int, d: int,
+                    due: bool, last_polled: str | None = None) -> dict:
+    return {"employer_id": employer_id, "display_name": f"Employer {key}",
+            "open_count": open_count, "last_polled": last_polled or _day(0), "d": d,
+            "due": due}
+
+
+def _close(conn, run_id: int, restored=(), act: bool = True, defer: bool = False) -> dict:
+    return noroute.close_out(conn, run_id, list(restored), act=act, defer=defer)
+
+
+def test_t8_six_due_postings_over_a_limit_of_five_end_none_and_are_held(conn,
+                                                                       monkeypatch):
+    """Two due employers hold 3 open postings each: neither alone is over the limit of
+    5, together they are, so nothing is ended. Every listed employer, due or not, gets
+    its notice, and the due ones read "28 of 28"."""
+    monkeypatch.setattr(noroute, "LIMIT", 5)
+    ids, anchor = _waiting(conn, {"a": (3, 28), "b": (3, 30), "w": (2, 5)})
+    this_run = _run(conn, 40, state="running")
+
+    answer = _close(conn, this_run)
+
+    assert tuple(answer) == noroute.REPORT_KEYS
+    assert answer == {
+        "state": "held", "ended": [], "restored": [],
+        "pending": [_report_pending(ids["a"], "a", 3, 28, True),
+                    _report_pending(ids["b"], "b", 3, 28, True),
+                    _report_pending(ids["w"], "w", 2, 6, False)],
+        "held_total": 6, "without_route": 8, "limit": 5, "wait_days": 28,
+        "failed_step": None, "error": None}
+    assert _ended_events(conn) == []
+    assert all(_closed_run_of(conn, e) == {None} for e in ids.values())
+    assert _notices_of(conn, this_run) == [(this_run, ids["a"], anchor, 3),
+                                           (this_run, ids["b"], anchor, 3),
+                                           (this_run, ids["w"], anchor, 2)]
+    assert not conn.in_transaction
+
+
+def test_t8_exactly_the_limit_is_ended(conn, monkeypatch):
+    """Two due employers hold 2 and 3 open postings, exactly the limit of 5: both are
+    ended. A waiting employer's 4 open postings are not due, so they do not count
+    against the limit; they stay open and get the run's only notice."""
+    monkeypatch.setattr(noroute, "LIMIT", 5)
+    ids, anchor = _waiting(conn, {"a": (2, 28), "b": (3, 30), "w": (4, 5)})
+    later_seen = conn.execute(
+        "SELECT id FROM run WHERE started_at LIKE ?", (f"{_day(2)}%",)).fetchone()[0]
+    conn.execute("UPDATE posting SET last_seen_run = ? WHERE employer_id = ?",
+                 (later_seen, ids["a"]))
+    conn.commit()
+    filler = conn.execute("SELECT id FROM employer WHERE key = 'filler'").fetchone()[0]
+    this_run = _run(conn, 40, state="running")
+
+    answer = _close(conn, this_run)
+
+    assert tuple(answer) == noroute.REPORT_KEYS
+    assert [tuple(row) for row in answer["ended"]] == [noroute.ENDED_KEYS] * 2
+    assert answer == {
+        "state": "acted",
+        "ended": [{"employer_id": ids["a"], "display_name": "Employer a", "count": 2,
+                   "last_seen": _day(2), "last_polled": _day(0), "why": WHY_ENDED,
+                   "triaged": []},
+                  {"employer_id": ids["b"], "display_name": "Employer b", "count": 3,
+                   "last_seen": _day(0), "last_polled": _day(0), "why": WHY_ENDED,
+                   "triaged": []}],
+        "restored": [],
+        "pending": [_report_pending(ids["w"], "w", 4, 6, False)],
+        "held_total": 0, "without_route": 9, "limit": 5, "wait_days": 28,
+        "failed_step": None, "error": None}
+    assert [tuple(row) for row in answer["pending"]] == [noroute.REPORT_PENDING_KEYS]
+    assert _ended_events(conn) == [
+        *[(this_run, p, ids["a"], WHY_ENDED, anchor, 28)
+          for p in _postings_of(conn, ids["a"])],
+        *[(this_run, p, ids["b"], WHY_ENDED, anchor, 30)
+          for p in _postings_of(conn, ids["b"])],
+    ]
+    assert _closed_run_of(conn, ids["a"]) == _closed_run_of(conn, ids["b"]) == {this_run}
+    assert _closed_run_of(conn, ids["w"]) == {None}
+    assert _closed_run_of(conn, filler) == {None}
+    assert _notices_of(conn, this_run) == [(this_run, ids["w"], anchor, 4)]
+    assert not conn.in_transaction
+
+
+@pytest.mark.parametrize("trigger", ["manual", "web"])
+def test_t3_a_run_not_scheduled_writes_no_notice_and_ends_nothing(conn, trigger):
+    """A due employer is not ended by a manual or web run, and no notice is written.
+    The run still lists both employers, with the number of dates counted before it and
+    no +1, since it adds no date."""
+    ids, _anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+    this_run = _run(conn, 40, trigger=trigger, state="running")
+    changes = conn.total_changes
+
+    answer = _close(conn, this_run)
+
+    assert answer == {
+        "state": "not_scheduled", "ended": [], "restored": [],
+        "pending": [_report_pending(ids["a"], "a", 2, 28, True),
+                    _report_pending(ids["w"], "w", 1, 5, False)],
+        "held_total": 0, "without_route": 3, "limit": 750, "wait_days": 28,
+        "failed_step": None, "error": None}
+    assert _ended_events(conn) == []
+    assert _notices_of(conn, this_run) == []
+    assert conn.total_changes == changes
+    assert not conn.in_transaction
+
+
+def test_t19_close_out_with_the_switch_off_ends_nothing_and_lists_nothing(conn):
+    """With the switch off a scheduled run ends no due employer, writes no notice and
+    reports no pending row and no day-1 total."""
+    ids, _anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+    this_run = _run(conn, 40, state="running")
+    changes = conn.total_changes
+
+    answer = _close(conn, this_run, act=False)
+
+    assert answer == {
+        "state": "off", "ended": [], "restored": [], "pending": [], "held_total": 0,
+        "without_route": None, "limit": 750, "wait_days": 28, "failed_step": None,
+        "error": None}
+    assert _ended_events(conn) == []
+    assert _notices_of(conn, this_run) == []
+    assert all(_closed_run_of(conn, e) == {None} for e in ids.values())
+    assert conn.total_changes == changes
+    assert not conn.in_transaction
+
+
+@pytest.mark.parametrize("act, trigger, defer, state", [
+    (False, "manual", True, "off"),
+    (False, "schedule", True, "off"),
+    (True, "manual", True, "not_scheduled"),
+    (True, "schedule", True, "deferred"),
+    (True, "schedule", False, "held"),
+])
+def test_close_out_the_first_state_that_applies_wins(conn, monkeypatch, act, trigger,
+                                                    defer, state):
+    """Over the limit of 5 with 6 due postings, every run ends nothing; which state it
+    reports goes off, then not scheduled, then deferred, then held. Only a held run
+    writes notices and reports a held total; only an off run lists nothing."""
+    monkeypatch.setattr(noroute, "LIMIT", 5)
+    ids, anchor = _waiting(conn, {"a": (6, 28), "w": (1, 5)})
+    this_run = _run(conn, 40, trigger=trigger, state="running")
+
+    answer = _close(conn, this_run, act=act, defer=defer)
+
+    assert answer["state"] == state
+    assert answer["ended"] == [] and _ended_events(conn) == []
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert answer["held_total"] == (6 if state == "held" else 0)
+    plus = 1 if state == "held" else 0
+    expected = [] if state == "off" else [_report_pending(ids["a"], "a", 6, 28, True),
+                                          _report_pending(ids["w"], "w", 1, 5 + plus,
+                                                          False)]
+    assert answer["pending"] == expected
+    assert answer["without_route"] == (None if state == "off" else 7)
+    assert _notices_of(conn, this_run) == ([(this_run, ids["a"], anchor, 6),
+                                            (this_run, ids["w"], anchor, 1)]
+                                           if state == "held" else [])
+    assert not conn.in_transaction
+
+
+def test_a_deferred_run_ends_nothing_and_the_next_run_that_mails_does(conn):
+    """A fully seeded run (`defer`): the due employer, well under the limit, is not
+    ended, and no notice is written; the next run that mails ends it."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    deferred = _run(conn, 40, state="running")
+
+    answer = _close(conn, deferred, defer=True)
+
+    assert (answer["state"], answer["ended"], answer["held_total"]) == ("deferred", [], 0)
+    assert answer["pending"] == [_report_pending(ids["a"], "a", 2, 28, True)]
+    assert _ended_events(conn) == [] and _notices_of(conn, deferred) == []
+    _finish(conn, deferred)
+    following = _run(conn, 41, state="running")
+    answer = _close(conn, following)
+    assert answer["state"] == "acted"
+    assert [(r["employer_id"], r["count"]) for r in answer["ended"]] == [(ids["a"], 2)]
+    assert _closed_run_of(conn, ids["a"]) == {following}
+
+
+def test_t3_three_scheduled_runs_on_one_new_date_show_4_4_4(conn):
+    """With 3 earlier noticed dates, three scheduled runs on one new date count 3, 4
+    and 4, and each shows "listed on 4 run days": the first adds its own date, the
+    later two find it already counted. Each writes its notice."""
+    ids, anchor = _waiting(conn, {"a": (2, 3)})
+    counts, shown = [], []
+    for hour in (5, 11, 17):
+        run_id = _run(conn, 4, hour=hour, state="running")
+        counts.append(_pending(noroute.status(conn, run_id=run_id), ids["a"])["days"])
+        answer = _close(conn, run_id)
+        assert (answer["state"], answer["ended"]) == ("acted", [])
+        shown.append([(r["employer_id"], r["d"], r["due"]) for r in answer["pending"]])
+        assert _notices_of(conn, run_id) == [(run_id, ids["a"], anchor, 2)]
+        _finish(conn, run_id)
+    assert counts == [3, 4, 4]
+    assert shown == [[(ids["a"], 4, False)]] * 3
+
+
+def _after_an_unfinished_run(conn, state: str) -> None:
+    """With 3 earlier noticed dates, a scheduled run on a new date writes its notice and
+    is then left in `state`, never finished: its date is not counted. The next
+    scheduled run that date still counts 3 and shows "listed on 4 run days", not 3."""
+    ids, anchor = _waiting(conn, {"a": (2, 3)})
+    unfinished = _run(conn, 4, hour=5, state="running")
+    _close(conn, unfinished)
+    assert _notices_of(conn, unfinished) == [(unfinished, ids["a"], anchor, 2)]
+    conn.execute("UPDATE run SET state = ? WHERE id = ?", (state, unfinished))
+    conn.commit()
+
+    later = _run(conn, 4, hour=11, state="running")
+    assert _pending(noroute.status(conn, run_id=later), ids["a"])["days"] == 3
+    answer = _close(conn, later)
+    assert (answer["state"], answer["ended"]) == ("acted", [])
+    assert [(r["employer_id"], r["d"]) for r in answer["pending"]] == [(ids["a"], 4)]
+
+
+def test_t3_a_notice_of_a_failed_run_does_not_count_the_date(conn):
+    """A run that wrote its notice and then failed leaves its date uncounted."""
+    _after_an_unfinished_run(conn, "failed")
+
+
+def test_t3_a_notice_of_a_running_run_does_not_count_the_date(conn):
+    """A run that wrote its notice and is still marked running leaves its date
+    uncounted."""
+    _after_an_unfinished_run(conn, "running")
+
+
+def test_t3_on_the_28th_date_the_first_run_lists_and_the_second_ends(conn):
+    """With 27 earlier noticed dates: the first run on the 28th date shows "28 of 28"
+    and ends nothing; the second run that date ends the employer and writes no notice
+    for it; a third finds nothing to list."""
+    ids, anchor = _waiting(conn, {"a": (2, 27)})
+
+    first = _run(conn, 28, hour=5, state="running")
+    answer = _close(conn, first)
+    assert (answer["state"], answer["ended"]) == ("acted", [])
+    assert answer["pending"] == [_report_pending(ids["a"], "a", 2, 28, False)]
+    assert _notices_of(conn, first) == [(first, ids["a"], anchor, 2)]
+    _finish(conn, first)
+
+    second = _run(conn, 28, hour=11, state="running")
+    answer = _close(conn, second)
+    assert [(r["employer_id"], r["count"]) for r in answer["ended"]] == [(ids["a"], 2)]
+    assert answer["pending"] == []
+    assert _notices_of(conn, second) == []
+    assert _ended_events(conn) == [(second, p, ids["a"], WHY_ENDED, anchor, 28)
+                                   for p in _postings_of(conn, ids["a"])]
+    _finish(conn, second)
+
+    third = _run(conn, 28, hour=17, state="running")
+    answer = _close(conn, third)
+    assert (answer["ended"], answer["pending"], answer["without_route"]) == ([], [], 0)
+    assert _notices_of(conn, third) == []
+    assert len(_ended_events(conn)) == 2
+
+
+def test_t12_duplicates_and_triaged_rows_are_ended_like_the_others(conn):
+    """A due employer holds an original, its duplicate and two triaged postings: all
+    four are ended, `dup_of` is kept, the triaged ones are named with their stage, and
+    the triage tables are untouched. A third triaged posting, closed by the ordinary
+    rule before, keeps its closure and is neither ended nor named. Another employer,
+    still polled, holds a duplicate of that original: it is not ended. The route then
+    comes back: the duplicate pair is restored together, and once the ordinary rule
+    closes one of them again the rule no longer holds it."""
+    ids, anchor = _waiting(conn, {"a": (0, 28)})
+    a = ids["a"]
+    original = _posting(conn, a, anchor, title="Original")
+    duplicate = _posting(conn, a, anchor, title="Duplicate")
+    triaged_1 = _posting(conn, a, anchor, title="Triaged one")
+    triaged_2 = _posting(conn, a, anchor, title="Triaged two")
+    earlier = _run(conn, 1, hour=9)
+    closed_before = _posting(conn, a, anchor, closed_run=earlier, title="Closed before")
+    polled = _employer_with(conn, "polled")
+    elsewhere = _posting(conn, polled, anchor, title="Elsewhere")
+    conn.execute("UPDATE posting SET dup_of = ? WHERE id IN (?, ?)",
+                 (original, duplicate, elsewhere))
+    for posting, stage in ((triaged_2, "interview"), (closed_before, "rejected"),
+                           (triaged_1, "applied")):
+        conn.execute("INSERT INTO triage (posting_id, state, decided_at) VALUES (?,?,?)",
+                     (posting, stage, "2026-09-02T09:00:00Z"))
+        conn.execute("INSERT INTO triage_event (posting_id, state, at) VALUES (?,?,?)",
+                     (posting, stage, "2026-09-02T09:00:00Z"))
+    conn.commit()
+    triage_before = [tuple(r) for r in conn.execute("SELECT * FROM triage ORDER BY 1")]
+    events_before = [tuple(r) for r in conn.execute(
+        "SELECT * FROM triage_event ORDER BY 1")]
+    this_run = _run(conn, 40, state="running")
+
+    answer = _close(conn, this_run)
+
+    assert [(r["employer_id"], r["count"], r["triaged"]) for r in answer["ended"]] == [
+        (a, 4, [{"title": "Triaged one", "state": "applied"},
+                {"title": "Triaged two", "state": "interview"}])]
+    assert _closed_run_of(conn, a) == {this_run, earlier}
+    assert _closed_runs(conn, [closed_before]) == {closed_before: earlier}
+    assert [r[1] for r in _ended_events(conn)] == [original, duplicate, triaged_1,
+                                                   triaged_2]
+    assert tuple(conn.execute("SELECT dup_of FROM posting WHERE id = ?",
+                              (duplicate,)).fetchone()) == (original,)
+    assert tuple(conn.execute("SELECT closed_run, dup_of FROM posting WHERE id = ?",
+                              (elsewhere,)).fetchone()) == (None, original)
+    assert [tuple(r) for r in conn.execute("SELECT * FROM triage ORDER BY 1")] == \
+        triage_before
+    assert [tuple(r) for r in conn.execute("SELECT * FROM triage_event ORDER BY 1")] == \
+        events_before
+    _finish(conn, this_run)
+
+    _source(conn, a, identifier="back.example.invalid")
+    back = _run(conn, 41, state="running")
+    restored = noroute.restore(conn, back, everything=False)
+    assert [(r["employer_id"], r["posting_ids"]) for r in restored] == [
+        (a, [original, duplicate, triaged_1, triaged_2])]
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (back, duplicate))
+    conn.commit()
+    assert _held(conn) == []
+
+
+def test_close_out_reports_how_many_restored_rows_this_run_closed_again(conn):
+    """Two employers had rows restored in this run; the ordinary rule then closed two
+    of one employer's in the same run, and a posting nobody restored. `closed_again`
+    counts, per restored row, its own postings closed in this run, whatever the
+    switch."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    _other_postings(conn, seen)
+    a = _employer_with(conn, "a")
+    b = _employer_with(conn, "b")
+    a_held = [_ended_by_rule(conn, a, seen, ended_run, f"a{n}") for n in range(3)]
+    _ended_by_rule(conn, b, seen, ended_run, "b0")
+    unrelated = _posting(conn, a, seen, title="Never ended")
+    this_run = _run(conn, 31, state="running")
+    restored = noroute.restore(conn, this_run, everything=False)
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id IN (?, ?, ?)",
+                 (this_run, a_held[0], a_held[2], unrelated))
+    conn.commit()
+
+    for act in (True, False):
+        answer = _close(conn, this_run, restored, act=act)
+        assert [tuple(r) for r in answer["restored"]] == \
+            [(*noroute.RESTORED_KEYS, "closed_again")] * 2
+        assert answer["restored"] == [{**restored[0], "closed_again": 2},
+                                      {**restored[1], "closed_again": 0}]
+    assert [r["employer_id"] for r in restored] == [a, b]
+
+
+def test_close_out_commits_once_at_its_end(conn):
+    """After `close_out` returns, a rollback on the same connection undoes nothing."""
+    ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+    this_run = _run(conn, 40, state="running")
+
+    _close(conn, this_run)
+    conn.rollback()
+
+    assert len(_ended_events(conn)) == 2
+    assert _closed_run_of(conn, ids["a"]) == {this_run}
+    assert _notices_of(conn, this_run) == [(this_run, ids["w"], anchor, 1)]
+
+
+def test_close_out_ends_first_then_writes_notices_and_commits_nothing_before(
+        conn, monkeypatch):
+    """`_write_notices` is called once the endings are done and before any commit, with
+    the employers still holding open postings; when it raises, `close_out` lets the
+    error out and the caller's rollback leaves no ended event, no posting closed by the
+    step and no notice."""
+    ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+    this_run = _run(conn, 40, state="running")
+    seen = {}
+
+    def failing_notices(connection, run_id, rows):
+        seen["run_id"] = run_id
+        seen["rows"] = [(r["employer_id"], r["anchor_run"], r["open_count"]) for r in rows]
+        seen["events"] = len(_ended_events(connection))
+        seen["closed"] = _closed_run_of(connection, ids["a"])
+        seen["in_transaction"] = connection.in_transaction
+        raise RuntimeError("notices failed")
+
+    monkeypatch.setattr(noroute, "_write_notices", failing_notices)
+    with pytest.raises(RuntimeError, match="notices failed"):
+        _close(conn, this_run)
+    assert seen == {"run_id": this_run, "rows": [(ids["w"], anchor, 1)], "events": 2,
+                    "closed": {this_run}, "in_transaction": True}
+    conn.rollback()
+
+    assert _ended_events(conn) == []
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert conn.execute("SELECT count(*) FROM no_route_notice WHERE run_id = ?",
+                        (this_run,)).fetchone()[0] == 0
+
+
+def test_the_digest_number_counts_no_date_noticed_before_the_anchor(conn):
+    """The employer was listed by a run early on a date, then polled later that date
+    (the anchor moves there), then lost its route. A third run that date counts 0
+    and shows 1: the notice before the anchor does not make its date counted."""
+    employer = _employer(conn, "a")
+    source = _source(conn, employer)
+    first = _run(conn, 0)
+    _poll(conn, first, source)
+    _posting(conn, employer, first)
+    noticed = _run(conn, 5, hour=5)
+    _notice(conn, noticed, employer, first)
+    polled = _run(conn, 5, hour=8)
+    _poll(conn, polled, source)
+    conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (source,))
+    conn.commit()
+    this_run = _run(conn, 5, hour=11, state="running")
+
+    answer = _close(conn, this_run)
+
+    assert answer["pending"] == [_report_pending(employer, "a", 1, 1, False,
+                                                 last_polled=_day(5))]
+    assert _notices_of(conn, this_run) == [(this_run, employer, polled, 1)]
+
+
+def test_failed_answers_the_failed_shape(conn, monkeypatch):
+    """The answer of a run whose rule raised: exactly the report keys, nothing ended or
+    pending, the restored rows with `closed_again` unknown, and the error."""
+    restored = [{"employer_id": 7, "display_name": "Employer x", "restored": 2,
+                 "why": "route back", "posting_ids": [3, 4]}]
+
+    answer = noroute.failed("end", RuntimeError("disk is full"), restored)
+
+    assert tuple(answer) == noroute.REPORT_KEYS
+    assert answer == {
+        "state": "failed", "ended": [], "restored": [{**restored[0], "closed_again": None}],
+        "pending": [], "held_total": 0, "without_route": None, "limit": 750,
+        "wait_days": 28, "failed_step": "end", "error": "RuntimeError: disk is full"}
+    assert tuple(answer["restored"][0]) == (*noroute.RESTORED_KEYS, "closed_again")
+    answer = noroute.failed("restore", ValueError("no such table"), [])
+    assert tuple(answer) == noroute.REPORT_KEYS
+    assert (answer["state"], answer["restored"], answer["failed_step"], answer["error"]) \
+        == ("failed", [], "restore", "ValueError: no such table")
+    monkeypatch.setattr(noroute, "LIMIT", 5)
+    monkeypatch.setattr(noroute, "WAIT_DAYS", 3)
+    answer = noroute.failed("end", RuntimeError("x"), [])
+    assert (answer["limit"], answer["wait_days"]) == (5, 3)
