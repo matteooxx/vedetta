@@ -56,8 +56,8 @@ ai_worker:
   url: null
 
 # The no-route rule: postings of an employer with no source left to poll are ended
-# after 28 run days of notice. Off: nothing is ended, what the rule ended is reopened
-# at the next run, and the count is paused; on again, the count resumes.
+# after 28 run days of notice. Off: nothing is ended, what the rule still holds ended
+# is reopened at the next run, and the count is paused; on again, the count resumes.
 # docs/decisions/ADR-0022-no-route-postings-are-ended.md
 # no_route:
 #   enabled: true

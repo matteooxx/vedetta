@@ -48,7 +48,7 @@ c. **A change to an adapter or to the guard is proven twice, and its author does
 | A platform with no adapter | 5 |
 | A digest line for a source changed: FAILED, SHORT, NOTE, EMPTY or SILENT | 3 |
 | A source answers `ok` and nothing is wrong in the digest, but it returns fewer or poorer postings than the site shows | 3, last row, then 4 |
-| You are about to switch off an employer's last enabled, verified source, or a digest shows TO BE ENDED, ENDED, RESTORED, HELD or NO-ROUTE RULE FAILED | 3.2 |
+| You are about to switch off an employer's last enabled, verified source, or a digest shows TO BE ENDED, "ENDED, NOT CLOSED", RESTORED, HELD or NO-ROUTE RULE FAILED | 3.2 |
 
 The last case has no line to read, by definition. The guard (section 3) exists to turn
 the cases it can recognise into lines; what it cannot see is listed in
@@ -389,17 +389,21 @@ watchlist, section 2.3, section 2.4.
 
 The code described here was built on 2026-12-25. It is not deployed and has not run on
 the production database; until it is deployed, switching a source off ends nothing. Source of every statement below:
-`vedetta/noroute.py` and ADR-0022.
+`vedetta/noroute.py`, `vedetta/run.py`, `vedetta/digest/render.py`,
+`vedetta/digest/rebuild.py`, `vedetta/web/templates/dashboard.html`,
+`vedetta/configstore.py` and ADR-0022.
 
 **What switching off an employer's last route now starts.** An employer that is enabled
 but has no enabled, verified source is polled by nobody, so nothing would ever close its
 postings. Each scheduled run now lists that employer in TO BE ENDED in its digest (and
 under "To be ended (no route)" on the dashboard), with its open postings, its last poll
-and "listed on N run days of 28". The count is of distinct UTC dates of scheduled runs
-since the employer's last poll; two scheduled runs on one date count once. After 28 run
-days of notice its open postings are ended in a scheduled run that mails its digest: the
-digest shows them under ENDED, NOT CLOSED, and the postings page shows "Ended: no
-route", never "Closed". Nothing is deleted. A poll of any of its sources, manual or
+and "listed on N run days of 28" ("1 run day" the first time). The count is of the distinct
+UTC dates of finished scheduled runs, since the employer's last poll, that listed it in
+TO BE ENDED (a run that does not mail its digest, a run with the rule switched off and a
+run whose rule failed write no notice and add no date); two scheduled runs on one date
+count once. After 28 run days of notice its open postings are ended in a scheduled run
+that mails its digest: the digest shows them under ENDED, NOT CLOSED, and the postings
+page shows "Ended: no route", never "Closed". Nothing is deleted. A poll of any of its sources, manual or
 scheduled, moves the last poll and starts the count again. So a route under repair is
 safe for a while, but the clock starts the day you switch it off.
 
@@ -412,8 +416,10 @@ safe for a while, but the clock starts the day you switch it off.
   poll closed again.
 - Or set `no_route.enabled: false` in `settings.yaml` (the example is
   `config/settings.example.yaml`). Nothing is ended, the count is paused, and the next run
-  restores everything the rule ended, for every employer. Set it back to `true` (or remove
-  the key) and the count resumes.
+  restores everything the rule still holds ended, for every employer. Set it back to `true` (or remove
+  the key) and the count resumes; an employer whose count had already reached 28 is
+  ended at the next scheduled run that mails its digest, with no new notice period
+  (ADR-0022).
 
 **The limit.** A run never ends more than 750 postings. If the open postings of the
 employers due in one run are more than that, nothing is ended and the digest says HELD
@@ -434,12 +440,17 @@ is what to report.
 
 Three small facts:
 
-- A missing date in these blocks prints as `never`: none of the employer's sources was
-  ever polled.
+- A missing date in these blocks prints as `never`. For a last poll it means none of the
+  employer's sources was ever polled; for a last sighting, see the rebuilt digest below.
 - A rebuilt digest (`vedetta digest --run N`) reads the rule's blocks back from what run N
   recorded, without the total of postings without a route that a live digest can carry in
-  its subject and without a failure block, and lists TO BE ENDED only for scheduled runs,
-  the only ones that write notices.
+  its subject and without a failure block, and lists TO BE ENDED only for the scheduled
+  runs that wrote notices (those that ended the due employers, if there were any, and
+  those that held). The triage states shown in a rebuilt "ENDED, NOT CLOSED" block are
+  read as they stand when the digest is rebuilt, not as they stood in run N. There the
+  last-seen date of an employer is the latest run, no later than the ending run, that
+  saw one of its ended postings, and it reads "never" only when none of those postings
+  has a sighting recorded up to the ending run and all of them were seen again after it.
 - Manual and web runs restore but never end and never count a day.
 
 ## 4. The invariant: a key already recorded stays byte-identical

@@ -275,7 +275,9 @@ What the keys hold, where the table does not say:
   needed (28) and `limit` the most postings one run may end (750). On a database
   without the rule's tables, `pending` and `batches` are empty. A posting's `no_route`
   is `true` when the rule holds it ended, and `false` for an open posting and for one
-  closed in the ordinary way.
+  closed in the ordinary way. The account does not say whether the rule is switched on:
+  `days` and `due` are computed the same either way, and the switch is
+  `no_route.enabled` in the settings (the `config settings` verb).
 - **`source ID [--polls N]`.** `polls` is the source's latest polls, newest first.
 - **`postings`.** The selection fields are `scope`, `state`, `q`, `employer`, `place`,
   `label`, `triage`, `skill`, `mode`, `age` and `unseen`, those of the web interface

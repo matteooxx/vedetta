@@ -43,8 +43,8 @@ scheduled run ends the open postings of an enabled employer
 with no enabled, verified source after 28 distinct run days of notice, at most 750
 postings in one run, and a route that comes back (or `no_route.enabled: false`)
 restores them at the start of the next run. It adds two tables, `no_route_event` and
-`no_route_notice`, and the digest blocks TO BE ENDED, ENDED, RESTORED, HELD and
-NO-ROUTE RULE FAILED. It has not run on the production database; production is as the
+`no_route_notice`, and the digest blocks TO BE ENDED, "ENDED, NOT CLOSED", RESTORED, HELD
+and NO-ROUTE RULE FAILED. It has not run on the production database; production is as the
 paragraphs above say (changelog, 2026-12-25).
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**

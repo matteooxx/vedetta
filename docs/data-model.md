@@ -433,7 +433,8 @@ the reader asked for and then withdrew.
 ### Two tables after the design (the no-route rule, ADR-0022)
 
 Additive, and `vedetta/db.py` is still the authority (`db.py:141-165`). Written only by
-`vedetta/noroute.py`, in the run's own transaction, and created by `CREATE TABLE IF NOT
+`vedetta/noroute.py`, on the run's connection: the restore step and the end step each
+commit once, at their end. Created by `CREATE TABLE IF NOT
 EXISTS` on every installation, so neither appears in `MIGRATIONS`. `no_route_event` cascades on
 delete from `run`, `posting` and `employer`; `no_route_notice` (which has no posting
 reference) from `run` and `employer`. The code was built on 2026-12-25; it is not
@@ -445,8 +446,9 @@ in either direction, appended and never rewritten. Columns: `id`, `run_id` (the 
 made the change), `posting_id`, `employer_id`, `kind` (`ended` or `restored`), `why`,
 `anchor_run` and `run_days`. `why` is "no enabled and verified source" for an `ended` row
 (the only cause the code writes), and "route back" or "rule switched off" for a
-`restored` row. `anchor_run` (the run of the employer's last poll, where the wait
-started) and `run_days` (the run days counted) are set on `ended` rows only. Two indexes:
+`restored` row. `anchor_run` (where the wait started: the run of the employer's
+last poll, or, if none of its sources was ever polled, the last run that saw one of its
+postings) and `run_days` (the run days counted) are set on `ended` rows only. Two indexes:
 `no_route_event_posting (posting_id, run_id)` and `no_route_event_run (run_id)`. A posting
 counts as ended by this rule only while an `ended` row exists whose `run_id` equals the
 posting's current `closed_run` (`noroute.ended_clause`): a later closure by the ordinary
@@ -483,7 +485,10 @@ In strength order. Weaker rules never override stronger ones.
 
 5. **An employer enabled but with no enabled, verified source, listed on 28 distinct run
    days** → its open postings are ended (`vedetta/noroute.py`, ADR-0022). Triggered only
-   by the end step of a scheduled run, never by a manual or web run, and
+   by the end step of a scheduled run, never by a manual or web run, never with
+   `no_route.enabled: false`, never in a run whose digest is not mailed (fully seeded,
+   nothing new: the next scheduled run that mails its digest ends them, within the limit
+   below), and
    only when the open postings of all due employers together are at most 750 (`LIMIT`);
    above that nothing is ended and the digest says so (HELD). It writes one `ended` row
    in `no_route_event` per posting and sets `posting.closed_run` to that run; it also

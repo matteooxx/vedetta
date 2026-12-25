@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-24
 **Status:** Accepted by the operator on 2026-12-24 (the acceptance line at the end of this
-record). **Nothing is built.**
+record). Built on 2026-12-25, not deployed.
+File and line citations in this record are to commit 528e92e, the code as it stood when
+the record was written.
 
 ## Context
 
@@ -349,7 +351,8 @@ posting back as soon as a route returns or the rule is switched off.
 
 ## What is not proven
 
-The tests are planned, not built. Two limits of their coverage are known:
+The tests are in `tests/test_no_route.py`, with mutants in
+`tests/mutations/no_route.toml`. Two limits of their coverage are known:
 
 - An enabled, verified source could wrongly be treated as no route in two ways: "no `ok`
   poll lately" or "no poll in this run". Only the first is covered by a mutation the tests

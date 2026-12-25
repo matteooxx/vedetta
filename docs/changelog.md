@@ -2011,7 +2011,7 @@ never end a posting and never count a day.
   is off. An end step after the polls and `close_missing` ends the due employers and
   writes the notices. An error in either does not stop the run: the failed step is rolled
   back and the digest carries NO-ROUTE RULE FAILED.
-- **Digest.** TO BE ENDED, ENDED NOT CLOSED, RESTORED, HELD and NO-ROUTE RULE FAILED
+- **Digest.** TO BE ENDED, "ENDED, NOT CLOSED", RESTORED, HELD and NO-ROUTE RULE FAILED
   blocks, and subject bits for them. The figure never enters `report["closed"]` or
   CLOSED SINCE LAST RUN. A rebuilt digest reads the blocks back from the run's events and
   notices.
@@ -2025,6 +2025,9 @@ never end a posting and never count a day.
   `docs/sources-runbook.md` section 3.2 (what switching a route off now starts, and how
   to undo it), `docs/state.md`, and the status line of D15 in the backlog.
 
-Tests: `tests/test_no_route.py`, the web and configuration tests that name the rule, and
-mutants in `tests/mutations/no_route.toml`. Not deployed. Not run on the production
+Tests: `tests/test_no_route.py` holds the tests of the rule, the run, the digest, the web
+pages, the API and the switch; keys were added in `tests/test_api_reads.py`,
+`tests/test_migrate_existing_db.py` and `tests/test_review_guarantees.py`, and the API
+golden files in `tests/api_golden/` carry the new keys; mutants in
+`tests/mutations/no_route.toml`. Not deployed. Not run on the production
 database: there is no first-run result to report.

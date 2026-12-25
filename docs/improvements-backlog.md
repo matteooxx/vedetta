@@ -960,7 +960,7 @@ understated it.) For production it is also why `source` is the one pre-existing 
 stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
-### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07), deployed 2026-12-09; the new route was confirmed on 2026-12-09, and its first `ok` poll is expected to close the 152 (see "What the operator should expect at the first healthy poll")** **; the general rule of ADR-0022 is built (2026-12-25), not deployed**
+### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07), deployed 2026-12-09; the new route was confirmed on 2026-12-09, and its first `ok` poll is expected to close the 152 (see "What the operator should expect at the first healthy poll"); the general rule of ADR-0022 is built (2026-12-25), not deployed**
 
 Found on 2026-11-30 while measuring something else. **Measured on production after run
 79 by the orchestrator, read-only; the code facts were read in the repository.**
@@ -1032,7 +1032,8 @@ postings in one run, all or nothing, and employers switched off as a whole
 staying out. So the hole remains. Three shapes stay unfixed, as the record
 declares them: employers switched off as a whole; sources removed from the
 watchlist file, which stay enabled and are polled; and sources that are enabled
-and verified but silent, refused or failing, which close nothing.)*
+and verified but silent, refused or failing, which close nothing.)* (Built on
+2026-12-25, not deployed: see the paragraph dated 2026-12-25 below.)
 
 #### The adapter, written 2026-12-07
 
