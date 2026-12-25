@@ -3084,3 +3084,85 @@ def test_t18_the_verbs_answer_on_a_database_without_the_tables(tmp_path):
     assert [(p["id"], p["no_route"]) for p in listed] == [(1, False)]
     assert reads.posting(path, 1)["posting"]["no_route"] is False
     assert reads.posting(path, 1, text=True)["posting"]["no_route"] is False
+
+
+# --- T16 and T17: the card and the insights ------------------------------------
+
+@pytest.fixture
+def web(tmp_path, monkeypatch, offline_config):
+    """The real web application over its own database: yields the connection and the
+    application module, from which a test builds the app and its test client."""
+    monkeypatch.setenv("VEDETTA_ROOT", str(tmp_path))
+    monkeypatch.setenv("VEDETTA_CONFIG_DIR", offline_config)
+    import importlib
+
+    from vedetta.web import app as app_module
+    importlib.reload(app_module)
+    cfg = config_mod.load(tmp_path, offline_config)
+    connection = db.connect(cfg.db_path)
+    yield connection, app_module
+    connection.close()
+
+
+def _cards(body: str) -> dict[str, str]:
+    """The page cut into its cards, keyed by the title each one shows."""
+    cards = {}
+    for chunk in body.split('<li class="card')[1:]:
+        title = chunk.split('rel="noopener">', 1)[1].split("</a>", 1)[0]
+        assert title not in cards
+        cards[title] = chunk.split("</li>", 1)[0]
+    return cards
+
+
+def test_t16_each_card_says_ended_closed_or_nothing(web):
+    conn, app_module = web
+    employer = _employer(conn, "card")
+    seen = _run(conn, 0)
+    for _ in range(3):
+        _run(conn, 1)
+    ordinary_run = _run(conn, 2)
+    ended_run = _run(conn, 3)
+    assert len({seen, ordinary_run, ended_run}) == 3
+    _ended_by_rule(conn, employer, seen, ended_run, "Ended one")
+    _posting(conn, employer, seen, closed_run=ordinary_run, title="Closed one")
+    _posting(conn, employer, seen, title="Open one")
+    application = app_module.create_app()
+    application.config.update(TESTING=True)
+
+    body = application.test_client().get("/postings?scope=all&state=all").data.decode()
+    cards = _cards(body)
+
+    assert sorted(cards) == ["Closed one", "Ended one", "Open one"]
+    ended, closed, opened = cards["Ended one"], cards["Closed one"], cards["Open one"]
+    assert ended.count("Ended: no route (run %d)" % ended_run) == 1
+    assert ended.count("Ended: no route") == 1
+    assert ">Closed<" not in ended
+    assert closed.count(">Closed<") == 1
+    assert "Ended" not in closed and "no route" not in closed
+    assert "Ended" not in opened and "Closed" not in opened
+    assert body.count("Ended: no route") == 1
+
+
+def test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures(
+        conn, monkeypatch):
+    monkeypatch.setattr(insights, "_today", lambda: DAY0 + timedelta(days=30))
+    first = _run(conn, 0)
+    rule_run = _run(conn, 1)
+    later_run = _run(conn, 2)
+    a = _employer(conn, "a")
+    _ended_by_rule(conn, a, first, rule_run, "rule 1")
+    _ended_by_rule(conn, a, first, rule_run, "rule 2")
+    _posting(conn, a, first, closed_run=later_run, title="ordinary")
+    # Ended by the rule, restored, then closed again by the ordinary rule: counted.
+    again = _ended_by_rule(conn, a, first, rule_run, "again")
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (later_run, again))
+    conn.commit()
+    b = _employer(conn, "b")
+    _posting(conn, b, first, closed_run=later_run, title="b closed 1")
+    _posting(conn, b, first, closed_run=rule_run, title="b closed 2")
+    _posting(conn, b, first, title="b open")
+
+    rows = {r["key"]: r for r in insights.employer_activity(conn, weeks=8)}
+
+    assert (rows["a"]["appeared"], rows["a"]["closed"], rows["a"]["net"]) == (4, 2, 2)
+    assert (rows["b"]["appeared"], rows["b"]["closed"], rows["b"]["net"]) == (3, 2, 1)

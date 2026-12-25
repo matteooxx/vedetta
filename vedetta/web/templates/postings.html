@@ -308,7 +308,7 @@ all your other choices.</p>
           {% if p.triage %}<span class="tag positive">{{ p.triage | capitalize }}</span>{% endif %}
           {% if p.is_pipeline %}<span class="tag info">Pipeline, not an opening</span>{% endif %}
           {% if p.dup_of %}<span class="tag warning">Possible duplicate of #{{ p.dup_of }}</span>{% endif %}
-          {% if p.closed_run %}<span class="tag warning">Closed</span>{% endif %}
+          {% if p.no_route %}<span class="tag warning">Ended: no route (run {{ p.closed_run }})</span>{% elif p.closed_run %}<span class="tag warning">Closed</span>{% endif %}
           {# D19: how many runs, never why - the same honesty as SILENT. #}
           {% if p.unseen %}<span class="tag warning" title="Last seen in run {{ p.last_seen_run }}. A count of runs, not a diagnosis.">Not seen for {{ p.runs_unseen }} run{{ 's' if p.runs_unseen != 1 }}</span>{% endif %}
           {% for l in p.labels %}

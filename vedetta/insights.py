@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+from . import noroute
+
 STALE_DAYS = 90
 
 
@@ -39,14 +41,17 @@ def employer_activity(conn, weeks: int = 8) -> list[dict]:
     several do not supply one, but the run clock is ours and is consistent.
     """
     since = (_today() - timedelta(weeks=weeks)).isoformat()
+    # A posting the no-route rule ended is not a closure the employer made (ADR-0022).
+    ended = noroute.ended_clause(conn, "p")
     rows = conn.execute(
-        """
+        f"""
         SELECT e.id, e.key, e.display_name,
                sum(CASE WHEN p.closed_run IS NULL THEN 1 ELSE 0 END) AS open_now,
                sum(CASE WHEN p.closed_run IS NULL AND p.workable = 1 THEN 1 ELSE 0 END)
                  AS open_workable,
                sum(CASE WHEN r.started_at >= ? THEN 1 ELSE 0 END) AS appeared,
-               sum(CASE WHEN p.closed_run IS NOT NULL AND c.started_at >= ? THEN 1 ELSE 0 END)
+               sum(CASE WHEN p.closed_run IS NOT NULL AND c.started_at >= ?
+                        AND NOT {ended} THEN 1 ELSE 0 END)
                  AS closed
         FROM posting p
         JOIN employer e ON e.id = p.employer_id

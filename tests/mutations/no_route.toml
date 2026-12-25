@@ -3256,3 +3256,63 @@ new = "if True:"
 kills = [
     "tests/test_no_route.py::test_t18_the_verbs_answer_on_a_database_without_the_tables",
 ]
+
+[[mutant]]
+id = "NR303"
+why = "T16: the card says Ended for the postings that are not held by the rule and Closed for the held ones"
+file = "vedetta/web/templates/postings.html"
+old = "{% if p.no_route %}<span"
+new = "{% if not p.no_route %}<span"
+kills = [
+    "tests/test_no_route.py::test_t16_each_card_says_ended_closed_or_nothing",
+]
+
+[[mutant]]
+id = "NR304"
+why = "T16: an open posting is labelled Closed (the elif no longer asks for a closure)"
+file = "vedetta/web/templates/postings.html"
+old = "{% elif p.closed_run %}"
+new = "{% elif not p.closed_run %}"
+kills = [
+    "tests/test_no_route.py::test_t16_each_card_says_ended_closed_or_nothing",
+]
+
+[[mutant]]
+id = "NR305"
+why = "T16: the run shown is the posting's id, not its closed_run"
+file = "vedetta/web/templates/postings.html"
+old = "(run {{ p.closed_run }})"
+new = "(run {{ p.id }})"
+kills = [
+    "tests/test_no_route.py::test_t16_each_card_says_ended_closed_or_nothing",
+]
+
+[[mutant]]
+id = "NR306"
+why = "T16: an ended posting is also labelled Closed (the elif becomes a second if)"
+file = "vedetta/web/templates/postings.html"
+old = "</span>{% elif p.closed_run %}"
+new = "</span>{% endif %}{% if p.closed_run %}"
+kills = [
+    "tests/test_no_route.py::test_t16_each_card_says_ended_closed_or_nothing",
+]
+
+[[mutant]]
+id = "NR307"
+why = "T17: insights count the postings the rule ended as closures"
+file = "vedetta/insights.py"
+old = "\n                        AND NOT {ended} THEN 1"
+new = " THEN 1"
+kills = [
+    "tests/test_no_route.py::test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures",
+]
+
+[[mutant]]
+id = "NR308"
+why = "T17: insights count only what the rule ended, dropping the ordinary closures"
+file = "vedetta/insights.py"
+old = "AND NOT {ended} THEN 1"
+new = "AND {ended} THEN 1"
+kills = [
+    "tests/test_no_route.py::test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures",
+]
