@@ -14,8 +14,11 @@ import pytest
 
 from vedetta import config as config_mod
 from vedetta import db
+from vedetta import insights
 from vedetta import noroute
 from vedetta import run as run_mod
+from vedetta import runlock
+from vedetta.adapters.base import AdapterError, RawPosting
 
 # {table: (columns in order, primary key columns in order)}.
 NO_ROUTE_TABLES = {
@@ -1565,16 +1568,21 @@ def test_failed_answers_the_failed_shape(conn, monkeypatch):
     """The answer of a run whose rule raised: exactly the report keys, nothing ended or
     pending, the restored rows with `closed_again` unknown, and the error."""
     restored = [{"employer_id": 7, "display_name": "Employer x", "restored": 2,
-                 "why": "route back", "posting_ids": [3, 4]}]
+                 "why": "route back", "posting_ids": [3, 4]},
+                {"employer_id": 9, "display_name": "Employer y", "restored": 1,
+                 "why": "route back", "posting_ids": [8]}]
 
     answer = noroute.failed("end", RuntimeError("disk is full"), restored)
 
     assert tuple(answer) == noroute.REPORT_KEYS
     assert answer == {
-        "state": "failed", "ended": [], "restored": [{**restored[0], "closed_again": None}],
+        "state": "failed", "ended": [],
+        "restored": [{**restored[0], "closed_again": None},
+                     {**restored[1], "closed_again": None}],
         "pending": [], "held_total": 0, "without_route": None, "limit": 750,
         "wait_days": 28, "failed_step": "end", "error": "RuntimeError: disk is full"}
-    assert tuple(answer["restored"][0]) == (*noroute.RESTORED_KEYS, "closed_again")
+    assert [tuple(row) for row in answer["restored"]] \
+        == [(*noroute.RESTORED_KEYS, "closed_again")] * 2
     answer = noroute.failed("restore", ValueError("no such table"), [])
     assert tuple(answer) == noroute.REPORT_KEYS
     assert (answer["state"], answer["restored"], answer["failed_step"], answer["error"]) \
@@ -1583,3 +1591,682 @@ def test_failed_answers_the_failed_shape(conn, monkeypatch):
     monkeypatch.setattr(noroute, "WAIT_DAYS", 3)
     answer = noroute.failed("end", RuntimeError("x"), [])
     assert (answer["limit"], answer["wait_days"]) == (5, 3)
+
+
+# --- the run: the restore step before the polls, the end step after close_missing ----
+#
+# Through `run.execute_in`, with stand-in adapters registered for invented platforms.
+# The run under test starts now, so every date the helpers above write is behind it.
+
+def _config(tmp_path, enabled: bool | None = None):
+    """A configuration with no rules; `enabled` sets `no_route.enabled` when given."""
+    settings = {} if enabled is None else {"no_route": {"enabled": enabled}}
+    return config_mod.Config(root=tmp_path, settings=settings,
+                             rules={"profile": {}, "rules": []}, profile_doc={})
+
+
+def _adapter(platform: str, answer, incomplete: bool = False):
+    """A stand-in adapter class for `platform`. `fetch` returns the RawPostings in
+    `answer`, or raises `answer` when it is an exception; `incomplete` makes the poll
+    `partial`. The `open_keys` each instance was handed are kept in `seen`."""
+    class _Adapter:
+        seen: list = []
+
+        def __init__(self):
+            self.notes = []
+            self.incomplete = False
+
+        def fetch(self, source, known_keys=None, detail_budget=None, progress=None):
+            type(self).seen.append(set(self.open_keys))
+            if isinstance(answer, BaseException):
+                raise answer
+            self.incomplete = incomplete
+            return list(answer)
+
+    _Adapter.platform = platform
+    return _Adapter
+
+
+class _Reporter:
+    """Keeps the notes a run makes; the progress lines are dropped."""
+
+    def __init__(self):
+        self.notes = []
+
+    def source(self, *args, **kwargs):
+        pass
+
+    def progress(self, *args, **kwargs):
+        pass
+
+    def note(self, text):
+        self.notes.append(text)
+
+
+def _routed(conn, key: str, platform: str, postings=(), seen_run: int | None = None,
+            enabled: int = 1, employer_id: int | None = None) -> tuple[int, int, dict]:
+    """A verified source on `platform` (for a new employer `key`, or for
+    `employer_id`), with one posting per (title, location) in `postings`, each sighted
+    by that source in `seen_run` under the key `{key}-{n}`. Returns (employer_id,
+    source_id, {platform key: posting id})."""
+    employer = employer_id if employer_id is not None else _employer(conn, key)
+    source = conn.execute(
+        """INSERT INTO source (employer_id, platform, identifier, verified_on, enabled)
+           VALUES (?,?,?,?,?)""",
+        (employer, platform, f"{key}.example.invalid", "2026-08-01", enabled)).lastrowid
+    keys = {}
+    for n, (title, location) in enumerate(postings):
+        posting = conn.execute(
+            """INSERT INTO posting (employer_id, title, title_norm, location,
+                                    location_norm, url, first_seen_run, last_seen_run)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (employer, title, run_mod.normalise(title), location,
+             run_mod.normalise(location), f"https://{key}.example.invalid/{n}",
+             seen_run, seen_run)).lastrowid
+        conn.execute(
+            """INSERT INTO sighting (run_id, source_id, posting_id, platform_key,
+                                     content_hash) VALUES (?,?,?,?,?)""",
+            (seen_run, source, posting, f"{key}-{n}", "0" * 32))
+        keys[f"{key}-{n}"] = posting
+    conn.commit()
+    return employer, source, keys
+
+
+def _end_by_rule(conn, run_id: int, employer_id: int, posting_ids) -> None:
+    """The rule ended `posting_ids` in `run_id`: closed there, with an `ended` event."""
+    for posting in posting_ids:
+        conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (run_id, posting))
+        _event(conn, run_id, posting, employer_id)
+    conn.commit()
+
+
+def _route_back(conn, seen_run: int, ended_run: int, platform: str = "nrback"):
+    """Employer `back`: two postings sighted by its source in `seen_run`, ended by the
+    rule in `ended_run`, and its source enabled and verified again since. Returns
+    (employer_id, [posting ids])."""
+    employer, _source_id, keys = _routed(
+        conn, "back", platform, [("Welder", "Cork"), ("Nurse", "Cork")], seen_run)
+    _end_by_rule(conn, ended_run, employer, keys.values())
+    return employer, sorted(keys.values())
+
+
+def _scheduled(conn, tmp_path, enabled: bool | None = None, reporter=None):
+    """Start a scheduled run now and carry it out. Returns (run_id, report)."""
+    run_id = run_mod.start_run(conn, "schedule", False)
+    report = run_mod.execute_in(conn, _config(tmp_path, enabled), run_id,
+                                reporter=reporter)
+    return run_id, report
+
+
+def _run_state(conn, run_id: int) -> str:
+    return conn.execute("SELECT state FROM run WHERE id = ?", (run_id,)).fetchone()[0]
+
+
+def _events_of(conn, run_id: int) -> list[tuple]:
+    """The events of run `run_id`, as (kind, posting_id), in posting order."""
+    return [tuple(r) for r in conn.execute(
+        "SELECT kind, posting_id FROM no_route_event WHERE run_id = ? "
+        "ORDER BY posting_id, id", (run_id,))]
+
+
+def _no_route_notes(reporter) -> list[str]:
+    return [note for note in reporter.notes if "no-route" in note]
+
+
+def test_t1_a_scheduled_run_ends_the_due_employer_and_counts_it_apart_from_closed(
+        conn, tmp_path, monkeypatch):
+    """28 noticed dates behind a scheduled run: the employer's open postings get
+    `closed_run` = this run and one `ended` event each, after `close_missing`, whose
+    own count stays its own. The employer still waiting gets its notice; a posting
+    the rule holds for an employer still without a route stays held."""
+    ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+    held_employer = _employer(conn, "held")
+    held = _ended_by_rule(conn, held_employer, anchor, anchor, "Held Role")
+    _employer_id, _source_id, plain = _routed(
+        conn, "plain", "nrplain", [("Chef", "Rome"), ("Baker", "Rome")], anchor)
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrplain", _adapter(
+        "nrplain", [RawPosting(platform_key="plain-0", title="Chef", location="Rome")]))
+    reporter = _Reporter()
+
+    run_id, report = _scheduled(conn, tmp_path, reporter=reporter)
+
+    ended = _postings_of(conn, ids["a"])
+    assert _closed_run_of(conn, ids["a"]) == {run_id}
+    assert [e for e in _ended_events(conn) if e[0] == run_id] == [
+        (run_id, posting, ids["a"], WHY_ENDED, anchor, 28) for posting in ended]
+    assert _events_of(conn, run_id) == [("ended", posting) for posting in ended]
+    assert report["closed"] == 1
+    assert _closed_runs(conn, plain.values()) == {plain["plain-0"]: None,
+                                                  plain["plain-1"]: run_id}
+    assert report["no_route"]["state"] == "acted"
+    assert [(e["employer_id"], e["count"]) for e in report["no_route"]["ended"]] == [
+        (ids["a"], 2)]
+    assert _closed_run_of(conn, ids["w"]) == {None}
+    assert _notices_of(conn, run_id) == [(run_id, ids["w"], anchor, 1)]
+    assert _closed_runs(conn, [held]) == {held: anchor}
+    assert _restored_events(conn) == []
+    assert _run_state(conn, run_id) == "finished"
+    assert _no_route_notes(reporter) == []
+
+
+def test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing(
+        conn, tmp_path):
+    """`no_route.enabled: false`: the due employer is not ended and nothing is noticed;
+    every posting the rule holds is reopened, for an employer still without a route
+    too, before NOT WATCHED is read."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    held_employer = _employer(conn, "held")
+    held = _ended_by_rule(conn, held_employer, anchor, anchor, "Held Role")
+
+    reporter = _Reporter()
+
+    run_id, report = _scheduled(conn, tmp_path, enabled=False, reporter=reporter)
+
+    assert report["no_route"]["state"] == "off"
+    assert _no_route_notes(reporter) == []
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert _notices_of(conn, run_id) == []
+    assert _events_of(conn, run_id) == [("restored", held)]
+    assert _restored_events(conn) == [
+        (run_id, held, held_employer, "rule switched off", None, None)]
+    assert _closed_runs(conn, [held]) == {held: None}
+    assert [(r["employer_id"], r["why"], r["closed_again"])
+            for r in report["no_route"]["restored"]] == [
+        (held_employer, "rule switched off", 0)]
+    assert [(u["key"], u["open_postings"]) for u in report["unwatched"]
+            if u["key"] == "held"] == [("held", 1)]
+
+
+def test_t9_a_fully_seeded_run_ends_nothing_and_the_next_run_ends(conn, tmp_path,
+                                                                  monkeypatch):
+    """The only polled source records its first postings: the run sends no digest, so
+    it defers: nothing ended, no notice. The next run, which mails, ends the
+    employer."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    _routed(conn, "fresh", "nrfresh")
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrfresh", _adapter(
+        "nrfresh", [RawPosting(platform_key="fresh-0", title="Welder")]))
+
+    reporter = _Reporter()
+
+    first, report = _scheduled(conn, tmp_path, reporter=reporter)
+
+    assert report["seeding"] is True and report["new"] == []
+    assert report["no_route"]["state"] == "deferred"
+    assert _no_route_notes(reporter) == []
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert _events_of(conn, first) == [] and _notices_of(conn, first) == []
+
+    second, report = _scheduled(conn, tmp_path)
+
+    assert report["seeding"] is False
+    assert report["no_route"]["state"] == "acted"
+    assert _closed_run_of(conn, ids["a"]) == {second}
+
+
+def test_a_run_that_starts_fully_seeded_but_mails_is_not_deferred(conn, tmp_path,
+                                                                 monkeypatch):
+    """Every polled source is seeding when the run starts, but one of them errors, so
+    the digest is sent all the same (with nothing new): the end step reads the send
+    decision taken after the polls, not the seeding flag stored at the start, and
+    ends the due employer."""
+    ids, _anchor = _waiting(conn, {"a": (2, 28)})
+    _routed(conn, "fresh", "nrfresh")
+    _routed(conn, "broken", "nrbroken")
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrfresh", _adapter(
+        "nrfresh", [RawPosting(platform_key="fresh-0", title="Welder")]))
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrbroken", _adapter(
+        "nrbroken", AdapterError("HTTP 503")))
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert conn.execute("SELECT seeding FROM run WHERE id = ?",
+                        (run_id,)).fetchone()[0] == 1
+    assert sorted(p["outcome"] for p in report["polls"]) == ["error", "ok"]
+    assert report["seeding"] is False and report["new"] == []
+    assert report["no_route"]["state"] == "acted"
+    assert _closed_run_of(conn, ids["a"]) == {run_id}
+    assert [(e["employer_id"], e["count"]) for e in report["no_route"]["ended"]] == [
+        (ids["a"], 2)]
+
+
+def _manual(conn, tmp_path, enabled: bool | None = None, reporter=None):
+    """Start a manual run now and carry it out. Returns (run_id, report)."""
+    run_id = run_mod.start_run(conn, "manual", False)
+    report = run_mod.execute_in(conn, _config(tmp_path, enabled), run_id,
+                                reporter=reporter)
+    return run_id, report
+
+
+def test_a_manual_run_restores_a_route_back_and_ends_nothing(conn, tmp_path,
+                                                             monkeypatch):
+    """The restore step runs whatever the trigger: a manual run reopens the postings of
+    an employer whose route is back, while the due employer is not ended and no
+    notice is written."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    ended_run = _run(conn, 30)
+    employer, postings = _route_back(conn, anchor, ended_run)
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrback",
+                        _adapter("nrback", AdapterError("HTTP 503")))
+
+    reporter = _Reporter()
+
+    run_id, report = _manual(conn, tmp_path, reporter=reporter)
+
+    assert report["no_route"]["state"] == "not_scheduled"
+    assert _no_route_notes(reporter) == []
+    assert report["no_route"]["ended"] == []
+    assert _closed_runs(conn, postings) == {posting: None for posting in postings}
+    assert _restored_events(conn) == [(run_id, posting, employer, "route back", None,
+                                       None) for posting in postings]
+    assert _events_of(conn, run_id) == [("restored", posting) for posting in postings]
+    assert [(r["employer_id"], r["why"]) for r in report["no_route"]["restored"]] == [
+        (employer, "route back")]
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert [e for e in _ended_events(conn) if e[0] == run_id] == []
+    assert _notices_of(conn, run_id) == []
+    assert _run_state(conn, run_id) == "finished"
+
+
+def test_a_manual_run_with_the_switch_off_restores_every_held_row(conn, tmp_path):
+    """The switch is read whatever the trigger: with `no_route.enabled: false` a manual
+    run reopens every posting the rule holds, for an employer still without a route
+    too, and reports the rule off."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    held_employer = _employer(conn, "held")
+    held = _ended_by_rule(conn, held_employer, anchor, anchor, "Held Role")
+
+    run_id, report = _manual(conn, tmp_path, enabled=False)
+
+    assert report["no_route"]["state"] == "off"
+    assert _closed_runs(conn, [held]) == {held: None}
+    assert _restored_events(conn) == [
+        (run_id, held, held_employer, "rule switched off", None, None)]
+    assert [(r["employer_id"], r["why"]) for r in report["no_route"]["restored"]] == [
+        (held_employer, "rule switched off")]
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert _notices_of(conn, run_id) == []
+
+
+def test_t9_a_lost_lock_stops_the_run_before_the_end_step(conn, tmp_path, monkeypatch):
+    """An adapter's request finds the run lock taken over: the run stops there, is
+    marked failed, and the end step is never reached."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    _routed(conn, "lost", "nrlost", [("Welder", "Cork")], anchor)
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrlost", _adapter(
+        "nrlost", runlock.LockLost({"owner": "test"}, None)))
+    run_id = run_mod.start_run(conn, "schedule", False)
+
+    with pytest.raises(runlock.LockLost):
+        run_mod.execute_in(conn, _config(tmp_path), run_id)
+
+    assert _run_state(conn, run_id) == "failed"
+    assert conn.execute("SELECT count(*) FROM no_route_event").fetchone()[0] == 0
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert _notices_of(conn, run_id) == []
+
+
+def test_t9_a_crash_after_the_end_step_leaves_the_endings_committed(conn, tmp_path,
+                                                                    monkeypatch):
+    """The place tree's rebuild, after the end step, raises: the run is never
+    finished, and the endings, their events and the notices stay committed."""
+    ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+
+    def crash(connection):
+        raise RuntimeError("place tree broken")
+
+    monkeypatch.setattr(run_mod.placetree_mod, "rebuild", crash)
+    run_id = run_mod.start_run(conn, "schedule", False)
+
+    with pytest.raises(RuntimeError, match="place tree broken"):
+        run_mod.execute_in(conn, _config(tmp_path), run_id)
+    conn.rollback()     # whatever was not committed is gone
+
+    assert _run_state(conn, run_id) == "running"
+    assert _closed_run_of(conn, ids["a"]) == {run_id}
+    assert _events_of(conn, run_id) == [("ended", posting)
+                                        for posting in _postings_of(conn, ids["a"])]
+    assert _notices_of(conn, run_id) == [(run_id, ids["w"], anchor, 1)]
+
+
+def test_t10_a_route_back_is_reopened_before_its_poll(conn, tmp_path, monkeypatch):
+    """The same source enabled again: before its poll the rule's postings are open
+    again, so the adapter is handed their keys. The one it serves is re-sighted on its
+    own row (no new row, first sighting kept, nothing new); the one it does not serve
+    is closed by `close_missing` and counted there, and reported closed again."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    employer, postings = _route_back(conn, seen, ended_run)
+    adapter = _adapter("nrback", [RawPosting(platform_key="back-0", title="Welder",
+                                             location="Cork")])
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrback", adapter)
+    rows = conn.execute("SELECT count(*) FROM posting").fetchone()[0]
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert adapter.seen == [{"back-0", "back-1"}]
+    assert conn.execute("SELECT count(*) FROM posting").fetchone()[0] == rows
+    assert [tuple(r) for r in conn.execute(
+        "SELECT first_seen_run, last_seen_run FROM posting WHERE id = ?",
+        (postings[0],))] == [(seen, run_id)]
+    assert report["new"] == [] and report["seeded"] == []
+    assert _closed_runs(conn, postings) == {postings[0]: None, postings[1]: run_id}
+    assert report["closed"] == 1
+    assert _restored_events(conn) == [(run_id, posting, employer, "route back", None,
+                                       None) for posting in postings]
+    assert report["no_route"]["restored"] == [{
+        "employer_id": employer, "display_name": "Employer back", "restored": 2,
+        "why": "route back", "posting_ids": postings, "closed_again": 1}]
+
+
+def _two_route_backs(conn, monkeypatch) -> tuple[dict, dict]:
+    """Two employers whose sources are back, each with postings sighted in one run and
+    ended by the rule in a later one. `beta` is made first, so that the name order
+    (`alpha` before `beta`) is not the order of the ids. `alpha` held three postings
+    and its route now serves only the first; `beta` held two and its route serves both.
+    Returns ({key: employer_id}, {key: [posting ids]})."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    employers, postings = {}, {}
+    for key, titles in (("beta", ["Chef", "Baker"]),
+                        ("alpha", ["Welder", "Nurse", "Driver"])):
+        employer, _source_id, keys = _routed(
+            conn, key, f"nr{key}", [(title, "Cork") for title in titles], seen)
+        _end_by_rule(conn, ended_run, employer, keys.values())
+        employers[key], postings[key] = employer, sorted(keys.values())
+    monkeypatch.setitem(run_mod.ADAPTERS, "nralpha", _adapter("nralpha", [
+        RawPosting(platform_key="alpha-0", title="Welder", location="Cork")]))
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrbeta", _adapter("nrbeta", [
+        RawPosting(platform_key="beta-0", title="Chef", location="Cork"),
+        RawPosting(platform_key="beta-1", title="Baker", location="Cork")]))
+    return employers, postings
+
+
+def test_t10_every_route_back_of_a_run_is_reported_with_its_own_closed_again(
+        conn, tmp_path, monkeypatch):
+    """Two employers restored in one run: the report lists both, in name order, each
+    with its own count and its own `closed_again` (two of `alpha`'s three postings
+    closed again by its poll, none of `beta`'s two)."""
+    employers, postings = _two_route_backs(conn, monkeypatch)
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert report["no_route"]["state"] == "acted"
+    assert _closed_runs(conn, postings["alpha"] + postings["beta"]) == {
+        postings["alpha"][0]: None, postings["alpha"][1]: run_id,
+        postings["alpha"][2]: run_id, postings["beta"][0]: None,
+        postings["beta"][1]: None}
+    assert report["closed"] == 2
+    assert report["no_route"]["restored"] == [
+        {"employer_id": employers["alpha"], "display_name": "Employer alpha",
+         "restored": 3, "why": "route back", "posting_ids": postings["alpha"],
+         "closed_again": 2},
+        {"employer_id": employers["beta"], "display_name": "Employer beta",
+         "restored": 2, "why": "route back", "posting_ids": postings["beta"],
+         "closed_again": 0},
+    ]
+
+
+def test_t10_an_erroring_route_back_leaves_every_posting_open(conn, tmp_path,
+                                                              monkeypatch):
+    """The source is back but erroring: its postings are reopened all the same, and
+    nothing closes them on a poll that failed."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    employer, postings = _route_back(conn, seen, ended_run)
+    conn.execute("UPDATE source SET health = 'error' WHERE employer_id = ?", (employer,))
+    conn.commit()
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrback",
+                        _adapter("nrback", AdapterError("HTTP 503")))
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert [p["outcome"] for p in report["polls"]] == ["error"]
+    assert _closed_runs(conn, postings) == {posting: None for posting in postings}
+    assert report["closed"] == 0
+    assert _events_of(conn, run_id) == [("restored", posting) for posting in postings]
+
+
+def _still_ended(conn, posting_id: int) -> bool:
+    return bool(conn.execute(
+        f"SELECT {noroute.ended_clause(conn, 'p')} FROM posting p WHERE p.id = ?",
+        (posting_id,)).fetchone()[0])
+
+
+def test_t11_a_different_route_keeps_a_match_seeds_the_rest_closes_the_others(
+        conn, tmp_path, monkeypatch):
+    """The employer's old source stays off; a new one on another platform is added.
+    Its postings were ended by the rule. The new route serves one with the same title
+    and location (kept on its row by rule 2), one unknown (seeded), and one with a
+    known title in another place (seeded, tagged as a duplicate). The two it does not
+    serve are closed by the ordinary rule, and no repost is paired with a posting the
+    rule still holds."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    employer, old_source, keys = _routed(
+        conn, "moved", "nrold",
+        [("Data Engineer", "Dublin"), ("Nurse", "Cork"), ("Chef", "Rome")], seen)
+    conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (old_source,))
+    conn.commit()
+    _end_by_rule(conn, ended_run, employer, keys.values())
+    _routed(conn, "moved-new", "nrnew", employer_id=employer)
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrnew", _adapter("nrnew", [
+        RawPosting(platform_key="n-1", title="Data Engineer", location="Dublin"),
+        RawPosting(platform_key="n-2", title="Welder", location="Galway"),
+        RawPosting(platform_key="n-3", title="Chef", location="Milan")]))
+    kept, nurse, chef = keys["moved-0"], keys["moved-1"], keys["moved-2"]
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert [tuple(r) for r in conn.execute(
+        "SELECT closed_run, last_seen_run FROM posting WHERE id = ?", (kept,))] == [
+        (None, run_id)]
+    assert report["new"] == []
+    assert sorted(p["title"] for p in report["seeded"]) == ["Chef", "Welder"]
+    assert conn.execute("SELECT count(*) FROM posting WHERE employer_id = ?",
+                        (employer,)).fetchone()[0] == 5
+    assert _closed_runs(conn, [nurse, chef]) == {nurse: run_id, chef: run_id}
+    assert report["closed"] == 2
+    assert [r["previous_id"] for r in insights.reposts(conn)
+            if _still_ended(conn, r["previous_id"])] == []
+
+
+def test_t11_an_employer_whose_rows_were_all_ended_is_not_ended_or_noticed_again(
+        conn, tmp_path):
+    """Still without a route on the next run: no event row is added for postings
+    already ended, the employer is neither ended nor listed again, and it gets no
+    notice; the employer still waiting does."""
+    ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 3)})
+    first, report = _scheduled(conn, tmp_path)
+    assert [(e["employer_id"], e["count"]) for e in report["no_route"]["ended"]] == [
+        (ids["a"], 2)], "precondition: the first run ends the employer"
+    events = [tuple(r) for r in conn.execute("SELECT * FROM no_route_event ORDER BY id")]
+
+    second, report = _scheduled(conn, tmp_path)
+
+    assert [tuple(r) for r in conn.execute(
+        "SELECT * FROM no_route_event ORDER BY id")] == events
+    assert report["no_route"]["ended"] == []
+    assert [r["employer_id"] for r in report["no_route"]["pending"]] == [ids["w"]]
+    assert _notices_of(conn, second) == [(second, ids["w"], anchor, 1)]
+    assert _closed_run_of(conn, ids["a"]) == {first}
+
+
+@pytest.mark.parametrize("outcome", ["partial", "error"])
+def test_t21_a_due_employer_is_ended_whatever_another_route_answered(
+        conn, tmp_path, monkeypatch, outcome):
+    """No run-wide gate: another employer's source coming back short, or failing,
+    does not stop the end step."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    _routed(conn, "other", "nrother", [("Welder", "Cork")], anchor)
+    answer = (AdapterError("HTTP 503") if outcome == "error" else
+              [RawPosting(platform_key="other-0", title="Welder", location="Cork")])
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrother",
+                        _adapter("nrother", answer, incomplete=True))
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert [p["outcome"] for p in report["polls"]] == [outcome]
+    assert report["no_route"]["state"] == "acted"
+    assert _closed_run_of(conn, ids["a"]) == {run_id}
+
+
+def _two_routes(conn, anchor: int, monkeypatch) -> tuple[int, list, dict]:
+    """Employer `plain`, polled every run: two postings, of which its adapter serves
+    only the first. Employer `back` (see `_route_back`), whose adapter serves an
+    empty board. Returns (back employer id, back posting ids, plain {key: id})."""
+    back, back_postings = _route_back(conn, anchor, _run(conn, 30))
+    _plain, _source_id, plain = _routed(
+        conn, "plain", "nrplain", [("Chef", "Rome"), ("Baker", "Rome")], anchor)
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrback", _adapter("nrback", []))
+    monkeypatch.setitem(run_mod.ADAPTERS, "nrplain", _adapter(
+        "nrplain", [RawPosting(platform_key="plain-0", title="Chef", location="Rome")]))
+    return back, back_postings, plain
+
+
+# Three kinds of error, among them a bare Exception, so that a handler narrower than
+# `Exception` misses at least one.
+RULE_ERRORS = {"sqlite": sqlite3.OperationalError("disk I/O error"),
+               "value": ValueError("no anchor"),
+               "bare": Exception("unexpected")}
+
+
+@pytest.mark.parametrize("kind", sorted(RULE_ERRORS))
+def test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes(
+        conn, tmp_path, monkeypatch, kind):
+    """The restore step raises after inserting its events and reopening: all of it is
+    rolled back, every source is polled, the run finishes and says the rule failed at
+    the restore step. The end step does not run: nothing ended, no notice."""
+    ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+    back, back_postings, plain = _two_routes(conn, anchor, monkeypatch)
+    ended_run = conn.execute("SELECT closed_run FROM posting WHERE id = ?",
+                             (back_postings[0],)).fetchone()[0]
+    reopen = noroute._reopen
+
+    def failing(connection, posting_ids):
+        reopen(connection, posting_ids)
+        raise RULE_ERRORS[kind]
+
+    monkeypatch.setattr(noroute, "_reopen", failing)
+    reporter = _Reporter()
+
+    run_id, report = _scheduled(conn, tmp_path, reporter=reporter)
+
+    assert len(report["polls"]) == len(run_mod.verified_sources(conn)) == 2
+    assert _run_state(conn, run_id) == "finished"
+    assert report["seeding"] is False
+    assert report["no_route"] == noroute.failed("restore", RULE_ERRORS[kind], [])
+    assert _restored_events(conn) == []
+    assert _closed_runs(conn, back_postings) == {p: ended_run for p in back_postings}
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert _events_of(conn, run_id) == [] and _notices_of(conn, run_id) == []
+    assert report["closed"] == 1
+    assert _no_route_notes(reporter) == ["no-route rule failed at the restore step"]
+
+
+def test_t22_a_lost_lock_in_the_restore_step_still_stops_the_run(conn, tmp_path,
+                                                                 monkeypatch):
+    """`runlock.LockLost` is no error of the rule: it passes the handler, and the run
+    stops and is marked failed as before."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+
+    def lost(connection, run_id, everything):
+        raise runlock.LockLost({"owner": "test"}, None)
+
+    monkeypatch.setattr(noroute, "restore", lost)
+    run_id = run_mod.start_run(conn, "schedule", False)
+
+    with pytest.raises(runlock.LockLost):
+        run_mod.execute_in(conn, _config(tmp_path), run_id)
+
+    assert _run_state(conn, run_id) == "failed"
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert conn.execute("SELECT count(*) FROM no_route_event").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("kind", sorted(RULE_ERRORS))
+def test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays(
+        conn, tmp_path, monkeypatch, kind):
+    """The end step raises after its endings and notices: both are rolled back, while
+    `close_missing`'s closures of the run, and the restore completed before the polls,
+    stay. The run finishes and says the rule failed at the end step."""
+    ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
+    back, back_postings, plain = _two_routes(conn, anchor, monkeypatch)
+    write = noroute._write_notices
+
+    def failing(connection, run_id, rows):
+        write(connection, run_id, rows)
+        raise RULE_ERRORS[kind]
+
+    monkeypatch.setattr(noroute, "_write_notices", failing)
+    reporter = _Reporter()
+
+    run_id, report = _scheduled(conn, tmp_path, reporter=reporter)
+
+    assert len(report["polls"]) == 2
+    assert _run_state(conn, run_id) == "finished"
+    restored = [{"employer_id": back, "display_name": "Employer back", "restored": 2,
+                 "why": "route back", "posting_ids": back_postings}]
+    assert report["no_route"] == noroute.failed("end", RULE_ERRORS[kind], restored)
+    assert _closed_run_of(conn, ids["a"]) == {None}
+    assert _notices_of(conn, run_id) == []
+    assert _events_of(conn, run_id) == [("restored", p) for p in back_postings]
+    assert _closed_runs(conn, back_postings) == {p: None for p in back_postings}
+    assert _closed_runs(conn, plain.values()) == {plain["plain-0"]: None,
+                                                  plain["plain-1"]: run_id}
+    assert report["closed"] == 1
+    assert _no_route_notes(reporter) == ["no-route rule failed at the end step"]
+
+
+@pytest.mark.parametrize("kind", sorted(RULE_ERRORS))
+def test_t23_a_failing_end_step_reports_every_restore_before_it(
+        conn, tmp_path, monkeypatch, kind):
+    """Two employers restored before the polls, then the end step raises: the failed
+    report carries both restored rows, in name order, with `closed_again` unknown, and
+    both restores stay in the database."""
+    employers, postings = _two_route_backs(conn, monkeypatch)
+    write = noroute._write_notices
+
+    def failing(connection, run_id, rows):
+        write(connection, run_id, rows)
+        raise RULE_ERRORS[kind]
+
+    monkeypatch.setattr(noroute, "_write_notices", failing)
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert _run_state(conn, run_id) == "finished"
+    assert report["no_route"] == noroute.failed("end", RULE_ERRORS[kind], [
+        {"employer_id": employers["alpha"], "display_name": "Employer alpha",
+         "restored": 3, "why": "route back", "posting_ids": postings["alpha"]},
+        {"employer_id": employers["beta"], "display_name": "Employer beta",
+         "restored": 2, "why": "route back", "posting_ids": postings["beta"]},
+    ])
+    assert [row["closed_again"] for row in report["no_route"]["restored"]] == [
+        None, None]
+    assert _restored_events(conn) == sorted(
+        [(run_id, posting, employers[key], "route back", None, None)
+         for key in ("alpha", "beta") for posting in postings[key]],
+        key=lambda event: event[1])
+    assert _closed_runs(conn, postings["alpha"] + postings["beta"]) == {
+        postings["alpha"][0]: None, postings["alpha"][1]: run_id,
+        postings["alpha"][2]: run_id, postings["beta"][0]: None,
+        postings["beta"][1]: None}
+
+
+def test_t23_a_lost_lock_in_the_end_step_still_stops_the_run(conn, tmp_path,
+                                                             monkeypatch):
+    """`runlock.LockLost` raised by the end step passes its handler too: the run
+    stops and is marked failed."""
+    _waiting(conn, {"a": (2, 28)})
+
+    def lost(connection, run_id, restored, act, defer):
+        raise runlock.LockLost({"owner": "test"}, None)
+
+    monkeypatch.setattr(noroute, "close_out", lost)
+    run_id = run_mod.start_run(conn, "schedule", False)
+
+    with pytest.raises(runlock.LockLost):
+        run_mod.execute_in(conn, _config(tmp_path), run_id)
+
+    assert _run_state(conn, run_id) == "failed"

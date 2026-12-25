@@ -23,6 +23,7 @@ new = 'days > WAIT_DAYS'
 kills = [
     "tests/test_no_route.py::test_t2_exactly_28_noticed_dates_is_due_27_is_not",
     "tests/test_no_route.py::test_t3_the_second_run_on_the_28th_date_is_due",
+    "tests/test_no_route.py::test_t1_a_scheduled_run_ends_the_due_employer_and_counts_it_apart_from_closed",
 ]
 
 [[mutant]]
@@ -1590,4 +1591,402 @@ old = "\" WHERE employer_id = ? AND closed_run IS NULL\","
 new = "\" WHERE ? > 0 AND closed_run IS NULL\","
 kills = [
     "tests/test_no_route.py::test_t12_duplicates_and_triaged_rows_are_ended_like_the_others",
+]
+
+[[mutant]]
+id = "NR153"
+why = "T1: the end step's call made a no-op at its one site"
+file = "vedetta/run.py"
+old = "report[\"no_route\"] = noroute.close_out("
+new = "report[\"no_route\"] = (lambda *a, **k: {\"state\": \"acted\", \"ended\": [], \"restored\": [], \"pending\": []})("
+kills = [
+    "tests/test_no_route.py::test_t1_a_scheduled_run_ends_the_due_employer_and_counts_it_apart_from_closed",
+]
+
+[[mutant]]
+id = "NR154"
+why = "T1: the postings the rule ended added into report[\"closed\"]"
+file = "vedetta/run.py"
+old = "defer=report[\"seeding\"] and not report[\"new\"])"
+new = "defer=report[\"seeding\"] and not report[\"new\"]); report[\"closed\"] += sum(e[\"count\"] for e in report[\"no_route\"][\"ended\"])"
+kills = [
+    "tests/test_no_route.py::test_t1_a_scheduled_run_ends_the_due_employer_and_counts_it_apart_from_closed",
+]
+
+[[mutant]]
+id = "NR155"
+why = "T9 through a run: the deferred state never applies, so a fully seeded run ends"
+file = "vedetta/noroute.py"
+old = "if defer:"
+new = "if False:"
+kills = [
+    "tests/test_no_route.py::test_t9_a_fully_seeded_run_ends_nothing_and_the_next_run_ends",
+]
+
+[[mutant]]
+id = "NR156"
+why = "T9: an end step added before the polls (the single-replacement equivalent of moving it before the loop), so a run that loses its lock has already ended"
+file = "vedetta/run.py"
+old = "restored = noroute.restore(conn, run_id, everything=not on)"
+new = "restored = noroute.restore(conn, run_id, everything=not on); noroute.close_out(conn, run_id, restored, act=on, defer=False)"
+kills = [
+    "tests/test_no_route.py::test_t9_a_lost_lock_stops_the_run_before_the_end_step",
+]
+
+[[mutant]]
+id = "NR157"
+why = "T10, T11: the restore step removed (also the equivalent of a restore after the polls)"
+file = "vedetta/run.py"
+old = "restored = noroute.restore(conn, run_id, everything=not on)"
+new = "restored = []"
+kills = [
+    "tests/test_no_route.py::test_t10_a_route_back_is_reopened_before_its_poll",
+    "tests/test_no_route.py::test_t10_an_erroring_route_back_leaves_every_posting_open",
+    "tests/test_no_route.py::test_t11_a_different_route_keeps_a_match_seeds_the_rest_closes_the_others",
+]
+
+[[mutant]]
+id = "NR158"
+why = "T10: restore only for a route whose health is ok"
+file = "vedetta/noroute.py"
+old = "s.enabled = 1 AND e.enabled = 1 AND s.verified_on IS NOT NULL"
+new = "s.enabled = 1 AND e.enabled = 1 AND s.verified_on IS NOT NULL AND s.health = 'ok'"
+kills = [
+    "tests/test_no_route.py::test_t10_an_erroring_route_back_leaves_every_posting_open",
+]
+
+[[mutant]]
+id = "NR159"
+why = "T11: an employer holding no open posting is listed, so one whose rows were all ended is taken up again"
+file = "vedetta/noroute.py"
+old = "WHERE open_count > 0"
+new = "WHERE open_count >= 0"
+kills = [
+    "tests/test_no_route.py::test_t11_an_employer_whose_rows_were_all_ended_is_not_ended_or_noticed_again",
+]
+
+[[mutant]]
+id = "NR160"
+why = "T21: a run-wide gate, so another route's error or partial defers the end step"
+file = "vedetta/noroute.py"
+old = "if defer:"
+new = "if defer or conn.execute(\"SELECT 1 FROM source_poll WHERE run_id = ? AND outcome IN ('error', 'partial')\", (run_id,)).fetchone():"
+kills = [
+    "tests/test_no_route.py::test_t21_a_due_employer_is_ended_whatever_another_route_answered[partial]",
+    "tests/test_no_route.py::test_t21_a_due_employer_is_ended_whatever_another_route_answered[error]",
+]
+
+[[mutant]]
+id = "NR161"
+why = "failed: only the first restored row comes back"
+file = "vedetta/noroute.py"
+old = "\"closed_again\": None} for row in restored]"
+new = "\"closed_again\": None} for row in restored[:1]]"
+kills = [
+    "tests/test_no_route.py::test_failed_answers_the_failed_shape",
+]
+
+[[mutant]]
+id = "NR-B1"
+why = "T22: the restore handler catches too little, so the rule's error stops the run"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route restore"
+new = "except LookupError as exc:  # no-route restore"
+kills = [
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[value]",
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[sqlite]",
+]
+
+[[mutant]]
+id = "NR-B2"
+why = "T22: no rollback after a failing restore, so its begun events and reopenings are committed by a later commit"
+file = "vedetta/run.py"
+old = "conn.rollback()  # undo the restore's begun work"
+new = "pass  # undo the restore's begun work"
+kills = [
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[value]",
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[sqlite]",
+]
+
+[[mutant]]
+id = "NR-B3"
+why = "T22: the restore handler catches a lost lock, so the run polls on beside the new holder"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route restore"
+new = "except BaseException as exc:  # no-route restore"
+kills = [
+    "tests/test_no_route.py::test_t22_a_lost_lock_in_the_restore_step_still_stops_the_run",
+]
+
+[[mutant]]
+id = "NR-B4"
+why = "T23: the end handler catches too little, so the rule's error stops the run"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route end"
+new = "except LookupError as exc:  # no-route end"
+kills = [
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[value]",
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[sqlite]",
+]
+
+[[mutant]]
+id = "NR-B5"
+why = "T23: no rollback after a failing end step, so the half-done endings are committed by the place tree's rebuild"
+file = "vedetta/run.py"
+old = "conn.rollback()  # undo the end step's begun work"
+new = "pass  # undo the end step's begun work"
+kills = [
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[value]",
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[sqlite]",
+]
+
+[[mutant]]
+id = "NR-B6"
+why = "T23: the completed restore no longer reported after a failing end step"
+file = "vedetta/run.py"
+old = "noroute.failed(\"end\", exc, restored)"
+new = "noroute.failed(\"end\", exc, [])"
+kills = [
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[value]",
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[sqlite]",
+]
+
+[[mutant]]
+id = "NR162"
+why = "run: the restore step reopens everything with the switch on, and nothing with it off"
+file = "vedetta/run.py"
+old = "everything=not on)"
+new = "everything=on)"
+kills = [
+    "tests/test_no_route.py::test_t1_a_scheduled_run_ends_the_due_employer_and_counts_it_apart_from_closed",
+    "tests/test_no_route.py::test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing",
+]
+
+[[mutant]]
+id = "NR163"
+why = "run: the end step always told the switch is on"
+file = "vedetta/run.py"
+old = "restored, act=on,"
+new = "restored, act=True,"
+kills = [
+    "tests/test_no_route.py::test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing",
+]
+
+[[mutant]]
+id = "NR164"
+why = "T9 through a run: the end step never deferred"
+file = "vedetta/run.py"
+old = "defer=report[\"seeding\"] and not report[\"new\"])"
+new = "defer=False)"
+kills = [
+    "tests/test_no_route.py::test_t9_a_fully_seeded_run_ends_nothing_and_the_next_run_ends",
+]
+
+[[mutant]]
+id = "NR165"
+why = "run: deferred on nothing new alone, so a run that mails defers"
+file = "vedetta/run.py"
+old = "defer=report[\"seeding\"] and not report[\"new\"])"
+new = "defer=not report[\"new\"])"
+kills = [
+    "tests/test_no_route.py::test_t1_a_scheduled_run_ends_the_due_employer_and_counts_it_apart_from_closed",
+]
+
+[[mutant]]
+id = "NR166"
+why = "run: the restore step's rows not handed to the end step, so closed_again is lost"
+file = "vedetta/run.py"
+old = "conn, run_id, restored, act=on,"
+new = "conn, run_id, [], act=on,"
+kills = [
+    "tests/test_no_route.py::test_t10_a_route_back_is_reopened_before_its_poll",
+]
+
+[[mutant]]
+id = "NR167"
+why = "run: the switch is not read"
+file = "vedetta/run.py"
+old = "on = noroute.switched_on(config)"
+new = "on = True"
+kills = [
+    "tests/test_no_route.py::test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing",
+]
+
+[[mutant]]
+id = "NR168"
+why = "T22: a failed restore not remembered, so the end step runs after it"
+file = "vedetta/run.py"
+old = "on, restored, rule_failed = False, [], exc"
+new = "on, restored, rule_failed = False, [], None"
+kills = [
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[sqlite]",
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[value]",
+]
+
+[[mutant]]
+id = "NR169"
+why = "T22: a failed restore reported as a failed end step"
+file = "vedetta/run.py"
+old = "noroute.failed(\"restore\", rule_failed, [])"
+new = "noroute.failed(\"end\", rule_failed, [])"
+kills = [
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[sqlite]",
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[value]",
+]
+
+[[mutant]]
+id = "NR170"
+why = "T22, T23: the progress notes never say the rule failed"
+file = "vedetta/run.py"
+old = "if reporter is not None and report[\"no_route\"][\"state\"] == \"failed\":"
+new = "if False:"
+kills = [
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[sqlite]",
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[value]",
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[sqlite]",
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[value]",
+]
+
+[[mutant]]
+id = "NR171"
+why = "T1: the progress notes say the rule failed in every run"
+file = "vedetta/run.py"
+old = "if reporter is not None and report[\"no_route\"][\"state\"] == \"failed\":"
+new = "if reporter is not None:"
+kills = [
+    "tests/test_no_route.py::test_t1_a_scheduled_run_ends_the_due_employer_and_counts_it_apart_from_closed",
+]
+
+[[mutant]]
+id = "NR172"
+why = "T23: a failed end step reported as a failed restore"
+file = "vedetta/run.py"
+old = "noroute.failed(\"end\", exc, restored)"
+new = "noroute.failed(\"restore\", exc, restored)"
+kills = [
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[sqlite]",
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[value]",
+]
+
+[[mutant]]
+id = "NR173"
+why = "T22: the restore handler narrowed to database errors"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route restore"
+new = "except __import__('sqlite3').Error as exc:  # no-route restore"
+kills = [
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[value]",
+]
+
+[[mutant]]
+id = "NR174"
+why = "T23: the end handler narrowed to database errors"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route end"
+new = "except __import__('sqlite3').Error as exc:  # no-route end"
+kills = [
+    "tests/test_no_route.py::test_t23_a_failing_end_step_is_undone_and_the_restore_before_it_stays[value]",
+]
+
+[[mutant]]
+id = "NR175"
+why = "T23: the end handler catches a lost lock, so the run is not stopped"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route end"
+new = "except BaseException as exc:  # no-route end"
+kills = [
+    "tests/test_no_route.py::test_t23_a_lost_lock_in_the_end_step_still_stops_the_run",
+]
+
+[[mutant]]
+id = "NR176"
+why = "run: deferred on the seeding flag stored at the start, so a run that mails because a seeding source errored defers"
+file = "vedetta/run.py"
+old = "defer=report[\"seeding\"] and not report[\"new\"])"
+new = "defer=seeding and not report[\"new\"])"
+kills = [
+    "tests/test_no_route.py::test_a_run_that_starts_fully_seeded_but_mails_is_not_deferred",
+]
+
+[[mutant]]
+id = "NR177"
+why = "run: the restore step only in scheduled runs, so a manual run leaves a route back's postings ended"
+file = "vedetta/run.py"
+old = "restored = noroute.restore(conn, run_id, everything=not on)"
+new = "restored = noroute.restore(conn, run_id, everything=not on) if conn.execute(\"SELECT trigger FROM run WHERE id = ?\", (run_id,)).fetchone()[0] == \"schedule\" else []"
+kills = [
+    "tests/test_no_route.py::test_a_manual_run_restores_a_route_back_and_ends_nothing",
+    "tests/test_no_route.py::test_a_manual_run_with_the_switch_off_restores_every_held_row",
+]
+
+[[mutant]]
+id = "NR178"
+why = "run: the switch read only in scheduled runs, so a manual run with it off keeps the held rows"
+file = "vedetta/run.py"
+old = "on = noroute.switched_on(config)"
+new = "on = noroute.switched_on(config) or conn.execute(\"SELECT trigger FROM run WHERE id = ?\", (run_id,)).fetchone()[0] != \"schedule\""
+kills = [
+    "tests/test_no_route.py::test_a_manual_run_with_the_switch_off_restores_every_held_row",
+]
+
+[[mutant]]
+id = "NR179"
+why = "T10: only the first restored row handed to the end step, so a second employer restored in the same run drops out of the report"
+file = "vedetta/run.py"
+old = "conn, run_id, restored, act=on,"
+new = "conn, run_id, restored[:1], act=on,"
+kills = [
+    "tests/test_no_route.py::test_t10_every_route_back_of_a_run_is_reported_with_its_own_closed_again",
+]
+
+[[mutant]]
+id = "NR180"
+why = "T23: only the first completed restore named in the failed end report"
+file = "vedetta/run.py"
+old = "noroute.failed(\"end\", exc, restored)"
+new = "noroute.failed(\"end\", exc, restored[:1])"
+kills = [
+    "tests/test_no_route.py::test_t23_a_failing_end_step_reports_every_restore_before_it[value]",
+    "tests/test_no_route.py::test_t23_a_failing_end_step_reports_every_restore_before_it[sqlite]",
+]
+
+[[mutant]]
+id = "NR181"
+why = "reporter note sent in every state but acted, so a run that is off, deferred or not scheduled reports a failure it did not have"
+file = "vedetta/run.py"
+old = "report[\"no_route\"][\"state\"] == \"failed\":"
+new = "report[\"no_route\"][\"state\"] != \"acted\":"
+kills = [
+    "tests/test_no_route.py::test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing",
+    "tests/test_no_route.py::test_t9_a_fully_seeded_run_ends_nothing_and_the_next_run_ends",
+]
+
+[[mutant]]
+id = "NR182"
+why = "reporter note sent also when the rule is off"
+file = "vedetta/run.py"
+old = "report[\"no_route\"][\"state\"] == \"failed\":"
+new = "report[\"no_route\"][\"state\"] in (\"failed\", \"off\"):"
+kills = [
+    "tests/test_no_route.py::test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing",
+]
+
+[[mutant]]
+id = "NR183"
+why = "restore handler narrowed to two error kinds, so any other exception aborts the run"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route restore"
+new = "except (ValueError, __import__('sqlite3').Error) as exc:  # no-route restore"
+kills = [
+    "tests/test_no_route.py::test_t22_a_failing_restore_is_undone_and_the_run_polls_and_finishes[bare]",
+]
+
+[[mutant]]
+id = "NR184"
+why = "end handler narrowed to two error kinds, so any other exception aborts the run"
+file = "vedetta/run.py"
+old = "except Exception as exc:  # no-route end"
+new = "except (ValueError, __import__('sqlite3').Error) as exc:  # no-route end"
+kills = [
+    "tests/test_no_route.py::test_t23_a_failing_end_step_reports_every_restore_before_it[bare]",
 ]
