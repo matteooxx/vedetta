@@ -8,8 +8,14 @@ prove both.
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, timedelta
 
+import pytest
+
+from vedetta import config as config_mod
 from vedetta import db
+from vedetta import noroute
+from vedetta import run as run_mod
 
 # {table: (columns in order, primary key columns in order)}.
 NO_ROUTE_TABLES = {
@@ -139,3 +145,664 @@ def test_an_existing_database_gains_the_no_route_tables_and_keeps_every_row(tmp_
         assert _snapshot(again) == snapshot
     finally:
         again.close()
+
+
+# ===================================================================================
+# The read functions of vedetta/noroute.py: who qualifies, the wait, the counting.
+#
+# Runs are inserted with explicit dates, states and triggers, and notices are inserted
+# as the end step of each scheduled run would write them, so every count below is
+# decided by the rows in the test and by nothing else.
+
+DAY0 = date(2026, 9, 1)
+
+
+def _day(n: int) -> str:
+    """The UTC date `n` days after DAY0, as YYYY-MM-DD."""
+    return (DAY0 + timedelta(days=n)).isoformat()
+
+
+@pytest.fixture
+def conn(tmp_path):
+    connection = db.connect(tmp_path / "noroute.db")
+    yield connection
+    connection.close()
+
+
+def _employer(conn, key: str, enabled: int = 1) -> int:
+    cur = conn.execute(
+        "INSERT INTO employer (key, display_name, enabled) VALUES (?,?,?)",
+        (key, f"Employer {key}", enabled))
+    conn.commit()
+    return cur.lastrowid
+
+
+def _source(conn, employer_id: int, enabled: int = 1, verified: bool = True,
+            health: str = "unknown", identifier: str | None = None) -> int:
+    cur = conn.execute(
+        """INSERT INTO source (employer_id, platform, identifier, verified_on, enabled,
+                               health) VALUES (?,?,?,?,?,?)""",
+        (employer_id, "greenhouse",
+         identifier or f"board-{employer_id}-{enabled}-{int(verified)}.example.invalid",
+         "2026-08-01" if verified else None, enabled, health))
+    conn.commit()
+    return cur.lastrowid
+
+
+def _run(conn, day: int, hour: int = 5, trigger: str = "schedule",
+         state: str = "finished") -> int:
+    cur = conn.execute(
+        "INSERT INTO run (started_at, trigger, state) VALUES (?,?,?)",
+        (f"{_day(day)}T{hour:02d}:00:00+00:00", trigger, state))
+    conn.commit()
+    return cur.lastrowid
+
+
+def _finish(conn, run_id: int) -> None:
+    conn.execute("UPDATE run SET state = 'finished' WHERE id = ?", (run_id,))
+    conn.commit()
+
+
+def _poll(conn, run_id: int, source_id: int, outcome: str = "ok") -> None:
+    conn.execute("INSERT INTO source_poll (run_id, source_id, outcome) VALUES (?,?,?)",
+                 (run_id, source_id, outcome))
+    conn.commit()
+
+
+def _posting(conn, employer_id: int, seen_run: int, closed_run: int | None = None,
+             title: str = "Engineer") -> int:
+    cur = conn.execute(
+        """INSERT INTO posting (employer_id, title, title_norm, url, first_seen_run,
+                                last_seen_run, closed_run) VALUES (?,?,?,?,?,?,?)""",
+        (employer_id, title, title.lower(), "https://jobs.example.invalid/x",
+         seen_run, seen_run, closed_run))
+    conn.commit()
+    return cur.lastrowid
+
+
+def _notice(conn, run_id: int, employer_id: int, anchor_run: int | None,
+            open_count: int = 1) -> None:
+    conn.execute(
+        """INSERT INTO no_route_notice (run_id, employer_id, anchor_run, open_count)
+           VALUES (?,?,?,?)""", (run_id, employer_id, anchor_run, open_count))
+    conn.commit()
+
+
+def _pending(answer: dict, employer_id: int) -> dict | None:
+    rows = [r for r in answer["pending"] if r["employer_id"] == employer_id]
+    assert len(rows) <= 1
+    return rows[0] if rows else None
+
+
+def _switched_off_employer(conn, key: str = "a", postings: int = 2):
+    """The D15 shape after a switch-off: one verified source, polled `ok` in run 1 on
+    DAY0, then disabled. Returns (employer_id, source_id, anchor run)."""
+    employer = _employer(conn, key)
+    source = _source(conn, employer)
+    first = _run(conn, 0)
+    _poll(conn, first, source)
+    for n in range(postings):
+        _posting(conn, employer, first, title=f"Engineer {n}")
+    conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (source,))
+    conn.commit()
+    return employer, source, first
+
+
+def _noticed_dates(conn, employer_id: int, anchor: int, days) -> list[int]:
+    """One finished scheduled run per date in `days`, each with the employer's notice."""
+    runs = []
+    for day in days:
+        run_id = _run(conn, day)
+        _notice(conn, run_id, employer_id, anchor)
+        runs.append(run_id)
+    return runs
+
+
+def test_t8_the_constants_are_28_and_750():
+    assert noroute.WAIT_DAYS == 28
+    assert noroute.LIMIT == 750
+
+
+def test_t2_exactly_28_noticed_dates_is_due_27_is_not(conn):
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    _noticed_dates(conn, employer, anchor, range(1, 28))          # 27 dates
+
+    row = _pending(noroute.status(conn), employer)
+    assert row is not None, "the employer is not listed at all"
+    assert (row["days"], row["due"]) == (27, False)
+    following = _run(conn, 28, state="running")
+    row = _pending(noroute.status(conn, run_id=following), employer)
+    assert (row["days"], row["due"]) == (27, False)
+
+    _notice(conn, following, employer, anchor)                    # the 28th date
+    _finish(conn, following)
+    row = _pending(noroute.status(conn), employer)
+    assert (row["days"], row["due"]) == (28, True)
+    after = _run(conn, 29, state="running")
+    answer = noroute.status(conn, run_id=after)
+    row = _pending(answer, employer)
+    assert (row["days"], row["due"]) == (28, True)
+    assert answer["due_total"] == 2 and answer["without_route"] == 2
+
+
+def test_t3_a_failed_run_does_not_count(conn):
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    _noticed_dates(conn, employer, anchor, range(1, 28))          # 27 finished dates
+    failed = _run(conn, 28, state="failed")
+    _notice(conn, failed, employer, anchor)                       # a 28th, in a failed run
+
+    row = _pending(noroute.status(conn), employer)
+    assert (row["days"], row["due"]) == (27, False)
+    row = _pending(noroute.status(conn, run_id=_run(conn, 29, state="running")),
+                   employer)
+    assert (row["days"], row["due"]) == (27, False)
+
+
+def test_t3_a_manual_run_does_not_count(conn):
+    """Only scheduled runs count: 27 dates noticed by finished scheduled runs, and a
+    28th date whose only notice belongs to a finished manual run, is not due."""
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    _noticed_dates(conn, employer, anchor, range(1, 28))          # 27 scheduled dates
+    manual = _run(conn, 28, trigger="manual")
+    _notice(conn, manual, employer, anchor)                       # a 28th, in a manual run
+
+    row = _pending(noroute.status(conn), employer)
+    assert (row["days"], row["due"]) == (27, False)
+    row = _pending(noroute.status(conn, run_id=_run(conn, 29, state="running")),
+                   employer)
+    assert (row["days"], row["due"]) == (27, False)
+
+
+def test_t3_the_anchor_runs_own_notice_does_not_count(conn):
+    """The count starts after the anchor: a notice written by the anchor run itself,
+    on a date no later run repeats, adds nothing. With 27 later noticed dates the
+    employer is not due."""
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    _notice(conn, anchor, employer, anchor)                       # the anchor's own, DAY0
+    _noticed_dates(conn, employer, anchor, range(1, 28))          # 27 later dates
+
+    row = _pending(noroute.status(conn), employer)
+    assert row["anchor_run"] == anchor
+    assert (row["days"], row["due"]) == (27, False)
+    row = _pending(noroute.status(conn, run_id=_run(conn, 28, state="running")),
+                   employer)
+    assert (row["days"], row["due"], row["anchor_run"]) == (27, False, anchor)
+
+
+def _three_runs_on_one_date(conn, employer, anchor, day):
+    """Three scheduled runs on one date, each counted before it is finished and then
+    finished with its notice, as the end step writes it. Returns the three counts."""
+    counts = []
+    for hour in (5, 11, 17):
+        run_id = _run(conn, day, hour=hour, state="running")
+        counts.append(_pending(noroute.status(conn, run_id=run_id), employer)["days"])
+        _notice(conn, run_id, employer, anchor)
+        _finish(conn, run_id)
+    return counts
+
+
+def test_t3_two_scheduled_runs_on_one_date_count_once(conn):
+    """With 3 earlier noticed dates, three scheduled runs on one new date count 3, 4
+    and 4: a run never sees its own notice, and a date adds at most 1."""
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    _noticed_dates(conn, employer, anchor, range(1, 4))
+
+    assert _three_runs_on_one_date(conn, employer, anchor, 4) == [3, 4, 4]
+    assert _pending(noroute.status(conn), employer)["days"] == 4
+
+
+def test_t3_the_second_run_on_the_28th_date_is_due(conn):
+    """With 27 earlier noticed dates, the first run on the 28th date counts 27 and is
+    not due; the second counts 28 and is."""
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    _noticed_dates(conn, employer, anchor, range(1, 28))
+
+    first = _run(conn, 28, hour=5, state="running")
+    row = _pending(noroute.status(conn, run_id=first), employer)
+    assert (row["days"], row["due"]) == (27, False)
+    _notice(conn, first, employer, anchor)
+    _finish(conn, first)
+
+    second = _run(conn, 28, hour=11, state="running")
+    row = _pending(noroute.status(conn, run_id=second), employer)
+    assert (row["days"], row["due"]) == (28, True)
+
+
+def test_t4_the_count_starts_at_the_last_poll_not_at_the_last_sighting(conn):
+    """A source erroring for 40 runs and switched off on the date of the last of them
+    is not due: the count starts at that last poll.
+
+    Before those 40 runs, 30 notice rows of finished scheduled runs list the
+    employer on 30 dates (inserted directly, the source still enabled: only the
+    rows matter here). Its postings were last seen in run 1, before all of them, so
+    a count anchored on the last sighting would find those 30 dates and make the
+    employer due; anchored on the last poll it finds none."""
+    employer = _employer(conn, "a")
+    source = _source(conn, employer)
+    first = _run(conn, 0)
+    _poll(conn, first, source)
+    _posting(conn, employer, first, title="Engineer 0")
+    _posting(conn, employer, first, title="Engineer 1")
+    noticed = _noticed_dates(conn, employer, first, range(1, 31))   # 30 earlier dates
+    assert len(noticed) >= noroute.WAIT_DAYS
+
+    last = None
+    for day in range(31, 71):                                       # 40 erroring runs
+        last = _run(conn, day)
+        _poll(conn, last, source, outcome="error")
+    conn.execute("UPDATE source SET enabled = 0, health = 'error' WHERE id = ?",
+                 (source,))
+    conn.commit()
+
+    row = _pending(noroute.status(conn), employer)
+    assert row is not None, "the employer is not listed at all"
+    assert (row["days"], row["due"]) == (0, False)
+    assert row["anchor_run"] == last
+    row = _pending(noroute.status(conn, run_id=_run(conn, 71, state="running")),
+                   employer)
+    assert (row["days"], row["due"], row["anchor_run"]) == (0, False, last)
+
+
+@pytest.mark.parametrize("case", ["erroring", "silent", "partial", "no-poll-this-run"])
+def test_t5_an_enabled_verified_source_keeps_the_employer_out(conn, case):
+    """However badly an enabled, verified route is doing, its employer is not off
+    route: it is polled, and it is not this rule's case (ADR-0022)."""
+    employer = _employer(conn, "a")
+    first = _run(conn, 0)
+    source = _source(conn, employer, health="ok")
+    _poll(conn, first, source)
+    _posting(conn, employer, first)
+    outcome = {"erroring": "error", "silent": "empty", "partial": "partial",
+               "no-poll-this-run": None}[case]
+    for day in range(1, 41):
+        run_id = _run(conn, day)
+        _notice(conn, run_id, employer, first)   # even listed by mistake, it stays out
+        if outcome is not None:
+            _poll(conn, run_id, source, outcome=outcome)
+    if outcome is not None:
+        conn.execute("UPDATE source SET health = ? WHERE id = ?", (outcome, source))
+        conn.commit()
+
+    assert employer not in [r["employer_id"] for r in noroute.off_route(conn)]
+    answer = noroute.status(conn, run_id=_run(conn, 41, state="running"))
+    assert _pending(answer, employer) is None
+    assert answer["due_total"] == 0 and answer["without_route"] == 0
+
+
+def test_t6_who_qualifies_and_who_does_not(conn):
+    """The D15 shape qualifies: a verified source switched off, beside an enabled
+    source nobody confirmed. A disabled employer never does, with or without an
+    enabled, verified source."""
+    first = _run(conn, 0)
+    d15 = _employer(conn, "d15")
+    _source(conn, d15, enabled=0, verified=True)
+    _source(conn, d15, enabled=1, verified=False)
+    _posting(conn, d15, first)
+    off_alone = _employer(conn, "off-alone", enabled=0)
+    _posting(conn, off_alone, first)
+    off_routed = _employer(conn, "off-routed", enabled=0)
+    _source(conn, off_routed, enabled=1, verified=True)
+    _posting(conn, off_routed, first)
+
+    assert [r["employer_id"] for r in noroute.off_route(conn)] == [d15]
+    assert [r["employer_id"] for r in noroute.status(conn)["pending"]] == [d15]
+
+
+def test_t6_a_source_removed_from_the_watchlist_file_stays_out_after_a_sync(conn):
+    """Sync is upsert-only: a source taken out of the file stays enabled and verified
+    in the database, so its employer is still polled and not off route."""
+    entry = {"key": "kept", "display_name": "Employer kept",
+             "sources": [{"platform": "greenhouse", "identifier": "kept.example.invalid",
+                          "verified_on": "2026-08-01"}]}
+    config_mod.sync_watchlist(conn, {"employers": [entry]})
+    employer = conn.execute("SELECT id FROM employer WHERE key = 'kept'").fetchone()[0]
+    _posting(conn, employer, _run(conn, 0))
+
+    config_mod.sync_watchlist(conn, {"employers": [{**entry, "sources": []}]})
+    assert [tuple(r) for r in conn.execute(
+        "SELECT enabled, verified_on IS NOT NULL FROM source WHERE employer_id = ?",
+        (employer,))] == [(1, 1)]
+    assert noroute.off_route(conn) == []
+    assert noroute.status(conn)["pending"] == []
+
+
+def test_t7_off_route_is_exactly_the_unwatched_set_and_never_the_polled_one(conn):
+    """Over the eight combinations of employer enabled, source enabled and source
+    verified, one employer each with one source."""
+    for e_on in (0, 1):
+        for s_on in (0, 1):
+            for verified in (False, True):
+                key = f"e{e_on}-s{s_on}-v{int(verified)}"
+                _source(conn, _employer(conn, key, enabled=e_on), enabled=s_on,
+                        verified=verified)
+
+    off = {r["key"] for r in noroute.off_route(conn)}
+    assert off == {r["key"] for r in run_mod.unwatched(conn)}
+    assert off == {"e1-s0-v0", "e1-s0-v1", "e1-s1-v0"}
+    assert not off & {s["employer_key"] for s in run_mod.verified_sources(conn)}
+    assert [sorted(r) for r in noroute.off_route(conn)] == \
+        [["display_name", "employer_id", "key"]] * 3
+
+
+def test_t20_no_notice_means_not_due_however_old_the_last_poll(conn):
+    """The first run on the new code: the last poll is 40 dates old and no notice
+    exists, so nothing is due. Runs are not notices."""
+    employer, _source_id, _anchor = _switched_off_employer(conn)
+    for day in range(1, 41):
+        _run(conn, day)
+
+    row = _pending(noroute.status(conn), employer)
+    assert (row["days"], row["due"]) == (0, False)
+    row = _pending(noroute.status(conn, run_id=_run(conn, 41, state="running")),
+                   employer)
+    assert (row["days"], row["due"]) == (0, False)
+
+
+def test_status_answers_the_keys_of_its_shape(conn):
+    """`status`, its pending rows and its batch rows carry exactly the recorded keys;
+    `last_seen` and `last_polled` are the dates `run.unwatched` gives."""
+    employer, source, anchor = _switched_off_employer(conn, postings=3)
+    later = _run(conn, 5)
+    seen = _posting(conn, employer, later, title="Engineer later")
+    ended = _run(conn, 6)
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (ended, seen))
+    conn.execute(
+        """INSERT INTO no_route_event (run_id, posting_id, employer_id, kind, why,
+                                       anchor_run, run_days)
+           VALUES (?,?,?,'ended','no enabled and verified source',?,28)""",
+        (ended, seen, employer, anchor))
+    conn.commit()
+
+    answer = noroute.status(conn)
+    assert set(answer) == {"pending", "batches", "due_total", "without_route",
+                           "wait_days", "limit"}
+    assert (answer["wait_days"], answer["limit"]) == (28, 750)
+    row = _pending(answer, employer)
+    assert tuple(row) == noroute.PENDING_KEYS
+    unwatched = [r for r in run_mod.unwatched(conn) if r["key"] == "a"][0]
+    assert (row["last_seen"], row["last_polled"]) == \
+        (unwatched["last_seen"], unwatched["last_polled"]) == (_day(0), _day(0))
+    assert (row["open_count"], row["anchor_run"]) == (3, anchor)
+    assert [tuple(b) for b in answer["batches"]] == [noroute.BATCH_KEYS]
+    assert answer["batches"][0]["run_id"] == ended
+    assert (answer["batches"][0]["ended"], answer["batches"][0]["still_ended"]) == (1, 1)
+    assert noroute.status(conn, run_id=_run(conn, 7, state="running"))["batches"] == []
+
+
+def test_status_totals_due_and_without_route_apart(conn):
+    """`due_total` counts the open postings of the due employers only; `without_route`
+    counts those of every listed employer, due or not."""
+    due, _s1, due_anchor = _switched_off_employer(conn, key="due", postings=2)
+    waiting, _s2, _a2 = _switched_off_employer(conn, key="waiting", postings=3)
+    _noticed_dates(conn, due, due_anchor, range(1, 29))           # 28 dates: due
+
+    for answer in (noroute.status(conn),
+                   noroute.status(conn, run_id=_run(conn, 29, state="running"))):
+        assert (_pending(answer, due)["due"], _pending(answer, waiting)["due"]) == \
+            (True, False)
+        assert (_pending(answer, due)["open_count"],
+                _pending(answer, waiting)["open_count"]) == (2, 3)
+        assert (answer["due_total"], answer["without_route"]) == (2, 5)
+
+
+def test_the_key_constants():
+    assert noroute.REPORT_KEYS == (
+        "state", "ended", "restored", "pending", "held_total", "without_route",
+        "limit", "wait_days", "failed_step", "error")
+    assert noroute.ENDED_KEYS == (
+        "employer_id", "display_name", "count", "last_seen", "last_polled", "why",
+        "triaged")
+    assert noroute.RESTORED_KEYS == (
+        "employer_id", "display_name", "restored", "why", "posting_ids")
+    assert noroute.REPORT_PENDING_KEYS == (
+        "employer_id", "display_name", "open_count", "last_polled", "d", "due")
+
+
+def test_ended_clause_holds_only_for_the_run_that_ended_the_row(conn):
+    employer, _source_id, anchor = _switched_off_employer(conn, postings=0)
+    ended_run = _run(conn, 3)
+    later_run = _run(conn, 4)
+    still = _posting(conn, employer, anchor, closed_run=ended_run, title="Still ended")
+    closed = _posting(conn, employer, anchor, closed_run=later_run, title="Closed later")
+    open_ = _posting(conn, employer, anchor, title="Open")
+    for posting in (still, closed):
+        conn.execute(
+            """INSERT INTO no_route_event (run_id, posting_id, employer_id, kind, why)
+               VALUES (?,?,?,'ended','no enabled and verified source')""",
+            (ended_run, posting, employer))
+    conn.commit()
+    clause = noroute.ended_clause(conn, "p")
+    held = [r[0] for r in conn.execute(
+        f"SELECT p.id FROM posting p WHERE {clause} ORDER BY p.id")]
+    assert held == [still]
+    assert open_ not in held
+
+
+def test_without_the_tables_the_readers_answer_empty(tmp_path):
+    """A database that never had a writing open since the deployment, read as the
+    read-only API reads it."""
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(str(path))
+    old.executescript(_schema_without_no_route())
+    old.executescript("""
+        INSERT INTO employer (id, key, display_name) VALUES (1, 'a', 'Employer a');
+        INSERT INTO run (id, started_at, trigger, state)
+          VALUES (1, '2026-09-01T05:00:00+00:00', 'schedule', 'finished');
+        INSERT INTO posting (id, employer_id, title, title_norm, first_seen_run,
+                             last_seen_run) VALUES (1, 1, 'Engineer', 'engineer', 1, 1);
+    """)
+    old.commit()
+    old.close()
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only = ON")
+    try:
+        assert noroute.ended_clause(conn, "p") == "0"
+        answer = noroute.status(conn)
+        assert (answer["pending"], answer["batches"], answer["due_total"],
+                answer["without_route"]) == ([], [], 0, 0)
+        assert conn.execute(
+            f"SELECT count(*) FROM posting p WHERE {noroute.ended_clause(conn, 'p')}"
+        ).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_switched_on_reads_no_route_enabled_and_defaults_to_true(tmp_path):
+    def cfg(settings):
+        return config_mod.Config(root=tmp_path, settings=settings)
+    assert noroute.switched_on(cfg({})) is True
+    assert noroute.switched_on(cfg({"no_route": None})) is True
+    assert noroute.switched_on(cfg({"no_route": {}})) is True
+    assert noroute.switched_on(cfg({"no_route": {"enabled": True}})) is True
+    assert noroute.switched_on(cfg({"no_route": {"enabled": False}})) is False
+
+
+# ===================================================================================
+# Conditions of the read functions that the tests above do not decide on their own:
+# whose poll anchors the wait, the fallback anchor, the run's own and later notices,
+# which events make a posting "ended by this rule", the ending batches, and the dates
+# and order of the pending rows.
+
+
+def _event(conn, run_id: int, posting_id: int, employer_id: int,
+           kind: str = "ended") -> None:
+    why = {"ended": "no enabled and verified source", "restored": "route back"}[kind]
+    conn.execute(
+        """INSERT INTO no_route_event (run_id, posting_id, employer_id, kind, why)
+           VALUES (?,?,?,?,?)""", (run_id, posting_id, employer_id, kind, why))
+    conn.commit()
+
+
+def _held(conn) -> list[int]:
+    """The ids of the postings `ended_clause` holds ended, in id order."""
+    clause = noroute.ended_clause(conn, "p")
+    return [r[0] for r in conn.execute(
+        f"SELECT p.id FROM posting p WHERE {clause} ORDER BY p.id")]
+
+
+def test_the_anchor_is_this_employers_last_poll_not_any_sources(conn):
+    """Another employer's source is polled in every run up to the latest; the
+    qualifying employer was last polled on DAY0 and has 28 noticed dates since. Its
+    wait starts at its own last poll, so it is due."""
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    other = _employer(conn, "polled")
+    other_source = _source(conn, other)
+    _poll(conn, anchor, other_source)
+    for run_id in _noticed_dates(conn, employer, anchor, range(1, 29)):   # 28 dates
+        _poll(conn, run_id, other_source)
+
+    row = _pending(noroute.status(conn), employer)
+    assert (row["anchor_run"], row["days"], row["due"]) == (anchor, 28, True)
+    following = _run(conn, 29, state="running")
+    _poll(conn, following, other_source)
+    row = _pending(noroute.status(conn, run_id=following), employer)
+    assert (row["anchor_run"], row["days"], row["due"]) == (anchor, 28, True)
+
+
+def test_a_never_polled_employer_is_anchored_at_the_last_run_that_saw_its_postings(conn):
+    """No source_poll row exists for the employer. Its open postings were last seen in
+    two runs, and another employer's posting was seen in a still later run. The wait
+    starts at the later of its own two sightings: 28 dates, against 31 from the earlier
+    sighting and 2 from the other employer's."""
+    employer = _employer(conn, "never-polled")
+    other = _employer(conn, "other", enabled=0)
+    early = _run(conn, 0)
+    _posting(conn, employer, early, title="Engineer early")
+    _noticed_dates(conn, employer, None, range(1, 4))                # 3 dates
+    late = _run(conn, 4)
+    _posting(conn, employer, late, title="Engineer late")
+    _noticed_dates(conn, employer, late, range(5, 31))               # 26 dates
+    elsewhere = _run(conn, 31)
+    _posting(conn, other, elsewhere, title="Engineer elsewhere")
+    _noticed_dates(conn, employer, late, range(32, 34))              # 2 dates
+    assert conn.execute("SELECT count(*) FROM source_poll").fetchone()[0] == 0
+
+    row = _pending(noroute.status(conn), employer)
+    assert (row["anchor_run"], row["days"], row["due"]) == (late, 28, True)
+    row = _pending(noroute.status(conn, run_id=_run(conn, 34, state="running")),
+                   employer)
+    assert (row["anchor_run"], row["days"], row["due"]) == (late, 28, True)
+
+
+def test_a_given_run_counts_neither_its_own_notice_nor_a_later_runs(conn):
+    """27 earlier noticed dates, then run X on a 28th date holding its own notice, then
+    a later run on a 29th date holding one. Counted for X: 27, not due. Counted between
+    runs: 29, due."""
+    employer, _source_id, anchor = _switched_off_employer(conn)
+    _noticed_dates(conn, employer, anchor, range(1, 28))             # 27 dates
+    x, _later = _noticed_dates(conn, employer, anchor, [28, 29])
+
+    row = _pending(noroute.status(conn, run_id=x), employer)
+    assert (row["days"], row["due"]) == (27, False)
+    row = _pending(noroute.status(conn), employer)
+    assert (row["days"], row["due"]) == (29, True)
+
+
+def test_ended_clause_is_about_that_posting(conn):
+    """In one run the rule ends one posting, and the ordinary rule closes another
+    employer's posting. Only the first is held ended."""
+    employer, _source_id, anchor = _switched_off_employer(conn, postings=0)
+    other = _employer(conn, "ordinary")
+    one_run = _run(conn, 3)
+    ended = _posting(conn, employer, anchor, closed_run=one_run, title="Ended")
+    closed = _posting(conn, other, anchor, closed_run=one_run, title="Closed")
+    _event(conn, one_run, ended, employer)
+
+    assert _held(conn) == [ended]
+    assert closed not in _held(conn)
+
+
+def test_ended_clause_needs_an_ended_event_not_any_event(conn):
+    """A route comes back: the posting ended in one run is restored in run R, and R's
+    poll no longer lists it, so the ordinary rule closes it in R. R wrote a `restored`
+    event for it, not an `ended` one: it is not held ended. A posting still ended
+    beside it is."""
+    employer, _source_id, anchor = _switched_off_employer(conn, postings=0)
+    ended_run = _run(conn, 3)
+    back = _run(conn, 4)
+    returned = _posting(conn, employer, anchor, closed_run=back, title="Returned")
+    still = _posting(conn, employer, anchor, closed_run=ended_run, title="Still ended")
+    _event(conn, ended_run, returned, employer)
+    _event(conn, ended_run, still, employer)
+    _event(conn, back, returned, employer, kind="restored")
+
+    assert _held(conn) == [still]
+
+
+def test_status_batches_one_row_per_run_and_employer_newest_first(conn):
+    """Two runs end postings of two employers. Since then one posting was restored
+    (open again) and one restored and closed again by the ordinary rule: each batch
+    keeps its `ended` count and its `still_ended` falls."""
+    a, _sa, anchor_a = _switched_off_employer(conn, key="a", postings=0)
+    b, _sb, anchor_b = _switched_off_employer(conn, key="b", postings=0)
+    first = _run(conn, 30)
+    second = _run(conn, 31)
+    restored_run = _run(conn, 32)
+    ordinary = _run(conn, 33)
+    a1 = _posting(conn, a, anchor_a, closed_run=first, title="a1")
+    a2 = _posting(conn, a, anchor_a, title="a2")                  # restored: open
+    b1 = _posting(conn, b, anchor_b, closed_run=ordinary, title="b1")  # closed again
+    b2 = _posting(conn, b, anchor_b, closed_run=second, title="b2")
+    b3 = _posting(conn, b, anchor_b, closed_run=second, title="b3")
+    for posting, employer in ((a1, a), (a2, a), (b1, b)):
+        _event(conn, first, posting, employer)
+    for posting in (b2, b3):
+        _event(conn, second, posting, b)
+    _event(conn, restored_run, a2, a, kind="restored")
+    _event(conn, restored_run, b1, b, kind="restored")
+
+    assert noroute.status(conn)["batches"] == [
+        {"run_id": second, "employer_id": b, "display_name": "Employer b",
+         "ended": 2, "still_ended": 2},
+        {"run_id": first, "employer_id": a, "display_name": "Employer a",
+         "ended": 2, "still_ended": 1},
+        {"run_id": first, "employer_id": b, "display_name": "Employer b",
+         "ended": 1, "still_ended": 0},
+    ]
+
+
+def test_pending_dates_and_order_are_those_of_unwatched(conn):
+    """Two qualifying employers, inserted in the reverse of their name order, each
+    polled on several dates and holding open postings last seen in different runs, and
+    a third employer, still polled, with later dates. Each pending row carries its own
+    employer's newest sighting and newest poll, as `run.unwatched` does, and the rows
+    of `pending` and of `off_route` come in name order."""
+    b = _employer(conn, "b")
+    a = _employer(conn, "a")
+    source_b = _source(conn, b)
+    source_a = _source(conn, a)
+    polled = _employer(conn, "c")
+    source_c = _source(conn, polled)
+
+    r0 = _run(conn, 0)
+    _poll(conn, r0, source_a)
+    _poll(conn, r0, source_b)
+    _posting(conn, a, r0, title="a seen first")
+    _posting(conn, b, r0, title="b seen first")
+    r1 = _run(conn, 2)
+    _poll(conn, r1, source_a)
+    _poll(conn, r1, source_b)
+    _posting(conn, a, r1, title="a seen last")
+    _poll(conn, _run(conn, 4), source_a)
+    r3 = _run(conn, 6)
+    _poll(conn, r3, source_b)
+    _posting(conn, b, r3, title="b seen last")
+    _poll(conn, _run(conn, 8), source_b)
+    r5 = _run(conn, 10)
+    _poll(conn, r5, source_c)
+    _posting(conn, polled, r5, title="c seen")
+    conn.execute("UPDATE source SET enabled = 0 WHERE id IN (?, ?)", (source_a, source_b))
+    conn.commit()
+
+    unwatched = {r["key"]: r for r in run_mod.unwatched(conn)}
+    assert set(unwatched) == {"a", "b"}
+    answer = noroute.status(conn)
+    assert [r["employer_id"] for r in answer["pending"]] == [a, b]
+    assert [r["employer_id"] for r in noroute.off_route(conn)] == [a, b]
+    expected = {"a": (_day(2), _day(4)), "b": (_day(6), _day(8))}
+    for row in answer["pending"]:
+        dates = (row["last_seen"], row["last_polled"])
+        assert dates == expected[row["key"]], row["key"]
+        assert dates == (unwatched[row["key"]]["last_seen"],
+                         unwatched[row["key"]]["last_polled"]), row["key"]

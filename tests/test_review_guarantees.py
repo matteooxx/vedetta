@@ -555,7 +555,8 @@ def test_g7_holds_for_a_cut_advert_too(leaky):
 # calls `boundary.check` on every poll: it is the run's code. `api` is on it because
 # the agent interface never exposes the review, enabled or not (`CONFIG_NAMES` in
 # `vedetta/api/reads.py`; docs/agent-interface.md, section 6).
-G1_MODULES = ("run.py", "facets.py", "insights.py", "triage.py", "boundary.py")
+G1_MODULES = ("run.py", "facets.py", "insights.py", "triage.py", "boundary.py",
+              "noroute.py")
 G1_PACKAGES = ("digest", "labels", "adapters", "api")
 G1_TEMPLATES = ("web/templates/postings.html",)
 
@@ -566,7 +567,7 @@ G1_TEMPLATES = ("web/templates/postings.html",)
 VEDETTA_INVENTORY = frozenset({
     "__init__.py", "adapters", "api", "backfill.py", "boundary.py", "cli.py",
     "config.py", "configstore.py", "db.py", "dedupe.py", "digest", "facets.py",
-    "insights.py", "labels", "places.py", "placetree.py", "predict.py",
+    "insights.py", "labels", "noroute.py", "places.py", "placetree.py", "predict.py",
     "profile.py", "progress.py", "prompts.py", "regions.py", "reread.py", "review",
     "run.py", "runlock.py", "skills.py", "triage.py", "web",
 })

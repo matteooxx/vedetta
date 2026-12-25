@@ -1,0 +1,319 @@
+# Mutants for the no-route rule (ADR-0022, D15; tests/test_no_route.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/no_route.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+# Ids follow the tests they prove: the test named T2 in the file is proven by the
+# mutants whose `why` starts with "T2".
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_no_route.py", "tests/test_fakesite.py"]
+
+[[mutant]]
+id = "NR1"
+why = "T2: due only past the wait, so exactly 28 noticed dates is not due"
+file = "vedetta/noroute.py"
+old = 'days >= WAIT_DAYS'
+new = 'days > WAIT_DAYS'
+kills = [
+    "tests/test_no_route.py::test_t2_exactly_28_noticed_dates_is_due_27_is_not",
+    "tests/test_no_route.py::test_t3_the_second_run_on_the_28th_date_is_due",
+]
+
+[[mutant]]
+id = "NR2"
+why = "T2: a wait of 27 noticed dates, so 27 is already due"
+file = "vedetta/noroute.py"
+old = 'WAIT_DAYS = 28'
+new = 'WAIT_DAYS = 27'
+kills = [
+    "tests/test_no_route.py::test_t2_exactly_28_noticed_dates_is_due_27_is_not",
+    "tests/test_no_route.py::test_t8_the_constants_are_28_and_750",
+]
+
+[[mutant]]
+id = "NR3"
+why = "T3: the notices of failed runs count towards the wait"
+file = "vedetta/noroute.py"
+old = "AND r.state = 'finished'"
+new = ''
+kills = [
+    "tests/test_no_route.py::test_t3_a_failed_run_does_not_count",
+]
+
+[[mutant]]
+id = "NR4"
+why = "T3: notices counted instead of distinct dates, so two runs on one date count twice"
+file = "vedetta/noroute.py"
+old = 'count(DISTINCT substr(r.started_at, 1, 10))'
+new = 'count(*)'
+kills = [
+    "tests/test_no_route.py::test_t3_two_scheduled_runs_on_one_date_count_once",
+]
+
+[[mutant]]
+id = "NR5"
+why = "T4: the anchor falls back to the last sighting, so notices older than the last poll count"
+file = "vedetta/noroute.py"
+old = '(SELECT max(sp.run_id) FROM source_poll sp'
+new = '(SELECT NULL FROM source_poll sp'
+kills = [
+    "tests/test_no_route.py::test_t4_the_count_starts_at_the_last_poll_not_at_the_last_sighting",
+]
+
+[[mutant]]
+id = "NR6"
+why = "T5: only a source whose health is ok keeps its employer out (no ok lately)"
+file = "vedetta/noroute.py"
+old = 's.enabled = 1 AND s.verified_on IS NOT NULL'
+new = "s.enabled = 1 AND s.verified_on IS NOT NULL AND s.health = 'ok'"
+kills = [
+    "tests/test_no_route.py::test_t5_an_enabled_verified_source_keeps_the_employer_out[erroring]",
+    "tests/test_no_route.py::test_t5_an_enabled_verified_source_keeps_the_employer_out[silent]",
+    "tests/test_no_route.py::test_t5_an_enabled_verified_source_keeps_the_employer_out[partial]",
+]
+
+[[mutant]]
+id = "NR7"
+why = "T6: a disabled employer qualifies"
+file = "vedetta/noroute.py"
+old = 'WHERE e.enabled = 1'
+new = 'WHERE 1 = 1'
+kills = [
+    "tests/test_no_route.py::test_t6_who_qualifies_and_who_does_not",
+]
+
+[[mutant]]
+id = "NR8"
+why = "T7: the employer condition dropped, so off_route is not the unwatched set"
+file = "vedetta/noroute.py"
+old = 'WHERE e.enabled = 1'
+new = 'WHERE 1 = 1'
+kills = [
+    "tests/test_no_route.py::test_t7_off_route_is_exactly_the_unwatched_set_and_never_the_polled_one",
+]
+
+[[mutant]]
+id = "NR9"
+why = "T7: the source-enabled condition dropped, so a switched-off verified source keeps its employer out"
+file = "vedetta/noroute.py"
+old = 'AND s.enabled = 1 AND'
+new = 'AND 1 = 1 AND'
+kills = [
+    "tests/test_no_route.py::test_t7_off_route_is_exactly_the_unwatched_set_and_never_the_polled_one",
+]
+
+[[mutant]]
+id = "NR10"
+why = "T7: the verified condition dropped, so an enabled source nobody confirmed keeps its employer out"
+file = "vedetta/noroute.py"
+old = 'AND s.verified_on IS NOT NULL)'
+new = 'AND 1 = 1)'
+kills = [
+    "tests/test_no_route.py::test_t7_off_route_is_exactly_the_unwatched_set_and_never_the_polled_one",
+]
+
+[[mutant]]
+id = "NR11"
+why = "T20: runs since the anchor counted without the notices, so an old last poll is due at once"
+file = "vedetta/noroute.py"
+old = 'FROM no_route_notice n JOIN run r ON r.id = n.run_id'
+new = 'FROM run r JOIN (SELECT :e AS employer_id) n'
+kills = [
+    "tests/test_no_route.py::test_t20_no_notice_means_not_due_however_old_the_last_poll",
+]
+
+[[mutant]]
+id = "NR12"
+why = "T3: the notices of manual runs count towards the wait"
+file = "vedetta/noroute.py"
+old = "AND r.trigger = 'schedule'"
+new = ''
+kills = [
+    "tests/test_no_route.py::test_t3_a_manual_run_does_not_count",
+]
+
+[[mutant]]
+id = "NR13"
+why = "T3: the count starts at the anchor instead of after it, so the anchor run's own notice counts"
+file = "vedetta/noroute.py"
+old = 'AND r.id > :anchor'
+new = 'AND r.id >= :anchor'
+kills = [
+    "tests/test_no_route.py::test_t3_the_anchor_runs_own_notice_does_not_count",
+]
+
+[[mutant]]
+id = "NR14"
+why = "status: without_route counts only the due employers, so it equals due_total"
+file = "vedetta/noroute.py"
+old = '"without_route": sum(r["open_count"] for r in pending)'
+new = '"without_route": sum(r["open_count"] for r in pending if r["due"])'
+kills = [
+    "tests/test_no_route.py::test_status_totals_due_and_without_route_apart",
+]
+
+[[mutant]]
+id = "NR15"
+why = "status: the anchor is the last poll of any employer's source, so another employer's polls reset the wait"
+file = "vedetta/noroute.py"
+old = 'WHERE s.employer_id = :e'
+new = 'WHERE 1 = 1'
+kills = [
+    "tests/test_no_route.py::test_the_anchor_is_this_employers_last_poll_not_any_sources",
+]
+
+[[mutant]]
+id = "NR16"
+why = "status: a never-polled employer is anchored at the earliest run that last saw one of its postings"
+file = "vedetta/noroute.py"
+old = '(SELECT max(p.last_seen_run) FROM posting p WHERE p.employer_id = :e)'
+new = '(SELECT min(p.last_seen_run) FROM posting p WHERE p.employer_id = :e)'
+kills = [
+    "tests/test_no_route.py::test_a_never_polled_employer_is_anchored_at_the_last_run_that_saw_its_postings",
+]
+
+[[mutant]]
+id = "NR17"
+why = "status: a never-polled employer is anchored at the last run that saw any employer's posting"
+file = "vedetta/noroute.py"
+old = 'WHERE p.employer_id = :e'
+new = 'WHERE 1 = 1'
+kills = [
+    "tests/test_no_route.py::test_a_never_polled_employer_is_anchored_at_the_last_run_that_saw_its_postings",
+]
+
+[[mutant]]
+id = "NR18"
+why = "status: a given run counts its own notice"
+file = "vedetta/noroute.py"
+old = 'AND r.id < :this_run'
+new = 'AND r.id <= :this_run'
+kills = [
+    "tests/test_no_route.py::test_a_given_run_counts_neither_its_own_notice_nor_a_later_runs",
+]
+
+[[mutant]]
+id = "NR19"
+why = "status: a given run counts every notice, its own and later runs' included"
+file = "vedetta/noroute.py"
+old = '(_COUNT_BEFORE if run_id is not None else "")'
+new = '""'
+kills = [
+    "tests/test_no_route.py::test_a_given_run_counts_neither_its_own_notice_nor_a_later_runs",
+]
+
+[[mutant]]
+id = "NR20"
+why = "ended_clause: any ended event of the closing run holds the posting, so an ordinary closure in that run reads as ended"
+file = "vedetta/noroute.py"
+old = 'x.posting_id = {alias}.id'
+new = '1 = 1'
+kills = [
+    "tests/test_no_route.py::test_ended_clause_is_about_that_posting",
+]
+
+[[mutant]]
+id = "NR21"
+why = "ended_clause: any event of the closing run holds the posting, so a restored posting closed in that run reads as ended"
+file = "vedetta/noroute.py"
+old = "AND x.kind = 'ended' AND x.run_id"
+new = 'AND x.run_id'
+kills = [
+    "tests/test_no_route.py::test_ended_clause_needs_an_ended_event_not_any_event",
+]
+
+[[mutant]]
+id = "NR22"
+why = "status: still_ended counts every ended posting of the batch, restored or closed again included"
+file = "vedetta/noroute.py"
+old = 'sum(CASE WHEN {ended_clause(conn, "p")} THEN 1 ELSE 0 END)'
+new = 'count(*)'
+kills = [
+    "tests/test_no_route.py::test_status_batches_one_row_per_run_and_employer_newest_first",
+]
+
+[[mutant]]
+id = "NR23"
+why = "status: restored events are counted in the batches as endings"
+file = "vedetta/noroute.py"
+old = "WHERE ev.kind = 'ended'"
+new = 'WHERE 1 = 1'
+kills = [
+    "tests/test_no_route.py::test_status_batches_one_row_per_run_and_employer_newest_first",
+]
+
+[[mutant]]
+id = "NR24"
+why = "status: one batch per run, so two employers ended in one run are merged"
+file = "vedetta/noroute.py"
+old = 'GROUP BY ev.run_id, ev.employer_id'
+new = 'GROUP BY ev.run_id'
+kills = [
+    "tests/test_no_route.py::test_status_batches_one_row_per_run_and_employer_newest_first",
+]
+
+[[mutant]]
+id = "NR25"
+why = "status: the batches come oldest run first"
+file = "vedetta/noroute.py"
+old = 'ORDER BY ev.run_id DESC'
+new = 'ORDER BY ev.run_id ASC'
+kills = [
+    "tests/test_no_route.py::test_status_batches_one_row_per_run_and_employer_newest_first",
+]
+
+[[mutant]]
+id = "NR26"
+why = "status: last_polled is the newest poll of any employer's source"
+file = "vedetta/noroute.py"
+old = 'WHERE s.employer_id = e.id) AS last_polled'
+new = 'WHERE 1 = 1) AS last_polled'
+kills = [
+    "tests/test_no_route.py::test_pending_dates_and_order_are_those_of_unwatched",
+]
+
+[[mutant]]
+id = "NR27"
+why = "status: last_polled is the oldest poll of the employer"
+file = "vedetta/noroute.py"
+old = 'substr(max(r.started_at), 1, 10)'
+new = 'substr(min(r.started_at), 1, 10)'
+kills = [
+    "tests/test_no_route.py::test_pending_dates_and_order_are_those_of_unwatched",
+]
+
+[[mutant]]
+id = "NR28"
+why = "status: last_seen is the oldest sighting of the employer's open postings"
+file = "vedetta/noroute.py"
+old = 'r.id = (SELECT max(p.last_seen_run)'
+new = 'r.id = (SELECT min(p.last_seen_run)'
+kills = [
+    "tests/test_no_route.py::test_pending_dates_and_order_are_those_of_unwatched",
+]
+
+[[mutant]]
+id = "NR29"
+why = "status: the pending rows come in reverse name order"
+file = "vedetta/noroute.py"
+old = 'ORDER BY display_name, employer_id'
+new = 'ORDER BY display_name DESC, employer_id'
+kills = [
+    "tests/test_no_route.py::test_pending_dates_and_order_are_those_of_unwatched",
+]
+
+[[mutant]]
+id = "NR30"
+why = "off_route: the employers come in reverse name order"
+file = "vedetta/noroute.py"
+old = 'ORDER BY e.display_name, e.id'
+new = 'ORDER BY e.display_name DESC, e.id'
+kills = [
+    "tests/test_no_route.py::test_pending_dates_and_order_are_those_of_unwatched",
+]
