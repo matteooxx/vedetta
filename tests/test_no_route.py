@@ -7,8 +7,10 @@ prove both.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -3141,6 +3143,165 @@ def test_t16_each_card_says_ended_closed_or_nothing(web):
     assert "Ended" not in closed and "no route" not in closed
     assert "Ended" not in opened and "Closed" not in opened
     assert body.count("Ended: no route") == 1
+
+
+# --- T15: the dashboard block -----------------------------------------------------
+
+SWITCHED_OFF = ("The no-route rule is switched off (no_route.enabled: false): nothing "
+                "is ended and the count is paused.")
+
+
+def _tile(body: str) -> int:
+    """The number on the dashboard's open-postings tile."""
+    return int(re.search(
+        r'<div class="n">(\d+)</div><div class="k">open postings', body).group(1))
+
+
+def _block_of(body: str) -> str:
+    """The dashboard's To be ended block, up to the next heading ("" when absent)."""
+    heading = "<h2>To be ended (no route)</h2>"
+    if heading not in body:
+        return ""
+    return body.split(heading, 1)[1].split("<h2>", 1)[0]
+
+
+def _cells_of(block: str, employer: str, run: int | None = None) -> list[str]:
+    """The cells of the one row of `block` that names `employer` (and, for a batch, run
+    `run`), as text: each row is cut out of the page and read on its own."""
+    rows = [chunk.split("</tr>", 1)[0] for chunk in block.split("<tr>")[1:]]
+    rows = [r for r in rows if f"<td>{employer}</td>" in r
+            and (run is None or f"<td>run {run}</td>" in r)]
+    assert len(rows) == 1, (employer, run, rows)
+    return [re.sub(r"<[^>]+>", "", c).strip()
+            for c in re.findall(r"<td[^>]*>(.*?)</td>", rows[0], re.S)]
+
+
+def _dashboard_world(conn) -> dict[str, int]:
+    """Four employers with no route and open postings, all last polled on DAY0: `a` (2
+    postings) listed on 28 dates already, `b` (3) on 27, `p` (4) on 5 and `q` (1) on 9.
+    A scheduled run ends `a`; the next, which counts the date the first one wrote, ends
+    `b`."""
+    ids, _anchor = _waiting(conn, {"a": (2, 28), "b": (3, 27), "p": (4, 5), "q": (1, 9)})
+    return ids
+
+
+def _client(app_module):
+    application = app_module.create_app()
+    application.config.update(TESTING=True)
+    return application.test_client()
+
+
+def test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows(
+        web, tmp_path):
+    conn, app_module = web
+    ids = _dashboard_world(conn)
+    client = _client(app_module)
+    before = _tile(client.get("/").data.decode())
+    first_run, first = _scheduled(conn, tmp_path)
+    second_run, second = _scheduled(conn, tmp_path)
+    assert [r["employer_id"] for r in first["no_route"]["ended"]] == [ids["a"]]
+    assert [r["employer_id"] for r in second["no_route"]["ended"]] == [ids["b"]]
+
+    body = client.get("/").data.decode()
+    block = _block_of(body)
+
+    # The open tile fell by what the rule ended.
+    assert _tile(body) == before - 2 - 3
+    # One pending row per employer still waiting, with the numbers of the digest.
+    digest = render.render_text(second).splitlines()
+    assert _block(digest, "TO BE ENDED")[1:-1] == [
+        f"  Employer p: 4 open postings, last polled {_day(0)} - listed on 6 run days "
+        "of 28",
+        f"  Employer q: 1 open posting, last polled {_day(0)} - listed on 10 run days "
+        "of 28"]
+    assert _cells_of(block, "Employer p") == ["Employer p", "4", _day(0), "6 of 28"]
+    assert _cells_of(block, "Employer q") == ["Employer q", "1", _day(0), "10 of 28"]
+    assert block.count("<td>Employer p</td>") == block.count("<td>Employer q</td>") == 1
+    # One batch row per run that ended something, with the numbers of its digest.
+    for run, report, name, count in ((first_run, first, "a", 2),
+                                     (second_run, second, "b", 3)):
+        assert f"  Employer {name}: {count} ended - last seen" in "\n".join(
+            render.render_text(report).splitlines())
+        assert _cells_of(block, f"Employer {name}", run) == [
+            f"run {run}", f"Employer {name}", str(count), str(count)]
+    assert block.count("<td>run ") == 2
+    assert SWITCHED_OFF not in block
+
+    # "Still ended" reads 0 for a batch whose postings were restored since.
+    for posting in _postings_of(conn, ids["a"]):
+        conn.execute("UPDATE posting SET closed_run = NULL WHERE id = ?", (posting,))
+        _event(conn, second_run, posting, ids["a"], "restored")
+    block = _block_of(client.get("/").data.decode())
+    assert _cells_of(block, "Employer a", first_run) == [
+        f"run {first_run}", "Employer a", "2", "0"]
+    assert _cells_of(block, "Employer b", second_run) == [
+        f"run {second_run}", "Employer b", "3", "3"]
+
+
+def test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows(
+        web, tmp_path, offline_config):
+    conn, app_module = web
+    _dashboard_world(conn)
+    first_run, _first = _scheduled(conn, tmp_path)
+    client = _client(app_module)
+    assert SWITCHED_OFF not in _block_of(client.get("/").data.decode())
+    example = (Path(offline_config) / "settings.example.yaml").read_text(encoding="utf-8")
+    (Path(offline_config) / "settings.yaml").write_text(
+        example + "\nno_route:\n  enabled: false\n", encoding="utf-8")
+
+    block = _block_of(client.get("/").data.decode())
+
+    assert block.count(SWITCHED_OFF) == 1
+    assert "<td>Employer b</td>" not in block and "<td>Employer p</td>" not in block
+    assert "Run days listed" not in block
+    assert _cells_of(block, "Employer a", first_run) == [
+        f"run {first_run}", "Employer a", "2", "2"]
+    assert block.index(SWITCHED_OFF) < block.index("<td>run ")
+
+
+def test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table(web):
+    """Run days print capped at 28; an employer never polled says so; the postings
+    link goes to the employer's own list."""
+    conn, app_module = web
+    ids, _anchor = _waiting(conn, {"p": (4, 5), "c": (2, 30)})
+    never = _employer(conn, "never")
+    _posting(conn, never, _run(conn, 0, hour=4), title="Unpolled")
+    client = _client(app_module)
+
+    block = _block_of(client.get("/").data.decode())
+
+    assert _cells_of(block, "Employer p") == ["Employer p", "4", _day(0), "5 of 28"]
+    assert _cells_of(block, "Employer c") == ["Employer c", "2", _day(0), "28 of 28"]
+    assert _cells_of(block, "Employer never") == ["Employer never", "1", "never", "0 of 28"]
+    assert 'href="/postings?employer=p&amp;scope=all"' in block
+    assert "Still ended" not in block and SWITCHED_OFF not in block
+
+
+def test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches(
+        web, tmp_path):
+    conn, app_module = web
+    _waiting(conn, {"a": (2, 28)})
+    run, report = _scheduled(conn, tmp_path)
+    assert report["no_route"]["pending"] == []
+    client = _client(app_module)
+
+    block = _block_of(client.get("/").data.decode())
+
+    assert _cells_of(block, "Employer a", run) == [f"run {run}", "Employer a", "2", "2"]
+    assert "Run days listed" not in block and SWITCHED_OFF not in block
+
+
+def test_t15_with_nothing_pending_and_no_batch_there_is_no_block(web):
+    conn, app_module = web
+    employer = _employer(conn, "plain")
+    _source(conn, employer)
+    _posting(conn, employer, _run(conn, 0))
+    client = _client(app_module)
+
+    body = client.get("/").data.decode()
+
+    assert "To be ended (no route)" not in body
+    assert _tile(body) == 1
 
 
 def test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures(

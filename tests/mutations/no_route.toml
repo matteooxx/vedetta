@@ -3316,3 +3316,240 @@ new = "AND {ended} THEN 1"
 kills = [
     "tests/test_no_route.py::test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures",
 ]
+
+[[mutant]]
+id = "NR309"
+why = "T15: the block shown only when something is pending, so a batch alone is hidden"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if no_route.pending or no_route.batches %}"
+new = "{% if no_route.pending %}"
+kills = [
+    "tests/test_no_route.py::test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches",
+]
+
+[[mutant]]
+id = "NR310"
+why = "T15: the block shown only when both exist, so a lone pending list is hidden"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if no_route.pending or no_route.batches %}"
+new = "{% if no_route.pending and no_route.batches %}"
+kills = [
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+    "tests/test_no_route.py::test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches",
+]
+
+[[mutant]]
+id = "NR311"
+why = "T15: the block shown always, even with nothing to say"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if no_route.pending or no_route.batches %}"
+new = "{% if no_route %}"
+kills = [
+    "tests/test_no_route.py::test_t15_with_nothing_pending_and_no_batch_there_is_no_block",
+]
+
+[[mutant]]
+id = "NR312"
+why = "T15: the switched-off line and the pending rows swap places"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if not no_route_on %}"
+new = "{% if no_route_on %}"
+kills = [
+    "tests/test_no_route.py::test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows",
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+]
+
+[[mutant]]
+id = "NR313"
+why = "T15: with the switch on, the pending table is hidden"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% elif no_route.pending %}"
+new = "{% elif not no_route.pending %}"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR314"
+why = "T15: the pending table is never shown"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% elif no_route.pending %}"
+new = "{% elif false %}"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR315"
+why = "T15: the batch table is hidden when there are batches"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if no_route.batches %}"
+new = "{% if not no_route.batches %}"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows",
+    "tests/test_no_route.py::test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches",
+]
+
+[[mutant]]
+id = "NR316"
+why = "T15: the sentence of the switched-off case loses its second half"
+file = "vedetta/web/templates/dashboard.html"
+old = "nothing is ended and the count is paused."
+new = "nothing is ended."
+kills = [
+    "tests/test_no_route.py::test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows",
+]
+
+[[mutant]]
+id = "NR317"
+why = "T15: the pending row shows the run days uncapped"
+file = "vedetta/web/templates/dashboard.html"
+old = "{{ [r.days, no_route.wait_days] | min }}"
+new = "{{ r.days }}"
+kills = [
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR318"
+why = "T15: the pending row shows the wait as the day count"
+file = "vedetta/web/templates/dashboard.html"
+old = "{{ [r.days, no_route.wait_days] | min }} of"
+new = "{{ no_route.wait_days }} of"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR319"
+why = "T15: an employer never polled shows an empty last-polled cell"
+file = "vedetta/web/templates/dashboard.html"
+old = "{{ r.last_polled or 'never' }}"
+new = "{{ r.last_polled or '' }}"
+kills = [
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR320"
+why = "T15: the pending row shows the employer key instead of the name"
+file = "vedetta/web/templates/dashboard.html"
+old = "<tr><td>{{ r.display_name }}</td>"
+new = "<tr><td>{{ r.key }}</td>"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR321"
+why = "T15: the postings link goes to the wrong employer filter"
+file = "vedetta/web/templates/dashboard.html"
+old = "employer=[r.key], scope='all') }}\">{{ r.open_count }}"
+new = "employer=[r.display_name], scope='all') }}\">{{ r.open_count }}"
+kills = [
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR322"
+why = "T15: the pending row shows the open count of nothing"
+file = "vedetta/web/templates/dashboard.html"
+old = "{{ r.open_count }}</a>"
+new = "0</a>"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR323"
+why = "T15: the batch row shows still ended where ended belongs"
+file = "vedetta/web/templates/dashboard.html"
+old = "<td>{{ b.ended }}</td>"
+new = "<td>{{ b.still_ended }}</td>"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+]
+
+[[mutant]]
+id = "NR324"
+why = "T15: the batch row shows ended where still ended belongs"
+file = "vedetta/web/templates/dashboard.html"
+old = "<td>{{ b.still_ended }}</td>"
+new = "<td>{{ b.ended }}</td>"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+]
+
+[[mutant]]
+id = "NR325"
+why = "T15: the batch row shows the employer name from the wrong field"
+file = "vedetta/web/templates/dashboard.html"
+old = "<td>{{ b.display_name }}</td>"
+new = "<td>{{ b.run_id }}</td>"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows",
+    "tests/test_no_route.py::test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches",
+]
+
+[[mutant]]
+id = "NR326"
+why = "T15: the batch row names the wrong run"
+file = "vedetta/web/templates/dashboard.html"
+old = "<tr><td>run {{ b.run_id }}</td>"
+new = "<tr><td>run {{ b.ended }}</td>"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows",
+    "tests/test_no_route.py::test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches",
+]
+
+[[mutant]]
+id = "NR327"
+why = "T15: the dashboard reads the status of one run, losing the batches"
+file = "vedetta/web/app.py"
+old = "no_route = noroute.status(conn)"
+new = "no_route = noroute.status(conn, 1)"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows",
+    "tests/test_no_route.py::test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches",
+]
+
+[[mutant]]
+id = "NR328"
+why = "T15: the dashboard tells the template the switch is always on"
+file = "vedetta/web/app.py"
+old = "no_route_on=noroute.switched_on(cfg))"
+new = "no_route_on=True)"
+kills = [
+    "tests/test_no_route.py::test_t15_with_the_switch_off_the_block_lists_batches_and_no_pending_rows",
+]
+
+[[mutant]]
+id = "NR329"
+why = "T15: the dashboard tells the template the switch is always off"
+file = "vedetta/web/app.py"
+old = "no_route_on=noroute.switched_on(cfg))"
+new = "no_route_on=False)"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR330"
+why = "T15: the pending row's opening line is dropped"
+file = "vedetta/web/templates/dashboard.html"
+old = "  <tr><td>{{ r.display_name }}</td>"
+new = ""
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]

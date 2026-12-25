@@ -24,6 +24,7 @@ from .. import predict as predict_mod
 from .. import prompts as prompts_mod
 from .. import facets
 from .. import insights as insights_mod
+from .. import noroute
 from .. import progress as progress_mod
 from ..digest import dispatch as dispatch_mod
 from ..digest import outbox
@@ -273,6 +274,8 @@ def create_app() -> Flask:
         unseen_view = facets.Selection(scope="all", unseen=True)
         counts["unseen"] = facets.total(conn, unseen_view)
         unwatched = run_mod.unwatched(conn)
+        # The postings the no-route rule is waiting to end, and what it ended (ADR-0022).
+        no_route = noroute.status(conn)
         silent = run_mod.silent_sources(conn)
         # Which platforms this build can actually speak to, and which configured
         # sources it cannot. A stale container is otherwise invisible: its Run Now
@@ -298,7 +301,9 @@ def create_app() -> Flask:
                                counts=counts, unwatched=unwatched, cfg=cfg,
                                build=build, silent=silent,
                                silent_after=run_mod.SILENT_AFTER,
-                               unseen_view=unseen_view.as_params(), review=review)
+                               unseen_view=unseen_view.as_params(), review=review,
+                               no_route=no_route,
+                               no_route_on=noroute.switched_on(cfg))
 
     # ------------------------------------------------------------------- postings
     @app.route("/postings")
