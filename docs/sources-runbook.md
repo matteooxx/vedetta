@@ -48,6 +48,7 @@ c. **A change to an adapter or to the guard is proven twice, and its author does
 | A platform with no adapter | 5 |
 | A digest line for a source changed: FAILED, SHORT, NOTE, EMPTY or SILENT | 3 |
 | A source answers `ok` and nothing is wrong in the digest, but it returns fewer or poorer postings than the site shows | 3, last row, then 4 |
+| You are about to switch off an employer's last enabled, verified source, or a digest shows TO BE ENDED, ENDED, RESTORED, HELD or NO-ROUTE RULE FAILED | 3.2 |
 
 The last case has no line to read, by definition. The guard (section 3) exists to turn
 the cases it can recognise into lines; what it cannot see is listed in
@@ -383,6 +384,63 @@ image's entry point gives them to `vedetta` (`Dockerfile:25`), but that containe
 
 For a source that only needs configuration (404, a pattern), the cycle is: edit the
 watchlist, section 2.3, section 2.4.
+
+### 3.2 Switching off a route: the no-route rule
+
+The code described here was built on 2026-12-25. It is not deployed and has not run on
+the production database; until it is deployed, switching a source off ends nothing. Source of every statement below:
+`vedetta/noroute.py` and ADR-0022.
+
+**What switching off an employer's last route now starts.** An employer that is enabled
+but has no enabled, verified source is polled by nobody, so nothing would ever close its
+postings. Each scheduled run now lists that employer in TO BE ENDED in its digest (and
+under "To be ended (no route)" on the dashboard), with its open postings, its last poll
+and "listed on N run days of 28". The count is of distinct UTC dates of scheduled runs
+since the employer's last poll; two scheduled runs on one date count once. After 28 run
+days of notice its open postings are ended in a scheduled run that mails its digest: the
+digest shows them under ENDED, NOT CLOSED, and the postings page shows "Ended: no
+route", never "Closed". Nothing is deleted. A poll of any of its sources, manual or
+scheduled, moves the last poll and starts the count again. So a route under repair is
+safe for a while, but the clock starts the day you switch it off.
+
+**What stops or undoes it.**
+
+- Give the employer an enabled, verified source again. At the start of the next run, before
+  any poll, the restore step reopens every posting the rule still holds for it (RESTORED
+  in the digest); the ordinary rule of section 3 then closes, in the same run, whatever
+  the source no longer lists, and the digest says how many of the restored postings that
+  poll closed again.
+- Or set `no_route.enabled: false` in `settings.yaml` (the example is
+  `config/settings.example.yaml`). Nothing is ended, the count is paused, and the next run
+  restores everything the rule ended, for every employer. Set it back to `true` (or remove
+  the key) and the count resumes.
+
+**The limit.** A run never ends more than 750 postings. If the open postings of the
+employers due in one run are more than that, nothing is ended and the digest says HELD
+with the figure and the employers due. A watchlist that lost its `verified_on` values
+looks exactly like this: check that before anything else.
+
+**A disabled employer is out of the rule.** The rule applies to an employer with
+`enabled: true` only. If you switch off the employer as a whole, its open postings stay
+open, as before.
+
+**NO-ROUTE RULE FAILED.** This block means the rule's own code raised an error. The run
+itself finished: every source was polled and the digest was built as usual. The block
+names the step that failed, `restore` (before the polls) or `end` (after them), and the
+error. Nothing half done is kept: the failed step is rolled back, so it ended or
+restored nothing; a restore that had completed before an `end` failure stays and is
+listed under RESTORED. The next run tries again; if the block comes back, the error text
+is what to report.
+
+Three small facts:
+
+- A missing date in these blocks prints as `never`: none of the employer's sources was
+  ever polled.
+- A rebuilt digest (`vedetta digest --run N`) reads the rule's blocks back from what run N
+  recorded, without the total of postings without a route that a live digest can carry in
+  its subject and without a failure block, and lists TO BE ENDED only for scheduled runs,
+  the only ones that write notices.
+- Manual and web runs restore but never end and never count a day.
 
 ## 4. The invariant: a key already recorded stays byte-identical
 

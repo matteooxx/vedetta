@@ -1989,3 +1989,42 @@ backlog's D47 and D48, with their status markers) now say deployed 2026-12-24.
   `run.unwatched` row (digest `NOT WATCHED`, dashboard "Not watched", the `sources`
   API verb) now carries `open_postings`, `last_seen`, `last_polled` and `gap`. No
   count and no row changed; the open postings stay open (backlog D15).
+
+## 2026-12-25 — the no-route rule: postings of an employer with no route to poll are ended after notice: built, not deployed
+
+Built on 2026-12-25 (ADR-0022, backlog D15). It is not deployed and has not run on the
+production database.
+
+An employer that is enabled but has no enabled, verified source is polled by nobody, so
+its open postings stayed open for ever. `vedetta/noroute.py` now ends them, but only
+after the employer has been listed in the digest on 28 distinct UTC dates of finished
+scheduled runs since its last poll, and never more than 750 postings in one run (all or
+nothing; above that the run is HELD). Employers switched off as a whole, and employers
+with an enabled, verified source that fails or is silent, stay out. Manual and web runs
+never end a posting and never count a day.
+
+- **Schema.** Two tables in `SCHEMA` (`vedetta/db.py`), created by `CREATE TABLE IF NOT
+  EXISTS`, no `MIGRATIONS` entry: `no_route_event`, one row for each ending and each
+  undo, and `no_route_notice`, one row for each employer a scheduled run listed.
+- **Run.** A restore step before the polls reopens what the rule still holds for an
+  employer that is back in the polling selection, or for every employer when the switch
+  is off. An end step after the polls and `close_missing` ends the due employers and
+  writes the notices. An error in either does not stop the run: the failed step is rolled
+  back and the digest carries NO-ROUTE RULE FAILED.
+- **Digest.** TO BE ENDED, ENDED NOT CLOSED, RESTORED, HELD and NO-ROUTE RULE FAILED
+  blocks, and subject bits for them. The figure never enters `report["closed"]` or
+  CLOSED SINCE LAST RUN. A rebuilt digest reads the blocks back from the run's events and
+  notices.
+- **Interface.** The posting card reads "Ended: no route", never "Closed", and insights
+  leave these postings out; the dashboard has a table "To be ended (no route)"; the
+  `sources`, `postings` and `posting` verbs of the agent interface carry the same account
+  (`docs/agent-interface.md`).
+- **Switch.** `no_route.enabled` in `settings.yaml`, true when absent, validated by the
+  configuration store (`config/settings.example.yaml`).
+- **Documents.** `docs/data-model.md` (the two tables, a fifth reconciliation rule),
+  `docs/sources-runbook.md` section 3.2 (what switching a route off now starts, and how
+  to undo it), `docs/state.md`, and the status line of D15 in the backlog.
+
+Tests: `tests/test_no_route.py`, the web and configuration tests that name the rule, and
+mutants in `tests/mutations/no_route.toml`. Not deployed. Not run on the production
+database: there is no first-run result to report.
