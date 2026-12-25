@@ -770,6 +770,40 @@ def test_status_batches_one_row_per_run_and_employer_newest_first(conn):
     ]
 
 
+def test_status_batches_count_as_still_ended_only_what_that_batch_holds(conn):
+    """One scheduled run ends both postings of an employer. Its route comes back: the
+    next run restores both, polls, and the ordinary rule closes one of them. The route
+    goes again, and after 28 new noticed dates a later run ends the other one again.
+    The first batch holds nothing any more (2 ended, 0 still ended), although one of
+    its postings is ended by the rule again; the later batch holds that one."""
+    employer, source, anchor = _switched_off_employer(conn, postings=2)
+    first_posting, second_posting = _postings_of(conn, employer)
+    _noticed_dates(conn, employer, anchor, range(1, 29))           # 28 dates
+    first = _run(conn, 29, state="running")
+    assert [r["count"] for r in _close(conn, first)["ended"]] == [2]
+    _finish(conn, first)
+    conn.execute("UPDATE source SET enabled = 1 WHERE id = ?", (source,))
+    conn.commit()
+    back = _run(conn, 30, state="running")
+    assert [r["posting_ids"] for r in noroute.restore(conn, back, everything=False)] \
+        == [[first_posting, second_posting]]
+    _poll(conn, back, source)
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (back, second_posting))
+    conn.commit()
+    _finish(conn, back)
+    conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (source,))
+    conn.commit()
+    _noticed_dates(conn, employer, back, range(31, 59))            # 28 new dates
+    again = _run(conn, 59, state="running")
+    assert [r["count"] for r in _close(conn, again)["ended"]] == [1]
+    _finish(conn, again)
+    assert _closed_runs(conn, [first_posting, second_posting]) == {
+        first_posting: again, second_posting: back}
+
+    assert [(b["run_id"], b["ended"], b["still_ended"])
+            for b in noroute.status(conn)["batches"]] == [(again, 1, 1), (first, 2, 0)]
+
+
 def test_pending_dates_and_order_are_those_of_unwatched(conn):
     """Two qualifying employers, inserted in the reverse of their name order, each
     polled on several dates and holding open postings last seen in different runs, and
@@ -1596,6 +1630,21 @@ def test_failed_answers_the_failed_shape(conn, monkeypatch):
     monkeypatch.setattr(noroute, "WAIT_DAYS", 3)
     answer = noroute.failed("end", RuntimeError("x"), [])
     assert (answer["limit"], answer["wait_days"]) == (5, 3)
+
+
+def test_failed_puts_a_message_of_several_lines_on_one_line():
+    """An exception message with a newline: every run of whitespace becomes one space,
+    so the failure line of the digest is not split."""
+    answer = noroute.failed("end", ValueError("line one\nline two"), [])
+
+    assert answer["error"] == "ValueError: line one line two"
+    _at(_lines(_digest(answer)), [
+        "NO-ROUTE RULE FAILED in this run, at the end step: ValueError: line one line "
+        "two",
+        "  The rule ended nothing in this run.",
+        "  Every source was polled as usual. The next run tries again.",
+        "",
+    ], then="SOURCE HEALTH")
 
 
 # --- the run: the restore step before the polls, the end step after close_missing ----
@@ -2600,6 +2649,37 @@ def test_t13_the_subject_bits_follow_the_source_bits_in_their_order():
         "900 postings without a route")
 
 
+def test_t13_a_subject_with_one_posting_ended_carries_the_ended_bit():
+    report = _digest(_rule(ended=[_ended_row("a", 1)], without_route=None))
+    assert render.subject(report) == "Vedetta: nothing new, 1 ended (no route)"
+
+
+@pytest.mark.parametrize("state", ["deferred", "not_scheduled"])
+def test_t13_to_be_ended_is_listed_in_a_run_that_ends_nothing(state):
+    """A run whose digest is not mailed, and a run that is not scheduled, end nothing;
+    the employers still waiting are listed all the same."""
+    rule = _rule(state=state, pending=[_report_pending(5, "w", 2, 4, False)])
+    _at(_lines(_digest(rule)), [
+        "TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+        f"  Employer w: 2 open postings, last polled {_day(0)} - listed on 4 run days "
+        "of 28",
+        "",
+    ], then=FOOTER)
+
+
+def test_t13_with_the_switch_off_restored_is_listed_with_its_why():
+    rule = _rule(state="off", without_route=None,
+                 restored=[_restored_row("c", 2, 0, why="rule switched off")])
+    report = _digest(rule)
+    _at(_lines(report), [
+        "RESTORED: 2 postings of 1 employer, no longer ended by the no-route rule",
+        "  Employer c: 2 restored - rule switched off; 0 closed again by this run's "
+        "poll",
+        "",
+    ], then="SOURCE HEALTH")
+    assert render.subject(report) == "Vedetta: nothing new, 2 restored"
+
+
 # --- the rebuilt digest: noroute.for_run ----------------------------------------------
 #
 # A rebuilt digest (`vedetta digest --run N`) reads what the rule did in run N back from
@@ -2912,6 +2992,32 @@ def test_for_run_of_employers_never_polled_reads_last_polled_none(conn):
         (listed, None, 3)]
 
 
+def test_for_run_of_a_notice_with_a_poll_in_its_own_run_reads_that_runs_date(conn):
+    """The employer's source is polled in a run and then switched off (a configuration
+    sync while the run is still going), so the end step of that same run lists it with
+    d = 1, last polled on that run's date. Read back, the pending row keeps that date:
+    the poll of the run itself counts."""
+    employer = _employer(conn, "a")
+    source = _source(conn, employer)
+    first = _run(conn, 0)
+    _poll(conn, first, source)
+    _posting(conn, employer, first)
+    this_run = _run(conn, 5, state="running")
+    _poll(conn, this_run, source)
+    conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (source,))
+    conn.commit()
+    live = _close(conn, this_run)
+    assert live["pending"] == [_report_pending(employer, "a", 1, 1, False,
+                                               last_polled=_day(5))]
+    _finish(conn, this_run)
+
+    answer = noroute.for_run(conn, this_run)
+
+    assert [(r["employer_id"], r["last_polled"], r["d"]) for r in answer["pending"]] == [
+        (employer, _day(5), 1)]
+    assert answer["pending"] == live["pending"]
+
+
 def test_for_run_of_a_run_that_ended_listed_and_restored_nothing(conn):
     """A run with no event and no notice of its own, beside runs that have both: the
     shape of the answer, with empty lists."""
@@ -3149,6 +3255,8 @@ def test_t16_each_card_says_ended_closed_or_nothing(web):
 
 SWITCHED_OFF = ("The no-route rule is switched off (no_route.enabled: false): nothing "
                 "is ended and the count is paused.")
+EXPLAINED = ("These employers have open postings and no enabled, verified source. "
+             "After 28 run days of notice their open postings are ended.")
 
 
 def _tile(body: str) -> int:
@@ -3275,6 +3383,51 @@ def test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table(web
     assert _cells_of(block, "Employer never") == ["Employer never", "1", "never", "0 of 28"]
     assert 'href="/postings?employer=p&amp;scope=all"' in block
     assert "Still ended" not in block and SWITCHED_OFF not in block
+    assert " ".join(block.split()).count(EXPLAINED) == 1
+
+
+def test_t15_still_ended_reads_0_after_a_run_with_the_switch_off_restored_the_batch(
+        web, tmp_path):
+    """The rule's own restore, not a hand edit: a scheduled run ends `a`, the next one
+    runs with `no_route.enabled: false` and reopens both postings."""
+    conn, app_module = web
+    ids, _anchor = _waiting(conn, {"a": (2, 28)})
+    first_run, first = _scheduled(conn, tmp_path)
+    assert [r["employer_id"] for r in first["no_route"]["ended"]] == [ids["a"]]
+    client = _client(app_module)
+    assert _cells_of(_block_of(client.get("/").data.decode()), "Employer a",
+                     first_run) == [f"run {first_run}", "Employer a", "2", "2"]
+
+    _off_run, off = _scheduled(conn, tmp_path, enabled=False)
+    assert [(r["employer_id"], r["restored"], r["why"])
+            for r in off["no_route"]["restored"]] == [(ids["a"], 2, "rule switched off")]
+
+    block = _block_of(client.get("/").data.decode())
+    assert _cells_of(block, "Employer a", first_run) == [
+        f"run {first_run}", "Employer a", "2", "0"]
+    assert block.count("<td>run ") == 1
+
+
+def test_t15_with_the_switch_off_and_no_batch_the_block_says_so_and_lists_nothing(
+        web, offline_config):
+    """Employers waiting, nothing ever ended, the switch off: the block is there, with
+    the switched-off sentence once and no pending row."""
+    conn, app_module = web
+    _waiting(conn, {"p": (4, 5), "q": (1, 9)})
+    client = _client(app_module)
+    assert _cells_of(_block_of(client.get("/").data.decode()), "Employer p") == [
+        "Employer p", "4", _day(0), "5 of 28"]
+    example = (Path(offline_config) / "settings.example.yaml").read_text(encoding="utf-8")
+    (Path(offline_config) / "settings.yaml").write_text(
+        example + "\nno_route:\n  enabled: false\n", encoding="utf-8")
+
+    body = client.get("/").data.decode()
+    block = _block_of(body)
+
+    assert body.count("<h2>To be ended (no route)</h2>") == 1
+    assert block.count(SWITCHED_OFF) == 1
+    assert "<tr>" not in block and "Run days listed" not in block
+    assert "Still ended" not in block
 
 
 def test_t15_with_only_batches_and_nothing_pending_the_block_lists_the_batches(
@@ -3314,6 +3467,7 @@ def test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures(
     _ended_by_rule(conn, a, first, rule_run, "rule 1")
     _ended_by_rule(conn, a, first, rule_run, "rule 2")
     _posting(conn, a, first, closed_run=later_run, title="ordinary")
+    _posting(conn, a, first, closed_run=rule_run, title="ordinary in the rule's run")
     # Ended by the rule, restored, then closed again by the ordinary rule: counted.
     again = _ended_by_rule(conn, a, first, rule_run, "again")
     conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (later_run, again))
@@ -3325,7 +3479,7 @@ def test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures(
 
     rows = {r["key"]: r for r in insights.employer_activity(conn, weeks=8)}
 
-    assert (rows["a"]["appeared"], rows["a"]["closed"], rows["a"]["net"]) == (4, 2, 2)
+    assert (rows["a"]["appeared"], rows["a"]["closed"], rows["a"]["net"]) == (5, 3, 2)
     assert (rows["b"]["appeared"], rows["b"]["closed"], rows["b"]["net"]) == (3, 2, 1)
 
 

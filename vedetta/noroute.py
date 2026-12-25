@@ -21,6 +21,8 @@ read-only reader can meet a database without them, so every reader here checks
 """
 from __future__ import annotations
 
+import re
+
 # The noticed scheduled dates needed before an employer is due (ADR-0022).
 WAIT_DAYS = 28
 
@@ -152,11 +154,14 @@ def _days(conn, employer_id: int, anchor: int | None, run_id: int | None) -> int
 
 
 def _batches(conn) -> list[dict]:
-    """One row per (run, employer) with `ended` events, newest run first."""
+    """One row per (run, employer) with `ended` events, newest run first. `still_ended`
+    counts the postings this batch still holds: those whose `closed_run` is the
+    batch's run. A posting restored and ended again by a later run counts in that
+    later batch only."""
     return _dicts(conn.execute(
-        f"""SELECT ev.run_id AS run_id, ev.employer_id AS employer_id,
+        """SELECT ev.run_id AS run_id, ev.employer_id AS employer_id,
                    e.display_name AS display_name, count(*) AS ended,
-                   sum(CASE WHEN {ended_clause(conn, "p")} THEN 1 ELSE 0 END)
+                   sum(CASE WHEN p.closed_run = ev.run_id THEN 1 ELSE 0 END)
                      AS still_ended
             FROM no_route_event ev
             JOIN employer e ON e.id = ev.employer_id
@@ -398,16 +403,22 @@ def _write_notices(conn, run_id: int, rows: list[dict]) -> None:
 def failed(step: str, exc: BaseException, restored: list[dict]) -> dict:
     """`report["no_route"]` of a run whose rule raised at `step` ('restore' or 'end'):
     nothing ended or pending, the restore step's rows (if it completed) with
-    `closed_again` unknown, and the error. A plain dictionary that queries nothing, so
-    that it cannot raise in its turn."""
+    `closed_again` unknown, and the error, on one line: every run of whitespace in the
+    message is one space, so that a message of several lines cannot split the
+    digest's failure line. A plain dictionary that queries nothing, so that it cannot
+    raise in its turn."""
     return {"state": "failed", "ended": [],
             "restored": [{**row, "closed_again": None} for row in restored],
             "pending": [], "held_total": 0, "without_route": None, "limit": LIMIT,
             "wait_days": WAIT_DAYS, "failed_step": step,
-            "error": f"{type(exc).__name__}: {exc}"}
+            "error": type(exc).__name__ + ": " + re.sub(r"\s+", " ", str(exc))}
 
 
 # The events of one run and one kind, one row per posting, grouped by `for_run`.
+# Both steps insert a run's events in posting-id order within each employer: the
+# restore step reads the held postings ordered by employer and then by id, and `_end`
+# reads the open postings of each employer ordered by id. The posting id at the end
+# of the ordering below only makes that order explicit.
 _EVENTS_OF_RUN = """SELECT ev.employer_id AS employer_id, e.display_name AS display_name,
        ev.posting_id AS posting_id, ev.why AS why
 FROM no_route_event ev JOIN employer e ON e.id = ev.employer_id
@@ -501,6 +512,10 @@ def _ended_of_run(conn, run_id: int, row: dict) -> dict:
     # The latest run no later than this one that saw one of these postings: the last
     # sighting, or `last_seen_run` for a posting that has none (a later sighting has
     # moved `last_seen_run` past this run, but the sighting rows stay).
+    # An employer ended in a run has no poll and no sighting in that same run: it is
+    # ended only after `WAIT_DAYS` noticed dates since its last poll, and a run never
+    # counts its own notice. So the bound on the sighting's run could as well be
+    # strict: no sighting of that run exists for it to include.
     last_seen = conn.execute(
         f"""SELECT substr(r.started_at, 1, 10) FROM run r WHERE r.id = (
               SELECT max(seen) FROM (

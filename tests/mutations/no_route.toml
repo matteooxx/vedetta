@@ -233,7 +233,7 @@ kills = [
 id = "NR22"
 why = "status: still_ended counts every ended posting of the batch, restored or closed again included"
 file = "vedetta/noroute.py"
-old = 'sum(CASE WHEN {ended_clause(conn, "p")} THEN 1 ELSE 0 END)'
+old = 'sum(CASE WHEN p.closed_run = ev.run_id THEN 1 ELSE 0 END)'
 new = 'count(*)'
 kills = [
     "tests/test_no_route.py::test_status_batches_one_row_per_run_and_employer_newest_first",
@@ -1516,8 +1516,8 @@ kills = [
 id = "NR145"
 why = "failed: the error names the class, not its name"
 file = "vedetta/noroute.py"
-old = "\"error\": f\"{type(exc).__name__}: {exc}\""
-new = "\"error\": f\"{type(exc)}: {exc}\""
+old = 'type(exc).__name__ + ": "'
+new = 'str(type(exc)) + ": "'
 kills = [
     "tests/test_no_route.py::test_failed_answers_the_failed_shape",
 ]
@@ -1526,8 +1526,8 @@ kills = [
 id = "NR146"
 why = "failed: the error carries the message only"
 file = "vedetta/noroute.py"
-old = "\"error\": f\"{type(exc).__name__}: {exc}\""
-new = "\"error\": f\"{exc}\""
+old = '"error": type(exc).__name__ + ": " + '
+new = '"error": '
 kills = [
     "tests/test_no_route.py::test_failed_answers_the_failed_shape",
 ]
@@ -3239,7 +3239,7 @@ kills = [
 
 [[mutant]]
 id = "NR301"
-why = "T18: a posting reclosed by the ordinary rule stays flagged"
+why = "T18: a posting reclosed by the ordinary rule stays flagged; the same old and new as NR68, kept so the table records that the API-side test kills this mutant too"
 file = "vedetta/noroute.py"
 old = " AND x.run_id = {alias}.closed_run"
 new = ""
@@ -3639,4 +3639,106 @@ new = 'no_route["enabled"], int)'
 kills = [
     "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[zero]",
     "tests/test_no_route.py::test_t19_no_route_enabled_that_is_not_a_boolean_is_refused[one]",
+]
+
+[[mutant]]
+id = "NR338"
+why = "T13: subject, ended bit shown only above one posting, so a report that ended exactly one says nothing"
+file = "vedetta/digest/render.py"
+old = "if ended:\n        bits.append"
+new = "if ended > 1:\n        bits.append"
+kills = [
+    "tests/test_no_route.py::test_t13_a_subject_with_one_posting_ended_carries_the_ended_bit",
+]
+
+[[mutant]]
+id = "NR339"
+why = "T13: TO BE ENDED rendered only in states acted and held, so a deferred or not scheduled run hides the employers still waiting"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"pending\"):"
+new = "if rule.get(\"pending\") and rule.get(\"state\") in (\"acted\", \"held\"):"
+kills = [
+    "tests/test_no_route.py::test_t13_to_be_ended_is_listed_in_a_run_that_ends_nothing[deferred]",
+    "tests/test_no_route.py::test_t13_to_be_ended_is_listed_in_a_run_that_ends_nothing[not_scheduled]",
+]
+
+[[mutant]]
+id = "NR340"
+why = "T13: RESTORED hidden in state off, so the rows the switch reopened are not listed"
+file = "vedetta/digest/render.py"
+old = "if restored:\n        total"
+new = "if restored and rule.get(\"state\") != \"off\":\n        total"
+kills = [
+    "tests/test_no_route.py::test_t13_with_the_switch_off_restored_is_listed_with_its_why",
+]
+
+[[mutant]]
+id = "NR341"
+why = "T15: the explanatory sentence prints the limit instead of the wait"
+file = "vedetta/web/templates/dashboard.html"
+old = "{{ no_route.wait_days }} run days of notice"
+new = "{{ no_route.limit }} run days of notice"
+kills = [
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR342"
+why = "T15: with the switch off and no batch yet the whole block vanishes instead of saying the rule is off"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if no_route.pending or no_route.batches %}"
+new = "{% if no_route.batches or (no_route.pending and no_route_on) %}"
+kills = [
+    "tests/test_no_route.py::test_t15_with_the_switch_off_and_no_batch_the_block_says_so_and_lists_nothing",
+]
+
+[[mutant]]
+id = "NR343"
+why = "T15: only the first pending employer is listed"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% for r in no_route.pending %}"
+new = "{% for r in no_route.pending[:1] %}"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+    "tests/test_no_route.py::test_t15_before_any_ending_the_block_has_pending_rows_and_no_batch_table",
+]
+
+[[mutant]]
+id = "NR344"
+why = "T15: only the newest batch is listed"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% for b in no_route.batches %}"
+new = "{% for b in no_route.batches[:1] %}"
+kills = [
+    "tests/test_no_route.py::test_t15_the_dashboard_block_shows_what_the_digest_of_the_last_run_shows",
+]
+
+[[mutant]]
+id = "NR345"
+why = "status: still_ended counts a posting of the batch that any batch holds, so a posting restored and ended again by a later run counts in both batches"
+file = "vedetta/noroute.py"
+old = "p.closed_run = ev.run_id THEN 1"
+new = "EXISTS (SELECT 1 FROM no_route_event x WHERE x.posting_id = p.id AND x.kind = 'ended' AND x.run_id = p.closed_run) THEN 1"
+kills = [
+    "tests/test_no_route.py::test_status_batches_count_as_still_ended_only_what_that_batch_holds",
+]
+
+[[mutant]]
+id = "NR346"
+why = "failed: the message is kept as it is, so a newline in it splits the digest's failure line"
+file = "vedetta/noroute.py"
+old = 're.sub(r"\s+", " ", str(exc))'
+new = 'str(exc)'
+kills = [
+    "tests/test_no_route.py::test_failed_puts_a_message_of_several_lines_on_one_line",
+]
+
+[[mutant]]
+id = "NR347"
+why = "T14: last_polled of a rebuilt run leaves out the poll of the run itself"
+file = "vedetta/noroute.py"
+old = "AND sp.run_id <= ?"
+new = "AND sp.run_id < ?"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_notice_with_a_poll_in_its_own_run_reads_that_runs_date",
 ]
