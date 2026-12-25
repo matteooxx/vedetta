@@ -19,6 +19,7 @@ from vedetta import noroute
 from vedetta import run as run_mod
 from vedetta import runlock
 from vedetta.adapters.base import AdapterError, RawPosting
+from vedetta.digest import render
 
 # {table: (columns in order, primary key columns in order)}.
 NO_ROUTE_TABLES = {
@@ -2270,3 +2271,303 @@ def test_t23_a_lost_lock_in_the_end_step_still_stops_the_run(conn, tmp_path,
         run_mod.execute_in(conn, _config(tmp_path), run_id)
 
     assert _run_state(conn, run_id) == "failed"
+
+
+# --- T13: the digest says what the rule did -------------------------------------------
+#
+# Whole lines, compared exactly. A block is checked from its heading to the blank line
+# that ends it, and then the heading that follows it, so a line left out, a line added,
+# a missing blank line and a block out of place all fail.
+
+FOOTER = "-" * 62
+
+
+def _digest(no_route: dict | None = None, closed: int = 0, unwatched=(),
+            polls=()) -> dict:
+    """A run report as the digest reads it; `no_route` left out when None."""
+    report = {"run_id": 9, "seeding": False, "polls": list(polls), "new": [],
+              "seeded": [], "excluded": [], "excluded_reasons": {}, "closed": closed,
+              "sources": 1, "unwatched": list(unwatched)}
+    if no_route is not None:
+        report["no_route"] = no_route
+    return report
+
+
+def _rule(**changes) -> dict:
+    """`report["no_route"]` of an `acted` run that did nothing, with `changes`."""
+    values = {"state": "acted", "ended": [], "restored": [], "pending": [],
+              "held_total": 0, "without_route": 10, "limit": 750, "wait_days": 28,
+              "failed_step": None, "error": None}
+    assert set(changes) <= set(values)
+    values.update(changes)
+    assert tuple(values) == noroute.REPORT_KEYS
+    return values
+
+
+def _ended_row(key: str, count: int, last_seen: str | None = _day(0),
+               last_polled: str | None = _day(0), triaged=()) -> dict:
+    row = {"employer_id": 1, "display_name": f"Employer {key}", "count": count,
+           "last_seen": last_seen, "last_polled": last_polled, "why": WHY_ENDED,
+           "triaged": [{"title": t, "state": s} for t, s in triaged]}
+    assert tuple(row) == noroute.ENDED_KEYS
+    return row
+
+
+def _restored_row(key: str, count: int, closed_again: int | None,
+                  why: str = "route back") -> dict:
+    row = {"employer_id": 1, "display_name": f"Employer {key}", "restored": count,
+           "why": why, "posting_ids": list(range(1, count + 1))}
+    assert tuple(row) == noroute.RESTORED_KEYS
+    return {**row, "closed_again": closed_again}
+
+
+def _lines(report: dict) -> list[str]:
+    return render.render_text(report).splitlines()
+
+
+def _at(lines: list[str], expected: list[str], then: str) -> None:
+    """`expected` occurs once in `lines`, starting at its first line, and the line
+    right after it is `then`."""
+    assert lines.count(expected[0]) == 1, (expected[0], lines)
+    i = lines.index(expected[0])
+    assert lines[i:i + len(expected) + 1] == [*expected, then], lines
+
+
+def test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before():
+    """An older report (no `no_route` key), one whose rule is off, and an `acted` run
+    that ended, restored and listed nothing all give the same mail."""
+    before = _digest(closed=2)
+    off = _digest(_rule(state="off", without_route=None), closed=2)
+    quiet = _digest(_rule(), closed=2)
+    # The first line carries the minute the digest was rendered.
+    assert _lines(off)[1:] == _lines(before)[1:]
+    assert _lines(quiet)[1:] == _lines(before)[1:]
+    assert render.subject(off) == render.subject(quiet) == render.subject(before) == (
+        "Vedetta: nothing new")
+    for heading in ("NO-ROUTE", "ENDED", "RESTORED", "HELD", "TO BE ENDED"):
+        assert not any(heading in line for line in _lines(quiet))
+
+
+def test_t13_a_failed_restore_step_says_the_rule_did_nothing():
+    report = _digest(_rule(state="failed", without_route=None, failed_step="restore",
+                           error="RuntimeError: the restore broke"))
+    _at(_lines(report), [
+        "NO-ROUTE RULE FAILED in this run, at the restore step: RuntimeError: the "
+        "restore broke",
+        "  The rule ended nothing and restored nothing in this run.",
+        "  Every source was polled as usual. The next run tries again.",
+        "",
+    ], then="SOURCE HEALTH")
+    assert render.subject(report) == "Vedetta: nothing new, no-route rule failed"
+
+
+def test_t13_a_failed_end_step_says_the_restore_before_it_stays():
+    report = _digest(_rule(state="failed", without_route=None, failed_step="end",
+                           error="ValueError: the end step broke",
+                           restored=[_restored_row("r", 2, None)]),
+                     closed=4)
+    lines = _lines(report)
+    _at(lines, ["CLOSED SINCE LAST RUN: 4", ""],
+        then="NO-ROUTE RULE FAILED in this run, at the end step: ValueError: the end "
+             "step broke")
+    _at(lines, [
+        "NO-ROUTE RULE FAILED in this run, at the end step: ValueError: the end step "
+        "broke",
+        "  The rule ended nothing in this run. The restore before the",
+        "  polls had completed and stays (RESTORED below).",
+        "  Every source was polled as usual. The next run tries again.",
+        "",
+        "RESTORED: 2 postings of 1 employer, no longer ended by the no-route rule",
+        "  Employer r: 2 restored - route back",
+        "",
+    ], then="SOURCE HEALTH")
+    assert render.subject(report) == (
+        "Vedetta: nothing new, 2 restored, no-route rule failed")
+
+
+def test_t13_a_failed_end_step_with_no_restore_before_it():
+    report = _digest(_rule(state="failed", without_route=None, failed_step="end",
+                           error="ValueError: the end step broke"))
+    _at(_lines(report), [
+        "NO-ROUTE RULE FAILED in this run, at the end step: ValueError: the end step "
+        "broke",
+        "  The rule ended nothing in this run.",
+        "  Every source was polled as usual. The next run tries again.",
+        "",
+    ], then="SOURCE HEALTH")
+
+
+def test_t13_ended_restored_and_to_be_ended_blocks_line_by_line():
+    """An `acted` run that ended two employers, restored two and still lists two:
+    ENDED and RESTORED after CLOSED SINCE LAST RUN, whose count is close_missing's
+    alone; TO BE ENDED after NOT WATCHED, with "1 run day" for the first listing."""
+    rule = _rule(
+        ended=[_ended_row("a", 2, last_seen=_day(2),
+                          triaged=[("Platform engineer", "applied"),
+                                   ("Site reliability engineer", "interview")]),
+               _ended_row("b", 1, last_polled=None)],
+        restored=[_restored_row("c", 2, 1), _restored_row("d", 1, 0)],
+        pending=[_report_pending(5, "w", 4, 6, False),
+                 _report_pending(6, "x", 1, 1, False, last_polled=_day(3))])
+    report = _digest(rule, closed=3, unwatched=[{"display_name": "Employer w"}])
+    lines = _lines(report)
+    _at(lines, [
+        "CLOSED SINCE LAST RUN: 3",
+        "",
+        "ENDED, NOT CLOSED: 3 postings of 2 employers with no route to poll",
+        "-" * 62,
+        f"  Employer a: 2 ended - last seen {_day(2)}, last polled {_day(0)} - "
+        f"{WHY_ENDED}",
+        "      triaged: Platform engineer (applied)",
+        "      triaged: Site reliability engineer (interview)",
+        f"  Employer b: 1 ended - last seen {_day(0)}, last polled never - {WHY_ENDED}",
+        "  Not in CLOSED SINCE LAST RUN: the employer did not withdraw these; they were",
+        "  listed in TO BE ENDED on 28 run days since the last poll.",
+        "  To bring them back: give the employer an enabled, verified source, or set",
+        "  no_route.enabled: false. The next run restores them.",
+        "",
+        "RESTORED: 3 postings of 2 employers, no longer ended by the no-route rule",
+        "  Employer c: 2 restored - route back; 1 closed again by this run's poll",
+        "  Employer d: 1 restored - route back; 0 closed again by this run's poll",
+        "",
+    ], then="SOURCE HEALTH")
+    _at(lines, [
+        "  (listed so the gap is visible; absence here would look like silence)",
+        "",
+        "TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+        f"  Employer w: 4 open postings, last polled {_day(0)} - listed on 6 run days "
+        "of 28",
+        f"  Employer x: 1 open posting, last polled {_day(3)} - listed on 1 run day of 28",
+        "",
+    ], then=FOOTER)
+    assert not any(line.startswith(("HELD", "NO-ROUTE")) for line in lines)
+    assert render.subject(report) == (
+        "Vedetta: nothing new, 3 ended (no route), 3 restored")
+
+
+def test_t13_a_pending_employer_never_polled_reads_last_polled_never():
+    """An employer none of whose sources was ever polled has no last poll: its TO BE
+    ENDED line says "never", not None."""
+    row = {**_report_pending(5, "x", 2, 3, False), "last_polled": None}
+    lines = _lines(_digest(_rule(pending=[row])))
+    _at(lines, ["TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+                "  Employer x: 2 open postings, last polled never - listed on 3 run "
+                "days of 28",
+                ""], then=FOOTER)
+
+
+def test_t13_one_posting_of_one_employer_is_singular():
+    rule = _rule(ended=[_ended_row("a", 1)],
+                 restored=[_restored_row("c", 1, None, why="rule switched off")])
+    lines = _lines(_digest(rule))
+    _at(lines, ["ENDED, NOT CLOSED: 1 posting of 1 employer with no route to poll",
+                "-" * 62], then=f"  Employer a: 1 ended - last seen {_day(0)}, last "
+                                f"polled {_day(0)} - {WHY_ENDED}")
+    _at(lines, ["RESTORED: 1 posting of 1 employer, no longer ended by the no-route "
+                "rule",
+                "  Employer c: 1 restored - rule switched off",
+                ""], then="SOURCE HEALTH")
+
+
+def test_t13_the_constants_are_read_from_the_report():
+    """The wait and the limit printed are the report's, not the module's."""
+    rule = _rule(state="held", wait_days=7, limit=5, held_total=6, without_route=6,
+                 pending=[_report_pending(5, "a", 6, 7, True)])
+    lines = _lines(_digest(rule))
+    assert ("HELD: 6 postings due to be ended, more than the limit of 5 - nothing "
+            "ended") in lines
+    _at(lines, ["TO BE ENDED - no route to poll; ended after 7 run days of notice:",
+                f"  Employer a: 6 open postings, last polled {_day(0)} - listed on 7 run "
+                "days of 7",
+                ""], then=FOOTER)
+    rule = _rule(ended=[_ended_row("a", 1)], wait_days=7)
+    assert "  listed in TO BE ENDED on 7 run days since the last poll." in _lines(
+        _digest(rule))
+
+
+def test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28(conn, monkeypatch):
+    """The held run of T8, rendered: HELD names the two due employers, RESTORED comes
+    before it, and TO BE ENDED lists all three, the due ones at "28 run days of 28"
+    although they were listed on 28 and 30 dates before this run."""
+    monkeypatch.setattr(noroute, "LIMIT", 5)
+    _waiting(conn, {"a": (3, 28), "b": (3, 30), "w": (2, 5)})
+    this_run = _run(conn, 40, state="running")
+    rule = _close(conn, this_run, restored=[{
+        "employer_id": 99, "display_name": "Employer r", "restored": 1,
+        "why": "route back", "posting_ids": []}])
+    assert rule["state"] == "held"
+
+    report = _digest(rule)
+    lines = _lines(report)
+    _at(lines, [
+        "RESTORED: 1 posting of 1 employer, no longer ended by the no-route rule",
+        "  Employer r: 1 restored - route back; 0 closed again by this run's poll",
+        "",
+        "HELD: 6 postings due to be ended, more than the limit of 5 - nothing ended",
+        "  Employer a: 3 due",
+        "  Employer b: 3 due",
+        "  The limit is a constant (vedetta/noroute.py). A watchlist that lost its",
+        "  verified_on values looks exactly like this.",
+        "",
+    ], then="SOURCE HEALTH")
+    _at(lines, [
+        "TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+        f"  Employer a: 3 open postings, last polled {_day(0)} - listed on 28 run days "
+        "of 28",
+        f"  Employer b: 3 open postings, last polled {_day(0)} - listed on 28 run days "
+        "of 28",
+        f"  Employer w: 2 open postings, last polled {_day(0)} - listed on 6 run days "
+        "of 28",
+        "",
+    ], then=FOOTER)
+    assert not any(line.startswith("ENDED") for line in lines)
+    assert render.subject(report) == (
+        "Vedetta: nothing new, 1 restored, no-route limit: nothing ended, "
+        "8 postings without a route")
+
+
+def test_t13_the_first_listing_reads_1_run_day_of_28(conn):
+    """An employer never listed before, in its first scheduled run on the new code."""
+    _waiting(conn, {"n": (1, 0)})
+    this_run = _run(conn, 1, state="running")
+    rule = _close(conn, this_run)
+    assert rule["state"] == "acted"
+    _at(_lines(_digest(rule)), [
+        "TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+        f"  Employer n: 1 open posting, last polled {_day(0)} - listed on 1 run day of 28",
+        "",
+    ], then=FOOTER)
+
+
+def test_t13_closed_since_last_run_counts_close_missing_alone():
+    """3 closed by close_missing and 5 ended by the rule: CLOSED says 3; with none
+    closed by close_missing there is no CLOSED line at all."""
+    rule = _rule(ended=[_ended_row("a", 5)])
+    assert "CLOSED SINCE LAST RUN: 3" in _lines(_digest(rule, closed=3))
+    lines = _lines(_digest(rule, closed=0))
+    assert not any(line.startswith("CLOSED") for line in lines)
+    assert "ENDED, NOT CLOSED: 5 postings of 1 employer with no route to poll" in lines
+
+
+@pytest.mark.parametrize("without_route, limit, shown", [
+    (751, 750, True), (750, 750, False), (None, 750, False), (6, 5, True),
+    (5, 5, False)])
+def test_t13_the_day_one_bit_shows_only_above_the_limit(without_route, limit, shown):
+    report = _digest(_rule(without_route=without_route, limit=limit))
+    bit = f", {without_route} postings without a route"
+    assert render.subject(report) == "Vedetta: nothing new" + (bit if shown else "")
+
+
+def test_t13_the_subject_bits_follow_the_source_bits_in_their_order():
+    polls = [{"outcome": "error", "source_id": 1}]
+    acted = _rule(ended=[_ended_row("a", 2), _ended_row("b", 1)],
+                  restored=[_restored_row("c", 2, 0), _restored_row("d", 2, 1)],
+                  without_route=751)
+    assert render.subject(_digest(acted, polls=polls)) == (
+        "Vedetta: nothing new, 1 source failing, 3 ended (no route), 4 restored, "
+        "751 postings without a route")
+    held = _rule(state="held", held_total=800, without_route=900,
+                 restored=[_restored_row("c", 1, 0)])
+    assert render.subject(_digest(held)) == (
+        "Vedetta: nothing new, 1 restored, no-route limit: nothing ended, "
+        "900 postings without a route")

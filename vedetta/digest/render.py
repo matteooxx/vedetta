@@ -61,11 +61,38 @@ def subject(report: dict, prefix: str = "Vedetta") -> str:
         bits.append(f"{broken} source{'s' if broken > 1 else ''} failing")
     if quiet:
         bits.append(f"{quiet} source{'s' if quiet > 1 else ''} silent")
+    # The no-route rule (ADR-0022): what it ended or restored, a run it held back, the
+    # day-one total of postings without a route, and a run in which it failed. Read
+    # through `get`, so a report from before the rule renders as it always did.
+    rule = report.get("no_route") or {}
+    ended = sum(row["count"] for row in rule.get("ended") or [])
+    if ended:
+        bits.append(f"{ended} ended (no route)")
+    restored = sum(row["restored"] for row in rule.get("restored") or [])
+    if restored:
+        bits.append(f"{restored} restored")
+    if rule.get("state") == "held":
+        bits.append("no-route limit: nothing ended")
+    without = rule.get("without_route")
+    if without is not None and without > rule["limit"]:
+        bits.append(f"{without} postings without a route")
+    if rule.get("state") == "failed":
+        bits.append("no-route rule failed")
     # Visible in the inbox list, before anything is opened: a rebuilt digest is
     # about a run that already happened, and reading it as today's news wastes an
     # afternoon on postings that have since closed.
     late = " [rebuilt]" if report.get("rebuilt") else ""
     return f"{prefix}{late}: " + ", ".join(bits)
+
+
+def _plural(n: int, noun: str) -> str:
+    return f"{n} {noun}{'s' if n > 1 else ''}"
+
+
+def _date(value: str | None) -> str:
+    """A date of the no-route blocks; an employer none of whose sources was ever
+    polled has no last poll."""
+    return value or "never"
 
 
 def _unwatched_detail(row: dict) -> str:
@@ -188,6 +215,65 @@ def render_text(report: dict, config=None) -> str:
         lines.append(f"CLOSED SINCE LAST RUN: {report['closed']}")
         lines.append("")
 
+    # The no-route rule (ADR-0022). Its endings are not closures: the employer did not
+    # withdraw these postings, so they are counted here and never in the line above.
+    rule = report.get("no_route") or {}
+    if rule.get("state") == "failed":
+        lines.append(f"NO-ROUTE RULE FAILED in this run, at the {rule['failed_step']}"
+                     f" step: {rule['error']}")
+        if rule["failed_step"] == "restore":
+            lines.append("  The rule ended nothing and restored nothing in this run.")
+        elif rule["restored"]:
+            lines.append("  The rule ended nothing in this run. The restore before the")
+            lines.append("  polls had completed and stays (RESTORED below).")
+        else:
+            lines.append("  The rule ended nothing in this run.")
+        lines.append("  Every source was polled as usual. The next run tries again.")
+        lines.append("")
+    ended = rule.get("ended") or []
+    if ended:
+        total = sum(row["count"] for row in ended)
+        lines.append(f"ENDED, NOT CLOSED: {_plural(total, 'posting')} of"
+                     f" {_plural(len(ended), 'employer')} with no route to poll")
+        lines.append("-" * 62)
+        for row in ended:
+            lines.append(f"  {row['display_name']}: {row['count']} ended - last seen "
+                         f"{_date(row['last_seen'])}, last polled "
+                         f"{_date(row['last_polled'])} - {row['why']}")
+            for item in row["triaged"]:
+                lines.append(f"      triaged: {item['title']} ({item['state']})")
+        lines.append("  Not in CLOSED SINCE LAST RUN: the employer did not withdraw these;"
+                     " they were")
+        lines.append(f"  listed in TO BE ENDED on {rule['wait_days']} run days since the"
+                     " last poll.")
+        lines.append("  To bring them back: give the employer an enabled, verified source,"
+                     " or set")
+        lines.append("  no_route.enabled: false. The next run restores them.")
+        lines.append("")
+    restored = rule.get("restored") or []
+    if restored:
+        total = sum(row["restored"] for row in restored)
+        lines.append(f"RESTORED: {_plural(total, 'posting')} of"
+                     f" {_plural(len(restored), 'employer')}, no longer ended by the"
+                     " no-route rule")
+        for row in restored:
+            # Unknown in a run whose end step failed: nothing was queried after it.
+            again = ("" if row["closed_again"] is None else
+                     f"; {row['closed_again']} closed again by this run's poll")
+            lines.append(f"  {row['display_name']}: {row['restored']} restored -"
+                         f" {row['why']}{again}")
+        lines.append("")
+    if rule.get("state") == "held":
+        lines.append(f"HELD: {_plural(rule['held_total'], 'posting')} due to be ended, more"
+                     f" than the limit of {rule['limit']} - nothing ended")
+        for row in rule["pending"]:
+            if row["due"]:
+                lines.append(f"  {row['display_name']}: {row['open_count']} due")
+        lines.append("  The limit is a constant (vedetta/noroute.py). A watchlist that"
+                     " lost its")
+        lines.append("  verified_on values looks exactly like this.")
+        lines.append("")
+
     lines.append("SOURCE HEALTH")
     lines.append("-" * 62)
     ok = [p for p in report["polls"] if p["outcome"] == "ok"]
@@ -275,6 +361,17 @@ def render_text(report: dict, config=None) -> str:
             if detail:
                 lines.append(f"      {detail}")
         lines.append("  (listed so the gap is visible; absence here would look like silence)")
+    # Listed before anything is ended: an employer is ended only after this block has
+    # named it on `wait_days` run days, so an ending is never the first word of it.
+    if rule.get("pending"):
+        lines.append("")
+        lines.append(f"TO BE ENDED - no route to poll; ended after {rule['wait_days']} run"
+                     " days of notice:")
+        for row in rule["pending"]:
+            lines.append(f"  {row['display_name']}:"
+                         f" {_plural(row['open_count'], 'open posting')}, last polled"
+                         f" {_date(row['last_polled'])} - listed on"
+                         f" {_plural(row['d'], 'run day')} of {rule['wait_days']}")
 
     lines.append("")
     lines.append("-" * 62)

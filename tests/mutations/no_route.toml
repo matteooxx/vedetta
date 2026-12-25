@@ -1990,3 +1990,784 @@ new = "except (ValueError, __import__('sqlite3').Error) as exc:  # no-route end"
 kills = [
     "tests/test_no_route.py::test_t23_a_failing_end_step_reports_every_restore_before_it[bare]",
 ]
+
+[[mutant]]
+id = "NR185"
+why = "T13: subject bit for the ended postings left out"
+file = "vedetta/digest/render.py"
+old = "bits.append(f\"{ended} ended (no route)\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_subject_bits_follow_the_source_bits_in_their_order",
+]
+
+[[mutant]]
+id = "NR186"
+why = "T13: subject bit for the restored postings left out"
+file = "vedetta/digest/render.py"
+old = "bits.append(f\"{restored} restored\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR187"
+why = "T13: subject bit of a held run left out"
+file = "vedetta/digest/render.py"
+old = "bits.append(\"no-route limit: nothing ended\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+    "tests/test_no_route.py::test_t13_the_subject_bits_follow_the_source_bits_in_their_order",
+]
+
+[[mutant]]
+id = "NR188"
+why = "T13: day-one subject bit left out"
+file = "vedetta/digest/render.py"
+old = "bits.append(f\"{without} postings without a route\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+    "tests/test_no_route.py::test_t13_the_day_one_bit_shows_only_above_the_limit[751-750-True]",
+    "tests/test_no_route.py::test_t13_the_day_one_bit_shows_only_above_the_limit[6-5-True]",
+]
+
+[[mutant]]
+id = "NR189"
+why = "T13: subject bit of a failed rule left out"
+file = "vedetta/digest/render.py"
+old = "bits.append(\"no-route rule failed\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR190"
+why = "T13: NO-ROUTE RULE FAILED heading left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"NO-ROUTE RULE FAILED in this run, at the {rule['failed_step']}\"\n                     f\" step: {rule['error']}\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_with_no_restore_before_it",
+]
+
+[[mutant]]
+id = "NR191"
+why = "T13: failed restore step, its sentence left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  The rule ended nothing and restored nothing in this run.\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+]
+
+[[mutant]]
+id = "NR192"
+why = "T13: failed end step after a restore, first line of its sentence left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  The rule ended nothing in this run. The restore before the\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR193"
+why = "T13: failed end step after a restore, second line of its sentence left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  polls had completed and stays (RESTORED below).\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR194"
+why = "T13: failed end step with no restore, its sentence left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  The rule ended nothing in this run.\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_with_no_restore_before_it",
+]
+
+[[mutant]]
+id = "NR195"
+why = "T13: failed block, the polled-as-usual line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  Every source was polled as usual. The next run tries again.\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_with_no_restore_before_it",
+]
+
+[[mutant]]
+id = "NR196"
+why = "T13: failed block, its closing blank line left out"
+file = "vedetta/digest/render.py"
+old = "The next run tries again.\")\n        lines.append(\"\")"
+new = "The next run tries again.\")\n        pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_with_no_restore_before_it",
+]
+
+[[mutant]]
+id = "NR197"
+why = "T13: ENDED heading left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"ENDED, NOT CLOSED: {_plural(total, 'posting')} of\"\n                     f\" {_plural(len(ended), 'employer')} with no route to poll\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+    "tests/test_no_route.py::test_t13_closed_since_last_run_counts_close_missing_alone",
+]
+
+[[mutant]]
+id = "NR198"
+why = "T13: ENDED rule line left out"
+file = "vedetta/digest/render.py"
+old = "with no route to poll\")\n        lines.append(\"-\" * 62)"
+new = "with no route to poll\")\n        pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+]
+
+[[mutant]]
+id = "NR199"
+why = "T13: ENDED per-employer line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"  {row['display_name']}: {row['count']} ended - last seen \"\n                         f\"{_date(row['last_seen'])}, last polled \"\n                         f\"{_date(row['last_polled'])} - {row['why']}\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+]
+
+[[mutant]]
+id = "NR200"
+why = "T13: ENDED triaged line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"      triaged: {item['title']} ({item['state']})\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR201"
+why = "T13: ENDED not-in-CLOSED sentence, first line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  Not in CLOSED SINCE LAST RUN: the employer did not withdraw these;\"\n                     \" they were\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR202"
+why = "T13: ENDED not-in-CLOSED sentence, second line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"  listed in TO BE ENDED on {rule['wait_days']} run days since the\"\n                     \" last poll.\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+]
+
+[[mutant]]
+id = "NR203"
+why = "T13: ENDED bring-them-back line, first line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  To bring them back: give the employer an enabled, verified source,\"\n                     \" or set\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR204"
+why = "T13: ENDED bring-them-back line, second line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  no_route.enabled: false. The next run restores them.\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR205"
+why = "T13: ENDED closing blank line left out"
+file = "vedetta/digest/render.py"
+old = "The next run restores them.\")\n        lines.append(\"\")"
+new = "The next run restores them.\")\n        pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR206"
+why = "T13: RESTORED heading left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"RESTORED: {_plural(total, 'posting')} of\"\n                     f\" {_plural(len(restored), 'employer')}, no longer ended by the\"\n                     \" no-route rule\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+]
+
+[[mutant]]
+id = "NR207"
+why = "T13: RESTORED per-employer line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"  {row['display_name']}: {row['restored']} restored -\"\n                         f\" {row['why']}{again}\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+]
+
+[[mutant]]
+id = "NR208"
+why = "T13: RESTORED closing blank line left out"
+file = "vedetta/digest/render.py"
+old = "f\" {row['why']}{again}\")\n        lines.append(\"\")"
+new = "f\" {row['why']}{again}\")\n        pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+]
+
+[[mutant]]
+id = "NR209"
+why = "T13: HELD heading left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"HELD: {_plural(rule['held_total'], 'posting')} due to be ended, more\"\n                     f\" than the limit of {rule['limit']} - nothing ended\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR210"
+why = "T13: HELD due line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"  {row['display_name']}: {row['open_count']} due\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR211"
+why = "T13: HELD limit sentence, first line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  The limit is a constant (vedetta/noroute.py). A watchlist that\"\n                     \" lost its\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR212"
+why = "T13: HELD limit sentence, second line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(\"  verified_on values looks exactly like this.\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR213"
+why = "T13: HELD closing blank line left out"
+file = "vedetta/digest/render.py"
+old = "looks exactly like this.\")\n        lines.append(\"\")"
+new = "looks exactly like this.\")\n        pass"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR214"
+why = "T13: TO BE ENDED opening blank line left out"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"pending\"):\n        lines.append(\"\")"
+new = "if rule.get(\"pending\"):\n        pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR215"
+why = "T13: TO BE ENDED heading left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"TO BE ENDED - no route to poll; ended after {rule['wait_days']} run\"\n                     \" days of notice:\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR216"
+why = "T13: TO BE ENDED per-employer line left out"
+file = "vedetta/digest/render.py"
+old = "lines.append(f\"  {row['display_name']}:\"\n                         f\" {_plural(row['open_count'], 'open posting')}, last polled\"\n                         f\" {_date(row['last_polled'])} - listed on\"\n                         f\" {_plural(row['d'], 'run day')} of {rule['wait_days']}\")"
+new = "pass"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR217"
+why = "T13: the rule's endings added into CLOSED SINCE LAST RUN"
+file = "vedetta/digest/render.py"
+old = "{report['closed']}"
+new = "{report['closed'] + sum(e['count'] for e in (report.get('no_route') or {}).get('ended', []))}"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_closed_since_last_run_counts_close_missing_alone",
+]
+
+[[mutant]]
+id = "NR218"
+why = "T13: subject, ended bit shown when nothing was ended"
+file = "vedetta/digest/render.py"
+old = "if ended:\n        bits.append"
+new = "if True:\n        bits.append"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR219"
+why = "T13: subject, restored bit shown when nothing was restored"
+file = "vedetta/digest/render.py"
+old = "if restored:\n        bits.append"
+new = "if True:\n        bits.append"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_the_day_one_bit_shows_only_above_the_limit[751-750-True]",
+]
+
+[[mutant]]
+id = "NR220"
+why = "T13: subject, ended counted by employer instead of by posting"
+file = "vedetta/digest/render.py"
+old = "ended = sum(row[\"count\"] for row in rule.get(\"ended\") or [])"
+new = "ended = len(rule.get(\"ended\") or [])"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_subject_bits_follow_the_source_bits_in_their_order",
+]
+
+[[mutant]]
+id = "NR221"
+why = "T13: subject, restored counted by employer instead of by posting"
+file = "vedetta/digest/render.py"
+old = "restored = sum(row[\"restored\"] for row in rule.get(\"restored\") or [])"
+new = "restored = len(rule.get(\"restored\") or [])"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_subject_bits_follow_the_source_bits_in_their_order",
+]
+
+[[mutant]]
+id = "NR222"
+why = "T13: subject, held bit shown in every state but held"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"state\") == \"held\":\n        bits.append"
+new = "if rule.get(\"state\") != \"held\":\n        bits.append"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR223"
+why = "T13: subject, day-one bit shown at the limit too"
+file = "vedetta/digest/render.py"
+old = "without > rule[\"limit\"]"
+new = "without >= rule[\"limit\"]"
+kills = [
+    "tests/test_no_route.py::test_t13_the_day_one_bit_shows_only_above_the_limit[750-750-False]",
+    "tests/test_no_route.py::test_t13_the_day_one_bit_shows_only_above_the_limit[5-5-False]",
+]
+
+[[mutant]]
+id = "NR224"
+why = "T13: subject, day-one bit against a fixed 750, not the report's limit"
+file = "vedetta/digest/render.py"
+old = "without > rule[\"limit\"]"
+new = "without > 750"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+    "tests/test_no_route.py::test_t13_the_day_one_bit_shows_only_above_the_limit[6-5-True]",
+]
+
+[[mutant]]
+id = "NR225"
+why = "T13: subject, day-one bit shown whatever the total"
+file = "vedetta/digest/render.py"
+old = "without is not None and without > rule[\"limit\"]"
+new = "without is not None"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_day_one_bit_shows_only_above_the_limit[750-750-False]",
+]
+
+[[mutant]]
+id = "NR226"
+why = "T13: subject, failed bit shown in every state but failed"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"state\") == \"failed\":\n        bits.append"
+new = "if rule.get(\"state\") != \"failed\":\n        bits.append"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR227"
+why = "T13: failed block shown in every state but failed"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"state\") == \"failed\":\n        lines.append"
+new = "if rule.get(\"state\") != \"failed\":\n        lines.append"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR228"
+why = "T13: failed block, the restore-step sentence never used"
+file = "vedetta/digest/render.py"
+old = "if rule[\"failed_step\"] == \"restore\":"
+new = "if False:"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+]
+
+[[mutant]]
+id = "NR229"
+why = "T13: failed block, the restore-stays sentence whether or not a restore completed"
+file = "vedetta/digest/render.py"
+old = "elif rule[\"restored\"]:"
+new = "elif True:"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_with_no_restore_before_it",
+]
+
+[[mutant]]
+id = "NR230"
+why = "T13: failed block, the restore-stays sentence never said"
+file = "vedetta/digest/render.py"
+old = "elif rule[\"restored\"]:"
+new = "elif False:"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR231"
+why = "T13: ENDED shown when nothing was ended"
+file = "vedetta/digest/render.py"
+old = "if ended:\n        total"
+new = "if True:\n        total"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR232"
+why = "T13: ENDED heading counts employers as postings"
+file = "vedetta/digest/render.py"
+old = "total = sum(row[\"count\"] for row in ended)"
+new = "total = len(ended)"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_closed_since_last_run_counts_close_missing_alone",
+]
+
+[[mutant]]
+id = "NR233"
+why = "T13: ENDED heading counts postings as employers"
+file = "vedetta/digest/render.py"
+old = "{_plural(len(ended), 'employer')}"
+new = "{_plural(total, 'employer')}"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_closed_since_last_run_counts_close_missing_alone",
+]
+
+[[mutant]]
+id = "NR234"
+why = "T13: ENDED names only the first triaged posting"
+file = "vedetta/digest/render.py"
+old = "for item in row[\"triaged\"]:"
+new = "for item in row[\"triaged\"][:1]:"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR235"
+why = "T13: RESTORED shown when nothing was restored"
+file = "vedetta/digest/render.py"
+old = "if restored:\n        total"
+new = "if True:\n        total"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_with_no_restore_before_it",
+]
+
+[[mutant]]
+id = "NR236"
+why = "T13: RESTORED heading counts employers as postings"
+file = "vedetta/digest/render.py"
+old = "total = sum(row[\"restored\"] for row in restored)"
+new = "total = len(restored)"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR237"
+why = "T13: RESTORED heading counts postings as employers"
+file = "vedetta/digest/render.py"
+old = "{_plural(len(restored), 'employer')}"
+new = "{_plural(total, 'employer')}"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR238"
+why = "T13: RESTORED, a closed-again count of 0 read as unknown"
+file = "vedetta/digest/render.py"
+old = "row[\"closed_again\"] is None"
+new = "not row[\"closed_again\"]"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR239"
+why = "T13: RESTORED, the closed-again clause always left out"
+file = "vedetta/digest/render.py"
+old = "row[\"closed_again\"] is None"
+new = "True"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR240"
+why = "T13: HELD shown in every state but held"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"state\") == \"held\":\n        lines.append"
+new = "if rule.get(\"state\") != \"held\":\n        lines.append"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+]
+
+[[mutant]]
+id = "NR241"
+why = "T13: HELD lists the employers that are not due too"
+file = "vedetta/digest/render.py"
+old = "if row[\"due\"]:"
+new = "if True:"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR242"
+why = "T13: HELD heading gives the total without a route, not the held total"
+file = "vedetta/digest/render.py"
+old = "{_plural(rule['held_total'], 'posting')}"
+new = "{_plural(rule['without_route'], 'posting')}"
+kills = [
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR243"
+why = "T13: HELD heading with a fixed 750, not the report's limit"
+file = "vedetta/digest/render.py"
+old = "than the limit of {rule['limit']}"
+new = "than the limit of 750"
+kills = [
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR244"
+why = "T13: TO BE ENDED shown with nothing pending"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"pending\"):"
+new = "if True:"
+kills = [
+    "tests/test_no_route.py::test_t13_a_report_without_the_rule_or_with_nothing_to_say_renders_as_before",
+]
+
+[[mutant]]
+id = "NR245"
+why = "T13: TO BE ENDED left out of a held run"
+file = "vedetta/digest/render.py"
+old = "if rule.get(\"pending\"):"
+new = "if rule.get(\"pending\") and rule.get(\"state\") != \"held\":"
+kills = [
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR246"
+why = "T13: ENDED sentence with a fixed 28, not the report's wait"
+file = "vedetta/digest/render.py"
+old = "listed in TO BE ENDED on {rule['wait_days']} run days"
+new = "listed in TO BE ENDED on 28 run days"
+kills = [
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+]
+
+[[mutant]]
+id = "NR247"
+why = "T13: TO BE ENDED heading with a fixed 28, not the report's wait"
+file = "vedetta/digest/render.py"
+old = "ended after {rule['wait_days']} run"
+new = "ended after 28 run"
+kills = [
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+]
+
+[[mutant]]
+id = "NR248"
+why = "T13: TO BE ENDED row with a fixed 28, not the report's wait"
+file = "vedetta/digest/render.py"
+old = "run day')} of {rule['wait_days']}"
+new = "run day')} of 28"
+kills = [
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+]
+
+[[mutant]]
+id = "NR249"
+why = "T13: TO BE ENDED row gives the open count as the days listed"
+file = "vedetta/digest/render.py"
+old = "_plural(row['d'], 'run day')"
+new = "_plural(row['open_count'], 'run day')"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR250"
+why = "T13: plural from 1, so one posting reads postings"
+file = "vedetta/digest/render.py"
+old = "{'s' if n > 1 else ''}"
+new = "{'s' if n >= 1 else ''}"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+]
+
+[[mutant]]
+id = "NR251"
+why = "T13: plural from 3, so two postings read posting"
+file = "vedetta/digest/render.py"
+old = "{'s' if n > 1 else ''}"
+new = "{'s' if n > 2 else ''}"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_a_held_run_lists_the_due_employers_and_reads_28_of_28",
+]
+
+[[mutant]]
+id = "NR252"
+why = "T13: a missing date printed as None"
+file = "vedetta/digest/render.py"
+old = "return value or \"never\""
+new = "return value"
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+]
+
+[[mutant]]
+id = "NR253"
+why = "T13: every date printed as never"
+file = "vedetta/digest/render.py"
+old = "return value or \"never\""
+new = "return \"never\""
+kills = [
+    "tests/test_no_route.py::test_t13_ended_restored_and_to_be_ended_blocks_line_by_line",
+    "tests/test_no_route.py::test_t13_one_posting_of_one_employer_is_singular",
+    "tests/test_no_route.py::test_t13_the_constants_are_read_from_the_report",
+]
+
+[[mutant]]
+id = "NR254"
+why = "T13: the failed block's error left out"
+file = "vedetta/digest/render.py"
+old = "step: {rule['error']}"
+new = "step:"
+kills = [
+    "tests/test_no_route.py::test_t13_a_failed_restore_step_says_the_rule_did_nothing",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_says_the_restore_before_it_stays",
+    "tests/test_no_route.py::test_t13_a_failed_end_step_with_no_restore_before_it",
+]
+
+[[mutant]]
+id = "NR255"
+why = "T13: a pending employer never polled printed as last polled None"
+file = "vedetta/digest/render.py"
+old = "f\" {_date(row['last_polled'])} - listed on\""
+new = "f\" {row['last_polled']} - listed on\""
+kills = [
+    "tests/test_no_route.py::test_t13_a_pending_employer_never_polled_reads_last_polled_never",
+]
