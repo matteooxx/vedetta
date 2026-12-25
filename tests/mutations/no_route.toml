@@ -2771,3 +2771,398 @@ new = "f\" {row['last_polled']} - listed on\""
 kills = [
     "tests/test_no_route.py::test_t13_a_pending_employer_never_polled_reads_last_polled_never",
 ]
+
+[[mutant]]
+id = "NR256"
+why = "T9, T14: the rebuilt digest carries no no-route answer"
+file = "vedetta/digest/rebuild.py"
+old = "\"no_route\": noroute.for_run(conn, run_id)"
+new = "\"no_route\": {}"
+kills = [
+    "tests/test_no_route.py::test_t9_a_crash_after_the_end_step_leaves_the_endings_committed",
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+    "tests/test_no_route.py::test_t14_a_rebuilt_pending_run_shows_the_same_d_of_28_after_the_route_came_back",
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR257"
+why = "T14: d counted from the employer's anchor now, not the one stored on that run's notice"
+file = "vedetta/noroute.py"
+old = "anchor = notice[\"anchor_run\"]"
+new = "anchor = _anchor(conn, notice[\"employer_id\"])"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_pending_run_shows_the_same_d_of_28_after_the_route_came_back",
+]
+
+[[mutant]]
+id = "NR258"
+why = "T14: last_polled counts a poll later than the run"
+file = "vedetta/noroute.py"
+old = "AND sp.run_id <= ?"
+new = "AND sp.run_id <= ? + 1000000"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+    "tests/test_no_route.py::test_t14_a_rebuilt_pending_run_shows_the_same_d_of_28_after_the_route_came_back",
+]
+
+[[mutant]]
+id = "NR259"
+why = "T14: last_seen counts a last_seen_run later than the run"
+file = "vedetta/noroute.py"
+old = "AND p.last_seen_run <= ?))"
+new = "AND p.last_seen_run <= ? + 1000000))"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+]
+
+[[mutant]]
+id = "NR260"
+why = "T14: last_seen counts a sighting later than the run"
+file = "vedetta/noroute.py"
+old = "AND g.run_id <= ?"
+new = "AND g.run_id <= ? + 1000000"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+]
+
+[[mutant]]
+id = "NR261"
+why = "T14: last_seen read without the sightings, from last_seen_run alone"
+file = "vedetta/noroute.py"
+old = "SELECT g.run_id AS seen FROM sighting g"
+new = "SELECT NULL AS seen FROM sighting g"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+]
+
+[[mutant]]
+id = "NR262"
+why = "T14: last_seen read from the sightings alone"
+file = "vedetta/noroute.py"
+old = "SELECT p.last_seen_run FROM posting p"
+new = "SELECT NULL FROM posting p"
+kills = [
+    "tests/test_no_route.py::test_t9_a_crash_after_the_end_step_leaves_the_endings_committed",
+    "tests/test_no_route.py::test_for_run_of_employers_never_polled_reads_last_polled_none",
+]
+
+[[mutant]]
+id = "NR263"
+why = "T14: the events of the run read whatever their kind"
+file = "vedetta/noroute.py"
+old = "  AND ev.kind = :kind"
+new = "  AND :kind = :kind"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR264"
+why = "T14: the events read whatever their run"
+file = "vedetta/noroute.py"
+old = "WHERE ev.run_id = :run"
+new = "WHERE ev.run_id = ev.run_id"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR265"
+why = "T14: the notices read whatever their run"
+file = "vedetta/noroute.py"
+old = "WHERE n.run_id = :run"
+new = "WHERE n.run_id = n.run_id"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_pending_run_shows_the_same_d_of_28_after_the_route_came_back",
+    "tests/test_no_route.py::test_for_run_of_a_held_run_is_held",
+]
+
+[[mutant]]
+id = "NR266"
+why = "T14: the restored rows read from the ended events"
+file = "vedetta/noroute.py"
+old = "for row in _events_of_run(conn, run_id, \"restored\")]"
+new = "for row in _events_of_run(conn, run_id, \"ended\")]"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR267"
+why = "T14: the ended rows read from the restored events"
+file = "vedetta/noroute.py"
+old = "for row in _events_of_run(conn, run_id, \"ended\")]"
+new = "for row in _events_of_run(conn, run_id, \"restored\")]"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR268"
+why = "T14: ended rows in id order, not name order"
+file = "vedetta/noroute.py"
+old = "ORDER BY e.display_name, ev.employer_id, ev.posting_id"
+new = "ORDER BY ev.employer_id, ev.posting_id"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR269"
+why = "T14: pending rows in reverse id order, not name order"
+file = "vedetta/noroute.py"
+old = "ORDER BY e.display_name, n.employer_id\"\"\""
+new = "ORDER BY n.employer_id DESC\"\"\""
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_held_run_is_held",
+]
+
+[[mutant]]
+id = "NR270"
+why = "T14: each ended row counts one posting"
+file = "vedetta/noroute.py"
+old = "\"count\": len(ids)"
+new = "\"count\": 1"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+]
+
+[[mutant]]
+id = "NR271"
+why = "T14: each restored row counts one posting"
+file = "vedetta/noroute.py"
+old = "\"restored\": len(row[\"posting_ids\"])"
+new = "\"restored\": 1"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR272"
+why = "T14: closed_again not read, always 0"
+file = "vedetta/noroute.py"
+old = "values[\"restored\"] = _closed_again(conn, run_id, restored)"
+new = "values[\"restored\"] = [{**row, \"closed_again\": 0} for row in restored]"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+]
+
+[[mutant]]
+id = "NR273"
+why = "T14: every triaged posting of the employer named, not only those the run ended"
+file = "vedetta/noroute.py"
+old = "WHERE t.posting_id IN ({marks}) ORDER BY p.id"
+new = "WHERE p.employer_id IN (SELECT employer_id FROM posting WHERE id IN ({marks})) ORDER BY p.id"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+]
+
+[[mutant]]
+id = "NR274"
+why = "T14: an ended row's last_polled not read"
+file = "vedetta/noroute.py"
+old = "\"last_polled\": _last_polled_by(conn, row[\"employer_id\"], run_id),"
+new = "\"last_polled\": None,"
+kills = [
+    "tests/test_no_route.py::test_t9_a_crash_after_the_end_step_leaves_the_endings_committed",
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+]
+
+[[mutant]]
+id = "NR275"
+why = "T14: a pending row's last_polled not read"
+file = "vedetta/noroute.py"
+old = "\"last_polled\": _last_polled_by(conn, notice[\"employer_id\"], run_id)}"
+new = "\"last_polled\": None}"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_pending_run_shows_the_same_d_of_28_after_the_route_came_back",
+]
+
+[[mutant]]
+id = "NR276"
+why = "T14: a rebuilt answer says acted, not rebuilt"
+file = "vedetta/noroute.py"
+old = "values = {\"state\": \"rebuilt\","
+new = "values = {\"state\": \"acted\","
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block",
+    "tests/test_no_route.py::test_for_run_of_a_run_that_ended_listed_and_restored_nothing",
+]
+
+[[mutant]]
+id = "NR277"
+why = "T14: a rebuilt answer gives a without_route total"
+file = "vedetta/noroute.py"
+old = "\"without_route\": None, \"limit\": LIMIT, \"wait_days\": WAIT_DAYS,"
+new = "\"without_route\": 0, \"limit\": LIMIT, \"wait_days\": WAIT_DAYS,"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+    "tests/test_no_route.py::test_for_run_of_a_run_that_ended_listed_and_restored_nothing",
+]
+
+[[mutant]]
+id = "NR278"
+why = "T14: d not capped at the wait"
+file = "vedetta/noroute.py"
+old = "\"d\": min(before + (0 if dated else 1), WAIT_DAYS)"
+new = "\"d\": before + (0 if dated else 1)"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_held_run_is_held",
+]
+
+[[mutant]]
+id = "NR279"
+why = "T14: d adds the run's date even when it is already counted"
+file = "vedetta/noroute.py"
+old = "(0 if dated else 1)"
+new = "(1)"
+kills = [
+    "tests/test_no_route.py::test_for_run_counts_a_date_already_noticed_that_day_once",
+]
+
+[[mutant]]
+id = "NR280"
+why = "T14: the run's date read from the next run"
+file = "vedetta/noroute.py"
+old = "\"SELECT (SELECT substr(started_at, 1, 10) FROM run WHERE id = ?)\""
+new = "\"SELECT (SELECT substr(started_at, 1, 10) FROM run WHERE id = ? + 1)\""
+kills = [
+    "tests/test_no_route.py::test_for_run_counts_a_date_already_noticed_that_day_once",
+]
+
+[[mutant]]
+id = "NR281"
+why = "T14: due only past the wait in a rebuilt answer"
+file = "vedetta/noroute.py"
+old = "\"due\": before >= WAIT_DAYS,"
+new = "\"due\": before > WAIT_DAYS,"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_held_run_is_held",
+]
+
+[[mutant]]
+id = "NR282"
+why = "T14: a held run never read back as held"
+file = "vedetta/noroute.py"
+old = "if any(row[\"due\"] for row in pending):"
+new = "if False:"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_held_run_is_held",
+]
+
+[[mutant]]
+id = "NR283"
+why = "T14: a held run read back as rebuilt"
+file = "vedetta/noroute.py"
+old = "values.update(state=\"held\","
+new = "values.update(state=\"rebuilt\","
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_held_run_is_held",
+]
+
+[[mutant]]
+id = "NR284"
+why = "T14: held_total counts the postings of every listed employer, not only the due ones"
+file = "vedetta/noroute.py"
+old = "held_total=sum(row[\"open_count\"] for row in pending if row[\"due\"])"
+new = "held_total=sum(row[\"open_count\"] for row in pending)"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_held_run_is_held",
+]
+
+[[mutant]]
+id = "NR285"
+why = "T14: no absent-table guard in for_run"
+file = "vedetta/noroute.py"
+old = "if not (_has_table(conn, \"no_route_event\") and _has_table(conn, \"no_route_notice\")):"
+new = "if False:"
+kills = [
+    "tests/test_no_route.py::test_for_run_without_the_tables_answers_the_empty_shape[dropped0]",
+    "tests/test_no_route.py::test_for_run_without_the_tables_answers_the_empty_shape[dropped1]",
+    "tests/test_no_route.py::test_for_run_without_the_tables_answers_the_empty_shape[dropped2]",
+]
+
+[[mutant]]
+id = "NR286"
+why = "T14: the guard in for_run forgets the notice table"
+file = "vedetta/noroute.py"
+old = "and _has_table(conn, \"no_route_notice\")):"
+new = "):"
+kills = [
+    "tests/test_no_route.py::test_for_run_without_the_tables_answers_the_empty_shape[dropped2]",
+]
+
+[[mutant]]
+id = "NR287"
+why = "T14: the guard in for_run forgets the event table"
+file = "vedetta/noroute.py"
+old = "if not (_has_table(conn, \"no_route_event\") and "
+new = "if not ("
+kills = [
+    "tests/test_no_route.py::test_for_run_without_the_tables_answers_the_empty_shape[dropped1]",
+]
+
+[[mutant]]
+id = "NR288"
+why = "T14: a rebuilt row says route back whatever its events say"
+file = "vedetta/noroute.py"
+old = "\"why\": event[\"why\"], \"posting_ids\": []})"
+new = "\"why\": \"route back\", \"posting_ids\": []})"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_run_with_the_switch_off_reads_back_why_it_restored",
+]
+
+[[mutant]]
+id = "NR289"
+why = "T14: a rebuilt pending row finds its date already counted from the employer's anchor now, not the one on its notice"
+file = "vedetta/noroute.py"
+old = "\"anchor_run\": anchor},"
+new = "\"anchor_run\": _anchor(conn, notice[\"employer_id\"])},"
+kills = [
+    "tests/test_no_route.py::test_for_run_counts_a_date_already_noticed_from_its_own_anchor_after_a_later_poll",
+]
+
+[[mutant]]
+id = "NR290"
+why = "T14: a rebuilt pending row is due when it shows 28 of 28, so 27 dates on a new date reads as held"
+file = "vedetta/noroute.py"
+old = "\"due\": before >= WAIT_DAYS,"
+new = "\"due\": min(before + (0 if dated else 1), WAIT_DAYS) >= WAIT_DAYS,"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_run_that_listed_27_dates_on_a_new_date_is_not_held",
+]
+
+[[mutant]]
+id = "NR291"
+why = "T14: a rebuilt pending row counts the employer's open postings now, not the count on its notice"
+file = "vedetta/noroute.py"
+old = "n.open_count AS open_count"
+new = "(SELECT count(*) FROM posting p WHERE p.employer_id = n.employer_id AND p.closed_run IS NULL) AS open_count"
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_pending_run_shows_the_same_d_of_28_after_the_route_came_back",
+]
+
+[[mutant]]
+id = "NR292"
+why = "T14: the triaged postings of a rebuilt ended row in reverse id order"
+file = "vedetta/noroute.py"
+old = "WHERE t.posting_id IN ({marks}) ORDER BY p.id\"\"\""
+new = "WHERE t.posting_id IN ({marks}) ORDER BY p.id DESC\"\"\""
+kills = [
+    "tests/test_no_route.py::test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block",
+]
+
+[[mutant]]
+id = "NR293"
+why = "T14: no guard for an ended posting seen by no run up to its ending"
+file = "vedetta/noroute.py"
+old = "\"last_seen\": last_seen[0] if last_seen else None,"
+new = "\"last_seen\": last_seen[0],"
+kills = [
+    "tests/test_no_route.py::test_for_run_of_a_posting_seen_by_no_run_up_to_its_ending_reads_last_seen_none",
+]

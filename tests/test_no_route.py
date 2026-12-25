@@ -19,7 +19,7 @@ from vedetta import noroute
 from vedetta import run as run_mod
 from vedetta import runlock
 from vedetta.adapters.base import AdapterError, RawPosting
-from vedetta.digest import render
+from vedetta.digest import rebuild, render
 
 # {table: (columns in order, primary key columns in order)}.
 NO_ROUTE_TABLES = {
@@ -1910,7 +1910,8 @@ def test_t9_a_lost_lock_stops_the_run_before_the_end_step(conn, tmp_path, monkey
 def test_t9_a_crash_after_the_end_step_leaves_the_endings_committed(conn, tmp_path,
                                                                     monkeypatch):
     """The place tree's rebuild, after the end step, raises: the run is never
-    finished, and the endings, their events and the notices stay committed."""
+    finished, and the endings, their events and the notices stay committed. The
+    digest rebuilt for that run carries the ENDED and TO BE ENDED blocks."""
     ids, anchor = _waiting(conn, {"a": (2, 28), "w": (1, 5)})
 
     def crash(connection):
@@ -1928,6 +1929,28 @@ def test_t9_a_crash_after_the_end_step_leaves_the_endings_committed(conn, tmp_pa
     assert _events_of(conn, run_id) == [("ended", posting)
                                         for posting in _postings_of(conn, ids["a"])]
     assert _notices_of(conn, run_id) == [(run_id, ids["w"], anchor, 1)]
+
+    # The recovery is a rebuilt digest of that run (`vedetta digest --run N`): it says
+    # what the end step did, from the events and notices it committed.
+    lines = render.render_text(rebuild.report_for(conn, _config(tmp_path), run_id)
+                               ).splitlines()
+    _at(lines, [
+        "ENDED, NOT CLOSED: 2 postings of 1 employer with no route to poll",
+        FOOTER,
+        f"  Employer a: 2 ended - last seen {_day(0)}, last polled {_day(0)} - "
+        f"{WHY_ENDED}",
+        "  Not in CLOSED SINCE LAST RUN: the employer did not withdraw these; they were",
+        "  listed in TO BE ENDED on 28 run days since the last poll.",
+        "  To bring them back: give the employer an enabled, verified source, or set",
+        "  no_route.enabled: false. The next run restores them.",
+        "",
+    ], then="SOURCE HEALTH")
+    _at(lines, [
+        "TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+        f"  Employer w: 1 open posting, last polled {_day(0)} - listed on 6 run days "
+        "of 28",
+        "",
+    ], then=FOOTER)
 
 
 def test_t10_a_route_back_is_reopened_before_its_poll(conn, tmp_path, monkeypatch):
@@ -2571,3 +2594,376 @@ def test_t13_the_subject_bits_follow_the_source_bits_in_their_order():
     assert render.subject(_digest(held)) == (
         "Vedetta: nothing new, 1 restored, no-route limit: nothing ended, "
         "900 postings without a route")
+
+
+# --- the rebuilt digest: noroute.for_run ----------------------------------------------
+#
+# A rebuilt digest (`vedetta digest --run N`) reads what the rule did in run N back from
+# that run's events and notices: the same ENDED, RESTORED, HELD and TO BE ENDED blocks
+# as the run's own digest, after the postings have been restored and the route has
+# come back since.
+
+def _rebuilt(conn, tmp_path, run_id: int) -> dict:
+    return rebuild.report_for(conn, _config(tmp_path), run_id)
+
+
+def _block(lines: list[str], heading: str) -> list[str]:
+    """The block of `lines` whose first line starts with `heading`, up to and with its
+    blank line."""
+    starts = [i for i, line in enumerate(lines) if line.startswith(heading)]
+    assert len(starts) == 1, (heading, lines)
+    end = lines.index("", starts[0])
+    return lines[starts[0]:end + 1]
+
+
+def _ending_then_back(conn, tmp_path, monkeypatch):
+    """Three employers, each polled for the last time in one run on DAY0 (the anchor)
+    and then switched off: `b` (made first, so that the name order is not the id
+    order) and `a`, listed on 28 dates since, and `w`, listed on 5. `b` holds Chef and
+    Baker, both triaged, and a triaged posting closed by the ordinary rule before.
+    The first scheduled run ends `a` and `b` and lists `w` with its 2 open postings.
+    Then all three routes come back, and the second run restores `a` and `b`: `a`'s
+    route serves only Welder (Nurse is closed again), `b`'s serves both of its
+    postings, `w`'s only Driver (Cook is closed, so `w` holds 1 open posting now).
+    Returns ({key: employer_id}, first run, its report, second run, its report)."""
+    _other_postings(conn, _run(conn, 0, hour=3))
+    anchor = _run(conn, 0)
+    ids, served = {}, {}
+    for key, titles in (("b", ["Chef", "Baker", "Closed"]), ("a", ["Welder", "Nurse"]),
+                        ("w", ["Driver", "Cook"])):
+        employer, source, keys = _routed(
+            conn, key, f"nr{key}", [(title, "Cork") for title in titles], anchor)
+        _poll(conn, anchor, source)
+        conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (source,))
+        conn.commit()
+        ids[key] = employer
+        served[key] = [RawPosting(platform_key=k, title=t, location="Cork")
+                       for k, t in zip(keys, titles)]
+    closed = _postings_of(conn, ids["b"])[2]
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?", (anchor, closed))
+    for posting, stage in ((_postings_of(conn, ids["b"])[0], "interviewing"),
+                           (_postings_of(conn, ids["b"])[1], "applied"),
+                           (closed, "rejected")):
+        conn.execute("INSERT INTO triage (posting_id, state, decided_at) VALUES (?,?,?)",
+                     (posting, stage, "2026-09-02T09:00:00Z"))
+    conn.commit()
+    for day in range(1, 29):
+        run_id = _run(conn, day)
+        for key in ("a", "b") if day > 5 else ("a", "b", "w"):
+            _notice(conn, run_id, ids[key], anchor)
+
+    first, first_report = _scheduled(conn, tmp_path)
+    assert first_report["no_route"]["state"] == "acted"
+    assert [r["employer_id"] for r in first_report["no_route"]["ended"]] == [
+        ids["a"], ids["b"]]
+
+    conn.execute("UPDATE source SET enabled = 1")
+    conn.commit()
+    for key, items in (("a", served["a"][:1]), ("b", served["b"][:2]),
+                       ("w", served["w"][:1])):
+        monkeypatch.setitem(run_mod.ADAPTERS, f"nr{key}", _adapter(f"nr{key}", items))
+    second, second_report = _scheduled(conn, tmp_path)
+    assert [(r["employer_id"], r["closed_again"])
+            for r in second_report["no_route"]["restored"]] == [(ids["a"], 1),
+                                                                (ids["b"], 0)]
+    return ids, first, first_report, second, second_report
+
+
+def test_t14_a_rebuilt_digest_of_the_ending_run_carries_the_same_ended_block(
+        conn, tmp_path, monkeypatch):
+    """After the postings were restored and re-sighted by the route that came back,
+    the digest rebuilt for the ending run says what that run's own digest said: the
+    same `ended` rows (each employer's last sighting and last poll as they stood then,
+    the triaged postings it ended in id order and not the one closed before) and the
+    same ENDED block, and no RESTORED block."""
+    ids, first, live, _second, _later = _ending_then_back(conn, tmp_path, monkeypatch)
+
+    report = _rebuilt(conn, tmp_path, first)
+
+    assert report["no_route"] == {**live["no_route"], "state": "rebuilt",
+                                  "without_route": None}
+    lines = render.render_text(report).splitlines()
+    assert _block(lines, "ENDED, NOT CLOSED") == [
+        "ENDED, NOT CLOSED: 4 postings of 2 employers with no route to poll",
+        FOOTER,
+        f"  Employer a: 2 ended - last seen {_day(0)}, last polled {_day(0)} - "
+        f"{WHY_ENDED}",
+        f"  Employer b: 2 ended - last seen {_day(0)}, last polled {_day(0)} - "
+        f"{WHY_ENDED}",
+        "      triaged: Chef (interviewing)",
+        "      triaged: Baker (applied)",
+        "  Not in CLOSED SINCE LAST RUN: the employer did not withdraw these; they were",
+        "  listed in TO BE ENDED on 28 run days since the last poll.",
+        "  To bring them back: give the employer an enabled, verified source, or set",
+        "  no_route.enabled: false. The next run restores them.",
+        "",
+    ]
+    assert _block(lines, "ENDED, NOT CLOSED") == _block(
+        render.render_text(live).splitlines(), "ENDED, NOT CLOSED")
+    assert not any(line.startswith(("RESTORED", "HELD")) for line in lines)
+    assert "4 ended (no route)" in render.subject(report)
+
+
+def test_t14_a_rebuilt_pending_run_shows_the_same_d_of_28_after_the_route_came_back(
+        conn, tmp_path, monkeypatch):
+    """`w`'s route came back and was polled in the second run, which moved its anchor
+    past every notice and closed one of its two postings. The digest rebuilt for the
+    first run still lists it as that run's own digest did: 2 open postings (the count
+    on its notice, not the one open now), "listed on 6 run days of 28", last polled
+    on DAY0."""
+    ids, first, live, _second, _later = _ending_then_back(conn, tmp_path, monkeypatch)
+    assert noroute._anchor(conn, ids["w"]) > first
+    assert conn.execute("SELECT count(*) FROM posting WHERE employer_id = ?"
+                        " AND closed_run IS NULL", (ids["w"],)).fetchone()[0] == 1
+
+    report = _rebuilt(conn, tmp_path, first)
+
+    assert report["no_route"]["pending"] == [
+        _report_pending(ids["w"], "w", 2, 6, False)]
+    block = _block(render.render_text(report).splitlines(), "TO BE ENDED")
+    assert block == [
+        "TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+        f"  Employer w: 2 open postings, last polled {_day(0)} - listed on 6 run days "
+        "of 28",
+        "",
+    ]
+    assert block == _block(render.render_text(live).splitlines(), "TO BE ENDED")
+
+
+def test_t14_a_rebuilt_digest_of_the_restoring_run_carries_its_restored_block(
+        conn, tmp_path, monkeypatch):
+    """The second run restored `a` and `b`: its rebuilt digest has the same restored
+    rows, each with its own `closed_again`, the same RESTORED block, and neither ENDED
+    nor TO BE ENDED."""
+    _ids, _first, _earlier, second, live = _ending_then_back(conn, tmp_path, monkeypatch)
+
+    report = _rebuilt(conn, tmp_path, second)
+
+    assert report["no_route"] == {**live["no_route"], "state": "rebuilt",
+                                  "without_route": None}
+    lines = render.render_text(report).splitlines()
+    assert _block(lines, "RESTORED") == [
+        "RESTORED: 4 postings of 2 employers, no longer ended by the no-route rule",
+        "  Employer a: 2 restored - route back; 1 closed again by this run's poll",
+        "  Employer b: 2 restored - route back; 0 closed again by this run's poll",
+        "",
+    ]
+    assert _block(lines, "RESTORED") == _block(render.render_text(live).splitlines(),
+                                                "RESTORED")
+    assert not any(line.startswith(("ENDED", "HELD", "TO BE ENDED")) for line in lines)
+
+
+def test_for_run_of_a_held_run_is_held(conn, monkeypatch):
+    """The held run of T8, read back once finished: the due employers it listed make
+    it `held`, with the same rows and total as the run's own answer, and its HELD
+    block."""
+    monkeypatch.setattr(noroute, "LIMIT", 5)
+    _waiting(conn, {"a": (3, 28), "b": (3, 30), "w": (2, 5)})
+    this_run = _run(conn, 40, state="running")
+    live = _close(conn, this_run)
+    assert live["state"] == "held"
+    _finish(conn, this_run)
+
+    answer = noroute.for_run(conn, this_run)
+
+    assert tuple(answer) == noroute.REPORT_KEYS
+    assert answer == {**live, "without_route": None}
+    assert [(r["d"], r["due"]) for r in answer["pending"]] == [
+        (28, True), (28, True), (6, False)]
+    assert answer["held_total"] == 6
+    assert _block(_lines(_digest(answer)), "HELD") == _block(_lines(_digest(live)),
+                                                             "HELD")
+
+
+def test_for_run_counts_a_date_already_noticed_that_day_once(conn):
+    """Three scheduled runs on one new date after 3 noticed dates: each read back shows
+    "listed on 4 run days", as each showed when it ran: the later two find their date
+    already counted."""
+    ids, _anchor = _waiting(conn, {"a": (2, 3)})
+    lives = []
+    for hour in (5, 11, 17):
+        run_id = _run(conn, 4, hour=hour, state="running")
+        lives.append((run_id, _close(conn, run_id)))
+        _finish(conn, run_id)
+
+    for run_id, live in lives:
+        answer = noroute.for_run(conn, run_id)
+        assert answer == {**live, "state": "rebuilt", "without_route": None}
+        assert [(r["employer_id"], r["d"]) for r in answer["pending"]] == [(ids["a"], 4)]
+
+
+def test_for_run_counts_a_date_already_noticed_from_its_own_anchor_after_a_later_poll(
+        conn):
+    """Two scheduled runs on one new date after 3 noticed dates, then a poll of the
+    employer's source in a later run, which moves its anchor past every notice. The
+    second run, read back, still finds its date already counted from the anchor on its
+    own notice: "listed on 4 run days", as it showed when it ran, not 5."""
+    ids, anchor = _waiting(conn, {"a": (1, 3), "b": (1, 3)})
+    lives = []
+    for hour in (5, 11):
+        run_id = _run(conn, 4, hour=hour, state="running")
+        lives.append((run_id, _close(conn, run_id)))
+        _finish(conn, run_id)
+    later = _run(conn, 5)
+    for employer in ids.values():
+        source = conn.execute("SELECT id FROM source WHERE employer_id = ?",
+                              (employer,)).fetchone()[0]
+        _poll(conn, later, source)
+    second, live = lives[1]
+    assert noroute._anchor(conn, ids["a"]) == later > second > anchor
+
+    answer = noroute.for_run(conn, second)
+
+    assert answer == {**live, "state": "rebuilt", "without_route": None}
+    assert [(r["employer_id"], r["d"], r["due"]) for r in answer["pending"]] == [
+        (ids["a"], 4, False), (ids["b"], 4, False)]
+
+
+def test_for_run_of_a_run_that_listed_27_dates_on_a_new_date_is_not_held(conn):
+    """27 noticed dates behind a scheduled run on a new date: the run listed the
+    employer as "28 of 28" and did not end it (27 is not due). Read back, the row has
+    d 28 and due False, the state is `rebuilt`, not `held`, and the digest has no HELD
+    block."""
+    ids, _anchor = _waiting(conn, {"a": (2, 27), "w": (1, 5)})
+    this_run = _run(conn, 28, state="running")
+    live = _close(conn, this_run)
+    assert live["state"] == "acted" and live["ended"] == []
+    _finish(conn, this_run)
+
+    answer = noroute.for_run(conn, this_run)
+
+    assert answer == {**live, "state": "rebuilt", "without_route": None}
+    assert [(r["employer_id"], r["d"], r["due"]) for r in answer["pending"]] == [
+        (ids["a"], 28, False), (ids["w"], 6, False)]
+    assert answer["held_total"] == 0
+    lines = _lines(_digest(answer))
+    assert not any(line.startswith("HELD") for line in lines)
+    assert _block(lines, "TO BE ENDED") == [
+        "TO BE ENDED - no route to poll; ended after 28 run days of notice:",
+        f"  Employer a: 2 open postings, last polled {_day(0)} - listed on 28 run days "
+        "of 28",
+        f"  Employer w: 1 open posting, last polled {_day(0)} - listed on 6 run days "
+        "of 28",
+        "",
+    ]
+
+
+def test_for_run_of_a_posting_seen_by_no_run_up_to_its_ending_reads_last_seen_none(
+        conn, tmp_path):
+    """A posting older than the sighting rows, ended by the rule, then seen again by a
+    later run, which moved its `last_seen_run` past the ending: no sighting and no
+    `last_seen_run` at or before the ending run. Read back, its `last_seen` is None
+    and the rebuilt digest says "last seen never"; the other ended employer keeps its
+    date."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    unseen = _employer(conn, "u")
+    dated = _employer(conn, "v")
+    resighted = _ended_by_rule(conn, unseen, seen, ended_run, "Chef")
+    _ended_by_rule(conn, dated, seen, ended_run, "Baker")
+    later = _run(conn, 31)
+    source = _source(conn, unseen)
+    conn.execute(
+        """INSERT INTO sighting (run_id, source_id, posting_id, platform_key,
+                                 content_hash) VALUES (?,?,?,?,?)""",
+        (later, source, resighted, "u-0", "0" * 32))
+    conn.execute("UPDATE posting SET last_seen_run = ? WHERE id = ?", (later, resighted))
+    conn.commit()
+
+    answer = noroute.for_run(conn, ended_run)
+
+    assert [(r["employer_id"], r["last_seen"]) for r in answer["ended"]] == [
+        (unseen, None), (dated, _day(0))]
+    lines = render.render_text(_rebuilt(conn, tmp_path, ended_run)).splitlines()
+    assert f"  Employer u: 1 ended - last seen never, last polled never - {WHY_ENDED}" \
+        in lines
+    assert f"  Employer v: 1 ended - last seen {_day(0)}, last polled never - " \
+        f"{WHY_ENDED}" in lines
+
+
+def test_for_run_of_employers_never_polled_reads_last_polled_none(conn):
+    """Two employers none of whose sources was ever polled: one ended, one listed.
+    Read back, both have `last_polled` None, as the run's own answer had, and the
+    ended one keeps the date of the last run that saw its postings."""
+    seen = _run(conn, 0)
+    ended = _employer(conn, "e")
+    listed = _employer(conn, "l")
+    for employer in (ended, listed):
+        _posting(conn, employer, seen)
+    for day in range(1, 29):
+        run_id = _run(conn, day)
+        _notice(conn, run_id, ended, seen)
+        if day <= 2:
+            _notice(conn, run_id, listed, seen)
+    this_run = _run(conn, 40, state="running")
+    live = _close(conn, this_run)
+    _finish(conn, this_run)
+
+    answer = noroute.for_run(conn, this_run)
+
+    assert answer == {**live, "state": "rebuilt", "without_route": None}
+    assert [(r["employer_id"], r["last_seen"], r["last_polled"])
+            for r in answer["ended"]] == [(ended, _day(0), None)]
+    assert [(r["employer_id"], r["last_polled"], r["d"]) for r in answer["pending"]] == [
+        (listed, None, 3)]
+
+
+def test_for_run_of_a_run_that_ended_listed_and_restored_nothing(conn):
+    """A run with no event and no notice of its own, beside runs that have both: the
+    shape of the answer, with empty lists."""
+    _waiting(conn, {"a": (1, 28), "w": (1, 3)})
+    acting = _run(conn, 40, state="running")
+    _close(conn, acting)
+    _finish(conn, acting)
+    quiet = _run(conn, 41)
+
+    assert noroute.for_run(conn, quiet) == {
+        "state": "rebuilt", "ended": [], "restored": [], "pending": [], "held_total": 0,
+        "without_route": None, "limit": 750, "wait_days": 28, "failed_step": None,
+        "error": None}
+
+
+@pytest.mark.parametrize("dropped", [("no_route_event", "no_route_notice"),
+                                     ("no_route_event",), ("no_route_notice",)])
+def test_for_run_without_the_tables_answers_the_empty_shape(tmp_path, dropped):
+    """A database without the rule's tables, or without one of them, read read-only:
+    no error, and the shape with empty lists."""
+    path = tmp_path / "old.db"
+    writer = db.connect(path)
+    run_id = _run(writer, 0)
+    for table in dropped:
+        writer.execute(f"DROP TABLE {table}")
+    writer.commit()
+    writer.close()
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        answer = noroute.for_run(conn, run_id)
+    finally:
+        conn.close()
+    assert answer == {
+        "state": "rebuilt", "ended": [], "restored": [], "pending": [], "held_total": 0,
+        "without_route": None, "limit": 750, "wait_days": 28, "failed_step": None,
+        "error": None}
+
+
+def test_for_run_of_a_run_with_the_switch_off_reads_back_why_it_restored(conn):
+    """A run with the switch off restored every held row, of two employers: read back,
+    the restored rows say "rule switched off", as the run's own answer did, and
+    nothing is listed."""
+    seen = _run(conn, 0)
+    ended_run = _run(conn, 30)
+    for key in ("y", "x"):
+        employer = _employer(conn, key)
+        for title in ("Chef", "Baker"):
+            _ended_by_rule(conn, employer, seen, ended_run, title)
+    this_run = _run(conn, 31, state="running")
+    restored = noroute.restore(conn, this_run, everything=True)
+    live = _close(conn, this_run, restored=restored, act=False)
+    _finish(conn, this_run)
+
+    answer = noroute.for_run(conn, this_run)
+
+    assert answer == {**live, "state": "rebuilt"}
+    assert [(r["display_name"], r["restored"], r["why"]) for r in answer["restored"]] == [
+        ("Employer x", 2, "rule switched off"), ("Employer y", 2, "rule switched off")]

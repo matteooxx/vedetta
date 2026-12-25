@@ -12,7 +12,8 @@ waiting and whether it is due (`status`), the test for "ended by this rule"
 (`ended_clause`), and the settings switch (`switched_on`). It also holds the two steps
 of a run: the restore step (`restore`), which reopens what the rule still holds once a
 route is back, and the end step (`close_out`), which ends the due employers and writes
-the notices; and the answer of a run whose rule raised (`failed`).
+the notices; the answer of a run whose rule raised (`failed`); and the answer a
+rebuilt digest gives for a past run, read back from its events and notices (`for_run`).
 
 The tables exist only once a writing open (`db.connect`) has run on the database: a
 read-only reader can meet a database without them, so every reader here checks
@@ -404,3 +405,115 @@ def failed(step: str, exc: BaseException, restored: list[dict]) -> dict:
             "pending": [], "held_total": 0, "without_route": None, "limit": LIMIT,
             "wait_days": WAIT_DAYS, "failed_step": step,
             "error": f"{type(exc).__name__}: {exc}"}
+
+
+# The events of one run and one kind, one row per posting, grouped by `for_run`.
+_EVENTS_OF_RUN = """SELECT ev.employer_id AS employer_id, e.display_name AS display_name,
+       ev.posting_id AS posting_id, ev.why AS why
+FROM no_route_event ev JOIN employer e ON e.id = ev.employer_id
+WHERE ev.run_id = :run
+  AND ev.kind = :kind
+ORDER BY e.display_name, ev.employer_id, ev.posting_id"""
+
+# The notices of one run: the employers it listed in TO BE ENDED.
+_NOTICES_OF_RUN = """SELECT n.employer_id AS employer_id, e.display_name AS display_name,
+       n.open_count AS open_count, n.anchor_run AS anchor_run
+FROM no_route_notice n JOIN employer e ON e.id = n.employer_id
+WHERE n.run_id = :run
+ORDER BY e.display_name, n.employer_id"""
+
+# `last_polled` of an employer as it stood at the end of a run: a later poll is not
+# counted. Bound to (employer id, run id).
+_LAST_POLLED_BY = """SELECT max(substr(r.started_at, 1, 10))
+FROM source_poll sp JOIN source s ON s.id = sp.source_id JOIN run r ON r.id = sp.run_id
+WHERE s.employer_id = ?
+  AND sp.run_id <= ?"""
+
+
+def for_run(conn, run_id: int) -> dict:
+    """`report["no_route"]` of run `run_id`, for its rebuilt digest (keys `REPORT_KEYS`).
+
+    `ended` and `restored` are grouped from the run's events and `pending` from the
+    run's notices, each in the order `close_out` gives. `last_seen` and `last_polled`
+    are read as they stood at the end of that run: the latest sighting (or
+    `last_seen_run`) of the ended postings and the latest poll, both no later than
+    the run. `triaged` and `closed_again` are read as the rows stand now.
+
+    The `d` of a pending row counts from the anchor stored on that run's own notice,
+    never from the employer's anchor now: a later poll moves the anchor past the
+    notices, and counting from it would give 0. A notice whose count before the run
+    had reached `WAIT_DAYS` can exist only in a held run (in any other run a due
+    employer is ended and gets no notice), so the state is `held` when there is one,
+    else `rebuilt`. `without_route`, read before the endings, is not stored: always
+    None. With the tables absent, or no rows for the run, the lists are empty.
+    """
+    values = {"state": "rebuilt", "ended": [], "restored": [], "pending": [], "held_total": 0,
+              "without_route": None, "limit": LIMIT, "wait_days": WAIT_DAYS,
+              "failed_step": None, "error": None}
+    if not (_has_table(conn, "no_route_event") and _has_table(conn, "no_route_notice")):
+        return {key: values[key] for key in REPORT_KEYS}
+    today = conn.execute("SELECT (SELECT substr(started_at, 1, 10) FROM run WHERE id = ?)",
+                         (run_id,)).fetchone()[0]
+    values["ended"] = [_ended_of_run(conn, run_id, row)
+                       for row in _events_of_run(conn, run_id, "ended")]
+    restored = [{"employer_id": row["employer_id"], "display_name": row["display_name"],
+                 "restored": len(row["posting_ids"]), "why": row["why"],
+                 "posting_ids": row["posting_ids"]}
+                for row in _events_of_run(conn, run_id, "restored")]
+    values["restored"] = _closed_again(conn, run_id, restored)
+    pending = []
+    for notice in _dicts(conn.execute(_NOTICES_OF_RUN, {"run": run_id})):
+        anchor = notice["anchor_run"]   # that run's own anchor, never the current one
+        before = _days(conn, notice["employer_id"], anchor, run_id)
+        dated = _dated(conn, {"employer_id": notice["employer_id"], "anchor_run": anchor},
+                       run_id, today)
+        row = {**notice, "d": min(before + (0 if dated else 1), WAIT_DAYS),
+               "due": before >= WAIT_DAYS,
+               "last_polled": _last_polled_by(conn, notice["employer_id"], run_id)}
+        pending.append({key: row[key] for key in REPORT_PENDING_KEYS})
+    values["pending"] = pending
+    if any(row["due"] for row in pending):
+        values.update(state="held",
+                      held_total=sum(row["open_count"] for row in pending if row["due"]))
+    return {key: values[key] for key in REPORT_KEYS}
+
+
+def _events_of_run(conn, run_id: int, kind: str) -> list[dict]:
+    """The `kind` events of run `run_id`, one row per employer in name order:
+    `employer_id`, `display_name`, `why` and `posting_ids` in id order."""
+    grouped: dict[int, dict] = {}
+    for event in _dicts(conn.execute(_EVENTS_OF_RUN, {"run": run_id, "kind": kind})):
+        row = grouped.setdefault(event["employer_id"], {
+            "employer_id": event["employer_id"], "display_name": event["display_name"],
+            "why": event["why"], "posting_ids": []})
+        row["posting_ids"].append(event["posting_id"])
+    return list(grouped.values())
+
+
+def _last_polled_by(conn, employer_id: int, run_id: int) -> str | None:
+    return conn.execute(_LAST_POLLED_BY, (employer_id, run_id)).fetchone()[0]
+
+
+def _ended_of_run(conn, run_id: int, row: dict) -> dict:
+    """The `ended` row of one employer ended in run `run_id`, from its grouped events."""
+    ids = row["posting_ids"]
+    marks = ", ".join("?" * len(ids))
+    # The latest run no later than this one that saw one of these postings: the last
+    # sighting, or `last_seen_run` for a posting that has none (a later sighting has
+    # moved `last_seen_run` past this run, but the sighting rows stay).
+    last_seen = conn.execute(
+        f"""SELECT substr(r.started_at, 1, 10) FROM run r WHERE r.id = (
+              SELECT max(seen) FROM (
+                SELECT g.run_id AS seen FROM sighting g
+                 WHERE g.posting_id IN ({marks}) AND g.run_id <= ?
+                UNION ALL
+                SELECT p.last_seen_run FROM posting p
+                 WHERE p.id IN ({marks}) AND p.last_seen_run <= ?))""",
+        (*ids, run_id, *ids, run_id)).fetchone()
+    triaged = [{"title": title, "state": state} for title, state in conn.execute(
+        f"""SELECT p.title, t.state FROM triage t JOIN posting p ON p.id = t.posting_id
+            WHERE t.posting_id IN ({marks}) ORDER BY p.id""", ids)]
+    values = {**row, "count": len(ids), "last_seen": last_seen[0] if last_seen else None,
+              "last_polled": _last_polled_by(conn, row["employer_id"], run_id),
+              "triaged": triaged}
+    return {key: values[key] for key in ENDED_KEYS}
