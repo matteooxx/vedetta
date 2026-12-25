@@ -14,11 +14,13 @@ import pytest
 
 from vedetta import config as config_mod
 from vedetta import db
+from vedetta import facets
 from vedetta import insights
 from vedetta import noroute
 from vedetta import run as run_mod
 from vedetta import runlock
 from vedetta.adapters.base import AdapterError, RawPosting
+from vedetta.api import reads
 from vedetta.digest import rebuild, render
 
 # {table: (columns in order, primary key columns in order)}.
@@ -2967,3 +2969,118 @@ def test_for_run_of_a_run_with_the_switch_off_reads_back_why_it_restored(conn):
     assert answer == {**live, "state": "rebuilt"}
     assert [(r["display_name"], r["restored"], r["why"]) for r in answer["restored"]] == [
         ("Employer x", 2, "rule switched off"), ("Employer y", 2, "rule switched off")]
+
+
+# --- T18: the agent interface -------------------------------------------------
+
+ALL_POSTINGS = {"scope": "all", "state": "all"}
+
+
+def _db_path(conn) -> str:
+    return conn.execute("PRAGMA database_list").fetchone()[2]
+
+
+def _api_database(conn):
+    """Two employers with no route, each holding open postings; two batches of ended
+    postings (one per employer, in two runs); one posting closed by the ordinary rule;
+    one open posting of an employer that is polled. Returns the ids the tests name."""
+    a, _sa, anchor_a = _switched_off_employer(conn, key="a", postings=2)
+    b, _sb, anchor_b = _switched_off_employer(conn, key="b", postings=3)
+    live = _employer(conn, "live")
+    live_source = _source(conn, live)
+    first = _run(conn, 30)
+    second = _run(conn, 31)
+    _poll(conn, first, live_source)
+    _noticed_dates(conn, a, anchor_a, range(1, 4))
+    ended_a = _ended_by_rule(conn, a, anchor_a, first, "ended a")
+    ended_b = _ended_by_rule(conn, b, anchor_b, second, "ended b")
+    ordinary = _posting(conn, live, first, closed_run=second, title="ordinary")
+    open_one = _posting(conn, live, first, title="open")
+    return {"a": a, "b": b, "first": first, "second": second, "ended_a": ended_a,
+            "ended_b": ended_b, "ordinary": ordinary, "open": open_one}
+
+
+def test_t18_sources_answers_the_no_route_status_with_every_row_key(conn):
+    ids = _api_database(conn)
+    answered = reads.sources(_db_path(conn))["no_route"]
+
+    assert list(answered) == ["pending", "batches", "due_total", "without_route",
+                              "wait_days", "limit"]
+    assert answered == noroute.status(conn)
+    assert (answered["wait_days"], answered["limit"]) == (28, 750)
+    pending = answered["pending"]
+    assert [(r["employer_id"], r["open_count"], r["days"], r["due"]) for r in pending] == [
+        (ids["a"], 2, 3, False), (ids["b"], 3, 0, False)]
+    assert all(tuple(r) == noroute.PENDING_KEYS for r in pending)
+    assert all(isinstance(r["due"], bool) for r in pending)
+    batches = answered["batches"]
+    assert [(r["run_id"], r["employer_id"], r["ended"], r["still_ended"])
+            for r in batches] == [(ids["second"], ids["b"], 1, 1),
+                                  (ids["first"], ids["a"], 1, 1)]
+    assert all(tuple(r) == noroute.BATCH_KEYS for r in batches)
+    assert answered["without_route"] == 5
+    assert answered["due_total"] == 0
+
+
+def test_t18_the_row_flag_is_true_only_for_a_posting_the_rule_ended(conn):
+    ids = _api_database(conn)
+    path = _db_path(conn)
+    answered = reads.postings(path, selection=ALL_POSTINGS)["postings"]
+    flags = {p["id"]: p["no_route"] for p in answered}
+
+    assert flags[ids["ended_a"]] is True
+    assert flags[ids["ended_b"]] is True
+    assert flags[ids["ordinary"]] is False
+    assert flags[ids["open"]] is False
+    assert all(type(value) is bool for value in flags.values())
+    assert sorted(i for i, v in flags.items() if v) == sorted(
+        [ids["ended_a"], ids["ended_b"]])
+    for verb_args in ({}, {"text": True}):
+        for name, want in (("ended_a", True), ("ordinary", False), ("open", False)):
+            one = reads.posting(path, ids[name], **verb_args)["posting"]
+            assert one["no_route"] is want, (name, verb_args)
+
+
+def test_t18_the_web_page_and_the_api_flag_the_same_postings(conn):
+    ids = _api_database(conn)
+    page = facets.page(conn, facets.Selection(**ALL_POSTINGS))
+    assert {p["id"]: p["no_route"] for p in page} == {
+        ids["ended_a"]: 1, ids["ended_b"]: 1, ids["ordinary"]: 0, ids["open"]: 0,
+        **{p["id"]: 0 for p in page
+           if p["id"] not in (ids["ended_a"], ids["ended_b"])}}
+    answered = reads.postings(_db_path(conn), selection=ALL_POSTINGS)["postings"]
+    assert {p["id"]: p["no_route"] for p in answered} == {
+        p["id"]: bool(p["no_route"]) for p in page}
+
+
+def test_t18_a_posting_closed_again_later_is_no_longer_flagged(conn):
+    ids = _api_database(conn)
+    later = _run(conn, 40)
+    conn.execute("UPDATE posting SET closed_run = ? WHERE id = ?",
+                 (later, ids["ended_a"]))
+    conn.commit()
+    one = reads.posting(_db_path(conn), ids["ended_a"])["posting"]
+    assert one["no_route"] is False
+
+
+def test_t18_the_verbs_answer_on_a_database_without_the_tables(tmp_path):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(str(path))
+    old.executescript(_schema_without_no_route())
+    old.executescript("""
+        INSERT INTO employer (id, key, display_name) VALUES (1, 'a', 'Employer a');
+        INSERT INTO run (id, started_at, trigger, state)
+          VALUES (1, '2026-09-01T05:00:00+00:00', 'schedule', 'finished');
+        INSERT INTO posting (id, employer_id, title, title_norm, first_seen_run,
+                             last_seen_run) VALUES (1, 1, 'Engineer', 'engineer', 1, 1);
+    """)
+    old.commit()
+    old.close()
+
+    answered = reads.sources(path)["no_route"]
+    assert answered == {"pending": [], "batches": [], "due_total": 0,
+                        "without_route": 0, "wait_days": 28, "limit": 750}
+    listed = reads.postings(path, selection=ALL_POSTINGS)["postings"]
+    assert [(p["id"], p["no_route"]) for p in listed] == [(1, False)]
+    assert reads.posting(path, 1)["posting"]["no_route"] is False
+    assert reads.posting(path, 1, text=True)["posting"]["no_route"] is False

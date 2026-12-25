@@ -44,6 +44,7 @@ from .. import configstore
 from .. import db as db_mod
 from .. import dedupe as dedupe_mod
 from .. import facets
+from .. import noroute
 from .. import predict as predict_mod
 from .. import progress
 from .. import run as run_mod
@@ -86,7 +87,8 @@ POSTING_COLUMNS = (
     "first_seen_run", "last_seen_run", "closed_run", "is_pipeline", "dup_of",
     "workable", "blocked_by", "is_remote", "is_hybrid",
 )
-_POSTING_FLAGS = ("workable", "is_remote", "is_hybrid", "is_pipeline", "unseen")
+_POSTING_FLAGS = ("workable", "is_remote", "is_hybrid", "is_pipeline", "unseen",
+                  "no_route")
 
 # A source's own columns that are answered; `params` is answered parsed, as `params`.
 SOURCE_COLUMNS = (
@@ -296,14 +298,16 @@ def _sources(conn, rows) -> list[dict]:
 
 
 def sources(db_path) -> dict:
-    """Every source, by id, and the employers no source watches (`run.unwatched`)."""
+    """Every source, by id, the employers no source watches (`run.unwatched`), and
+    the no-route rule's account of them (`noroute.status`, ADR-0022)."""
     conn = _open(db_path)
     try:
         answered = _sources(conn, _source_rows(conn))
         unwatched = run_mod.unwatched(conn)
+        no_route = noroute.status(conn)
     finally:
         conn.close()
-    return {"sources": answered, "unwatched": unwatched,
+    return {"sources": answered, "unwatched": unwatched, "no_route": no_route,
             "silent_after": run_mod.SILENT_AFTER}
 
 
@@ -369,7 +373,8 @@ def _posting_rows(conn, where: list[str], params: list, limit: int) -> list[dict
     columns = ", ".join(f"p.{c}" for c in POSTING_COLUMNS)
     sql = (f"SELECT {columns}, e.display_name AS employer, e.key AS employer_key, "
            f"(SELECT state FROM triage t WHERE t.posting_id = p.id) AS triage, "
-           f"{facets._RUNS_UNSEEN} AS runs_unseen, {flag} AS unseen "
+           f"{facets._RUNS_UNSEEN} AS runs_unseen, {flag} AS unseen, "
+           f"{noroute.ended_clause(conn, 'p')} AS no_route "
            f"FROM posting p JOIN employer e ON e.id = p.employer_id"
            + (" WHERE " + " AND ".join(where) if where else "")
            + " ORDER BY p.id DESC LIMIT ?")

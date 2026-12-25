@@ -16,6 +16,7 @@
       "labels": [],
       "last_seen_run": 12,
       "location": "Dublin, Ireland",
+      "no_route": false,
       "places": [],
       "published_at": "2026-12-11",
       "runs_unseen": 0,
@@ -42,6 +43,7 @@
       "labels": [],
       "last_seen_run": 2,
       "location": "Remote",
+      "no_route": false,
       "places": [],
       "published_at": "2026-12-01",
       "runs_unseen": 10,
@@ -68,6 +70,7 @@
       "labels": [],
       "last_seen_run": 12,
       "location": "Cork, Ireland",
+      "no_route": false,
       "places": [
         "Cork"
       ],
@@ -123,6 +126,7 @@
       ],
       "last_seen_run": 11,
       "location": "Galway, Ireland",
+      "no_route": false,
       "places": [
         "Galway",
         "Ireland"
@@ -157,6 +161,7 @@
       "labels": [],
       "last_seen_run": 12,
       "location": "Remote",
+      "no_route": false,
       "places": [],
       "published_at": "2026-11-29",
       "runs_unseen": 0,
@@ -183,6 +188,7 @@
       "labels": [],
       "last_seen_run": 12,
       "location": "Dublin, Ireland",
+      "no_route": false,
       "places": [
         "Dublin",
         "Ireland"

@@ -1,4 +1,12 @@
 {
+  "no_route": {
+    "batches": [],
+    "due_total": 0,
+    "limit": 750,
+    "pending": [],
+    "wait_days": 28,
+    "without_route": 0
+  },
   "silent_after": 10,
   "sources": [
     {

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import noroute
 from . import run as run_mod
 
 # facet name -> (query parameter, SQL fragment template)
@@ -246,7 +247,8 @@ def page(conn, selection: Selection, limit: int = 200) -> list[dict]:
     flag, flag_params = unseen_clause()
     sql, params = _sql(selection, None, "p.*, e.display_name AS employer, e.key AS employer_key, "
                        "(SELECT state FROM triage t WHERE t.posting_id = p.id) AS triage, "
-                       f"{_RUNS_UNSEEN} AS runs_unseen, {flag} AS unseen",
+                       f"{_RUNS_UNSEEN} AS runs_unseen, {flag} AS unseen, "
+                       f"{noroute.ended_clause(conn, 'p')} AS no_route",
                        "ORDER BY p.id DESC LIMIT ?")
     rows = [dict(r) for r in conn.execute(sql, flag_params + params + [limit]).fetchall()]
     for row in rows:

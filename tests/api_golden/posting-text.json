@@ -39,6 +39,7 @@
     ],
     "last_seen_run": 11,
     "location": "Galway, Ireland",
+    "no_route": false,
     "places": [
       "Galway",
       "Ireland"

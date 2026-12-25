@@ -3166,3 +3166,93 @@ new = "\"last_seen\": last_seen[0],"
 kills = [
     "tests/test_no_route.py::test_for_run_of_a_posting_seen_by_no_run_up_to_its_ending_reads_last_seen_none",
 ]
+
+[[mutant]]
+id = "NR294"
+why = "T18: the row flag left out of the booleans, so the API answers 0 and 1"
+file = "vedetta/api/reads.py"
+old = "\"unseen\",\n                  \"no_route\")"
+new = "\"unseen\")"
+kills = [
+    "tests/test_no_route.py::test_t18_the_row_flag_is_true_only_for_a_posting_the_rule_ended",
+]
+
+[[mutant]]
+id = "NR295"
+why = "T18: the API rows never flag a posting the rule ended"
+file = "vedetta/api/reads.py"
+old = "f\"{noroute.ended_clause(conn, 'p')} AS no_route \""
+new = "\"0 AS no_route \""
+kills = [
+    "tests/test_no_route.py::test_t18_the_row_flag_is_true_only_for_a_posting_the_rule_ended",
+]
+
+[[mutant]]
+id = "NR296"
+why = "T18: the web page never flags a posting the rule ended"
+file = "vedetta/facets.py"
+old = "f\"{noroute.ended_clause(conn, 'p')} AS no_route\","
+new = "\"0 AS no_route\","
+kills = [
+    "tests/test_no_route.py::test_t18_the_web_page_and_the_api_flag_the_same_postings",
+]
+
+[[mutant]]
+id = "NR297"
+why = "T18: sources answers only the first pending employer"
+file = "vedetta/api/reads.py"
+old = "no_route = noroute.status(conn)"
+new = "no_route = {**noroute.status(conn), \"pending\": noroute.status(conn)[\"pending\"][:1]}"
+kills = [
+    "tests/test_no_route.py::test_t18_sources_answers_the_no_route_status_with_every_row_key",
+]
+
+[[mutant]]
+id = "NR298"
+why = "T18: sources answers only the first batch"
+file = "vedetta/api/reads.py"
+old = "no_route = noroute.status(conn)"
+new = "no_route = {**noroute.status(conn), \"batches\": noroute.status(conn)[\"batches\"][:1]}"
+kills = [
+    "tests/test_no_route.py::test_t18_sources_answers_the_no_route_status_with_every_row_key",
+]
+
+[[mutant]]
+id = "NR299"
+why = "T18: sources answers an empty no_route"
+file = "vedetta/api/reads.py"
+old = "\"no_route\": no_route,"
+new = "\"no_route\": {},"
+kills = [
+    "tests/test_no_route.py::test_t18_sources_answers_the_no_route_status_with_every_row_key",
+]
+
+[[mutant]]
+id = "NR300"
+why = "T18: the absent-table guard of the ended clause always passes, so a database without the tables fails"
+file = "vedetta/noroute.py"
+old = "if not _has_table(conn, \"no_route_event\"):"
+new = "if not True:"
+kills = [
+    "tests/test_no_route.py::test_t18_the_verbs_answer_on_a_database_without_the_tables",
+]
+
+[[mutant]]
+id = "NR301"
+why = "T18: a posting reclosed by the ordinary rule stays flagged"
+file = "vedetta/noroute.py"
+old = " AND x.run_id = {alias}.closed_run"
+new = ""
+kills = [
+    "tests/test_no_route.py::test_t18_a_posting_closed_again_later_is_no_longer_flagged",
+]
+
+[[mutant]]
+id = "NR302"
+why = "T18: the absent-table guard of the status always passes, so sources fails on a database without the tables"
+file = "vedetta/noroute.py"
+old = "if _has_table(conn, \"no_route_notice\") and _has_table(conn, \"no_route_event\"):"
+new = "if True:"
+kills = [
+    "tests/test_no_route.py::test_t18_the_verbs_answer_on_a_database_without_the_tables",
+]
