@@ -7,6 +7,7 @@ prove both.
 """
 from __future__ import annotations
 
+import html
 import re
 import sqlite3
 from datetime import date, timedelta
@@ -624,6 +625,48 @@ def test_switched_on_reads_no_route_enabled_and_defaults_to_true(tmp_path):
     assert noroute.switched_on(cfg({"no_route": {}})) is True
     assert noroute.switched_on(cfg({"no_route": {"enabled": True}})) is True
     assert noroute.switched_on(cfg({"no_route": {"enabled": False}})) is False
+
+
+NOT_A_SWITCH = "'no_route' must be a mapping, or true or false"
+NOT_A_BOOLEAN_ENABLED = "'no_route.enabled' must be true or false"
+
+
+@pytest.mark.parametrize("settings, expected", [
+    ({}, True),
+    ({"no_route": None}, True),
+    ({"no_route": True}, True),
+    ({"no_route": False}, False),
+    ({"no_route": {}}, True),
+    ({"no_route": {"enabled": True}}, True),
+    ({"no_route": {"enabled": False}}, False),
+], ids=["absent", "null", "bare-true", "bare-false", "empty-mapping", "enabled-true",
+        "enabled-false"])
+def test_switched_on_reads_a_bare_boolean_or_the_mapping(tmp_path, settings, expected):
+    """ADR-0022: a bare `no_route: false` is the switch; absent or null is on."""
+    cfg = config_mod.Config(root=tmp_path, settings=settings)
+    assert noroute.switched_on(cfg) is expected
+
+
+@pytest.mark.parametrize("value", [None, "false", "true", 0, 1, [], {}],
+                         ids=["null", "string-false", "string-true", "zero", "one",
+                              "list", "mapping"])
+def test_switched_on_refuses_an_enabled_that_is_not_a_boolean(tmp_path, value):
+    cfg = config_mod.Config(root=tmp_path, settings={"no_route": {"enabled": value}})
+    with pytest.raises(ValueError) as caught:
+        noroute.switched_on(cfg)
+    assert str(caught.value) == NOT_A_BOOLEAN_ENABLED
+
+
+@pytest.mark.parametrize("value", ["off", "false", "", 0, 1, 7, [], [False], 0.0],
+                         ids=["off", "string-false", "empty-string", "zero", "one",
+                              "seven", "empty-list", "list", "float"])
+def test_switched_on_refuses_a_value_that_is_neither_a_mapping_nor_a_boolean(
+        tmp_path, value):
+    """0 and 1 are not booleans here, and an empty string or list is not "absent"."""
+    cfg = config_mod.Config(root=tmp_path, settings={"no_route": value})
+    with pytest.raises(ValueError) as caught:
+        noroute.switched_on(cfg)
+    assert str(caught.value) == NOT_A_SWITCH
 
 
 # ===================================================================================
@@ -1829,6 +1872,129 @@ def test_with_the_switch_off_a_run_restores_every_held_row_and_ends_nothing(
         (held_employer, "rule switched off", 0)]
     assert [(u["key"], u["open_postings"]) for u in report["unwatched"]
             if u["key"] == "held"] == [("held", 1)]
+
+
+def _scheduled_with(conn, tmp_path, settings: dict, reporter=None):
+    """Start a scheduled run now with `settings` as the settings file, and carry it
+    out. Returns (run_id, report)."""
+    cfg = config_mod.Config(root=tmp_path, settings=settings,
+                            rules={"profile": {}, "rules": []}, profile_doc={})
+    run_id = run_mod.start_run(conn, "schedule", False)
+    return run_id, run_mod.execute_in(conn, cfg, run_id, reporter=reporter)
+
+
+def _due_and_held(conn) -> tuple[int, int, int]:
+    """An employer due (28 noticed dates, two open postings) and a posting the rule
+    holds ended for an employer still without a route. Returns (due employer id, held
+    employer id, held posting id)."""
+    ids, anchor = _waiting(conn, {"a": (2, 28)})
+    held_employer = _employer(conn, "held")
+    held = _ended_by_rule(conn, held_employer, anchor, anchor, "Held Role")
+    return ids["a"], held_employer, held
+
+
+def test_a_run_whose_settings_hold_an_unreadable_switch_fails_at_the_restore_step(
+        conn, tmp_path):
+    """`no_route: 'off'` (a string, not the boolean): the run finishes and says the
+    rule failed at the restore step, with the reason. Nothing is ended, although an
+    employer is due, and nothing is restored, although the rule holds a posting."""
+    due, _held_employer, held = _due_and_held(conn)
+    anchor_ended = _closed_runs(conn, [held])[held]
+    reporter = _Reporter()
+
+    run_id, report = _scheduled_with(conn, tmp_path, {"no_route": "off"}, reporter)
+
+    assert _run_state(conn, run_id) == "finished"
+    assert report["no_route"]["state"] == "failed"
+    assert report["no_route"]["failed_step"] == "restore"
+    assert report["no_route"]["error"].startswith("ValueError: 'no_route' must be")
+    assert report["no_route"]["error"] == f"ValueError: {NOT_A_SWITCH}"
+    assert report["no_route"]["ended"] == [] and report["no_route"]["restored"] == []
+    assert _closed_run_of(conn, due) == {None}
+    assert _closed_runs(conn, [held]) == {held: anchor_ended}
+    assert _events_of(conn, run_id) == [] and _notices_of(conn, run_id) == []
+    assert _restored_events(conn) == []
+    assert _no_route_notes(reporter) == ["no-route rule failed at the restore step"]
+
+
+def test_a_run_with_a_bare_false_restores_every_held_row_and_ends_nothing(conn,
+                                                                          tmp_path):
+    due, held_employer, held = _due_and_held(conn)
+
+    run_id, report = _scheduled_with(conn, tmp_path, {"no_route": False})
+
+    assert report["no_route"]["state"] == "off"
+    assert _closed_run_of(conn, due) == {None}
+    assert _notices_of(conn, run_id) == []
+    assert _restored_events(conn) == [
+        (run_id, held, held_employer, "rule switched off", None, None)]
+    assert _closed_runs(conn, [held]) == {held: None}
+
+
+def test_a_run_with_a_bare_true_ends_the_due_employer_and_keeps_the_held_row(conn,
+                                                                            tmp_path):
+    due, _held_employer, held = _due_and_held(conn)
+    anchor_ended = _closed_runs(conn, [held])[held]
+
+    run_id, report = _scheduled_with(conn, tmp_path, {"no_route": True})
+
+    assert report["no_route"]["state"] == "acted"
+    assert [(e["employer_id"], e["count"]) for e in report["no_route"]["ended"]] == [
+        (due, 2)]
+    assert _closed_run_of(conn, due) == {run_id}
+    assert _closed_runs(conn, [held]) == {held: anchor_ended}
+    assert _restored_events(conn) == []
+
+
+def _set_employer_enabled(conn, employer_id: int, enabled: int) -> None:
+    conn.execute("UPDATE employer SET enabled = ? WHERE id = ?", (enabled, employer_id))
+    conn.commit()
+
+
+def test_a_disabled_employer_gets_no_notice_and_its_count_resumes_when_enabled_again(
+        conn, tmp_path):
+    """ADR-0022. Employers with no route: `w` noticed on 5 dates and `d` on 28 (due),
+    both then disabled across three scheduled runs, beside `c`, noticed on 3 dates and
+    left enabled. While disabled neither gets a notice and `d` is not ended; `c` does
+    get its notices, so the runs do write them. Enabled again, still with no route,
+    `w` counts 5 and `d` 28: the disabled period added nothing. The next scheduled run
+    ends `d` at once, with no further notice period, and lists `w`."""
+    ids, anchor = _waiting(conn, {"w": (1, 5), "d": (2, 28), "c": (1, 3)})
+    for key in ("w", "d"):
+        _set_employer_enabled(conn, ids[key], 0)
+
+    disabled_runs = []
+    for _ in range(3):
+        run_id, report = _scheduled(conn, tmp_path)
+        disabled_runs.append(run_id)
+        assert report["no_route"]["state"] == "acted"
+        assert report["no_route"]["ended"] == []
+        assert _notices_of(conn, run_id) == [(run_id, ids["c"], anchor, 1)]
+    assert _closed_run_of(conn, ids["d"]) == {None}
+    assert conn.execute(
+        "SELECT count(*) FROM no_route_notice WHERE employer_id IN (?, ?) AND run_id >= ?",
+        (ids["w"], ids["d"], disabled_runs[0])).fetchone()[0] == 0
+
+    for key in ("w", "d"):
+        _set_employer_enabled(conn, ids[key], 1)
+    between = noroute.status(conn)
+    assert (_pending(between, ids["w"])["days"], _pending(between, ids["w"])["due"]) == (
+        5, False)
+    assert (_pending(between, ids["d"])["days"], _pending(between, ids["d"])["due"]) == (
+        28, True)
+    assert _pending(between, ids["c"])["days"] == 4
+
+    run_id, report = _scheduled(conn, tmp_path)
+
+    assert report["no_route"]["state"] == "acted"
+    assert [(e["employer_id"], e["count"]) for e in report["no_route"]["ended"]] == [
+        (ids["d"], 2)]
+    assert _closed_run_of(conn, ids["d"]) == {run_id}
+    assert [e[4:] for e in _ended_events(conn) if e[0] == run_id] == [(anchor, 28)] * 2
+    assert _notices_of(conn, run_id) == [(run_id, ids["w"], anchor, 1),
+                                         (run_id, ids["c"], anchor, 1)]
+    assert [(p["employer_id"], p["d"]) for p in report["no_route"]["pending"]
+            if p["employer_id"] == ids["w"]] == [(ids["w"], 6)]
 
 
 def test_t9_a_fully_seeded_run_ends_nothing_and_the_next_run_ends(conn, tmp_path,
@@ -3457,6 +3623,139 @@ def test_t15_with_nothing_pending_and_no_batch_there_is_no_block(web):
     assert _tile(body) == 1
 
 
+def _cannot_run(message: str) -> str:
+    return (f"The no-route rule cannot run: {message} in the settings. Nothing is ended "
+            "and nothing is restored until this is corrected.")
+
+
+def _write_settings(offline_config, block: str) -> None:
+    example = (Path(offline_config) / "settings.example.yaml").read_text(encoding="utf-8")
+    (Path(offline_config) / "settings.yaml").write_text(example + "\n" + block,
+                                                        encoding="utf-8")
+
+
+@pytest.mark.parametrize("block, message", [
+    ("no_route: 'off'\n", "'no_route' must be a mapping, or true or false"),
+    ("no_route:\n  enabled: 'false'\n", "'no_route.enabled' must be true or false"),
+], ids=["string", "enabled-string"])
+def test_t15_unreadable_settings_answer_200_and_say_the_rule_cannot_run(
+        web, offline_config, block, message):
+    """Nothing pending and no batch: the block is there all the same, with the
+    sentence in place of the switched-off one."""
+    _conn, app_module = web
+    client = _client(app_module)
+    _write_settings(offline_config, block)
+
+    answer = client.get("/")
+
+    assert answer.status_code == 200
+    body = answer.data.decode()
+    block_text = " ".join(html.unescape(_block_of(body)).split())
+    assert body.count("<h2>To be ended (no route)</h2>") == 1
+    assert block_text.count(" ".join(_cannot_run(message).split())) == 1
+    assert SWITCHED_OFF not in block_text and "<tr>" not in block_text
+
+
+def test_t15_unreadable_settings_with_pending_and_batches_list_the_batches_only(
+        web, tmp_path, offline_config):
+    conn, app_module = web
+    _dashboard_world(conn)
+    first_run, _first = _scheduled(conn, tmp_path)
+    client = _client(app_module)
+    _write_settings(offline_config, "no_route: 'off'\n")
+
+    answer = client.get("/")
+
+    assert answer.status_code == 200
+    block = _block_of(answer.data.decode())
+    flat = " ".join(html.unescape(block).split())
+    assert flat.count(" ".join(_cannot_run(NOT_A_SWITCH).split())) == 1
+    assert SWITCHED_OFF not in flat and "Run days listed" not in block
+    assert _cells_of(block, "Employer a", first_run) == [
+        f"run {first_run}", "Employer a", "2", "2"]
+
+
+@pytest.mark.parametrize("block", ["", "no_route: false\n", "no_route: true\n",
+                                   "no_route:\n  enabled: false\n"],
+                         ids=["absent", "bare-false", "bare-true", "enabled-false"])
+def test_t15_readable_settings_say_nothing_about_the_rule_not_running(
+        web, offline_config, block):
+    conn, app_module = web
+    _waiting(conn, {"p": (4, 5)})
+    client = _client(app_module)
+    _write_settings(offline_config, block)
+
+    answer = client.get("/")
+
+    assert answer.status_code == 200
+    body = answer.data.decode()
+    assert "cannot run" not in body
+    assert "<h2>To be ended (no route)</h2>" in body
+
+
+def _batches_world(conn, count: int) -> list[tuple[int, int]]:
+    """`count` batches over `count - 1` runs: each run but the last ends one posting of
+    its own employer, and the last run ends one posting of each of two employers, made
+    in the reverse of their name order. Returns the (run_id, employer_id) of every
+    batch in the order `status` lists them: newest run first, then by name."""
+    seen = _run(conn, 0)
+    runs = [_run(conn, 1 + n // 2) for n in range(count - 1)]
+    older = []
+    for n, run_id in enumerate(runs[:-1]):
+        employer = _employer(conn, f"e{n:03d}")
+        _ended_by_rule(conn, employer, seen, run_id, f"Role {n}")
+        older.append((runs[n], employer))
+    last = {}
+    for key in ("z-last", "a-last"):
+        last[key] = _employer(conn, key)
+        _ended_by_rule(conn, last[key], seen, runs[-1], f"Role {key}")
+    return ([(runs[-1], last["a-last"]), (runs[-1], last["z-last"])]
+            + list(reversed(older)))
+
+
+def test_status_lists_the_50_newest_batches_of_51_in_their_order(conn):
+    expected = _batches_world(conn, 51)
+    assert len(expected) == 51 and len(set(expected)) == 51
+
+    batches = noroute.status(conn)["batches"]
+
+    assert noroute.BATCHES_SHOWN == 50
+    assert [(b["run_id"], b["employer_id"]) for b in batches] == expected[:50]
+    assert expected[-1] not in [(b["run_id"], b["employer_id"]) for b in batches]
+
+
+def test_status_lists_every_batch_when_there_are_exactly_50(conn):
+    expected = _batches_world(conn, 50)
+
+    batches = noroute.status(conn)["batches"]
+
+    assert [(b["run_id"], b["employer_id"]) for b in batches] == expected
+
+
+def test_t15_the_batch_table_says_how_many_batches_are_listed(web, tmp_path,
+                                                              monkeypatch):
+    conn, app_module = web
+    _waiting(conn, {"a": (2, 28)})
+    _scheduled(conn, tmp_path)
+    client = _client(app_module)
+
+    block = _block_of(client.get("/").data.decode())
+
+    assert block.count("The 50 most recent batches are listed.") == 1
+    assert block.index("The 50 most recent") < block.index("<td>run ")
+    monkeypatch.setattr(noroute, "BATCHES_SHOWN", 7)
+    block = _block_of(client.get("/").data.decode())
+    assert block.count("The 7 most recent batches are listed.") == 1
+
+
+def test_t15_with_no_batch_the_dashboard_does_not_say_how_many_are_listed(web):
+    conn, app_module = web
+    _waiting(conn, {"p": (4, 5)})
+    client = _client(app_module)
+
+    assert "most recent batches" not in client.get("/").data.decode()
+
+
 def test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures(
         conn, monkeypatch):
     monkeypatch.setattr(insights, "_today", lambda: DAY0 + timedelta(days=30))
@@ -3494,7 +3793,7 @@ def test_t17_insights_leave_out_what_the_rule_ended_and_keep_ordinary_closures(
 # The unknown key the refusal below uses; the whitelist mutant adds exactly this key.
 UNKNOWN_NO_ROUTE_KEY = "no_route.wait_days"
 
-NOT_A_MAPPING = "'no_route' must be a mapping"
+NOT_A_MAPPING = "'no_route' must be a mapping, or true or false"
 NOT_A_BOOLEAN = "'no_route.enabled' must be true or false"
 
 
@@ -3531,10 +3830,34 @@ def test_t19_an_unknown_key_under_no_route_is_refused_and_named():
     assert [line.split("  - ")[0] for line in listed] == [UNKNOWN_NO_ROUTE_KEY]
 
 
-@pytest.mark.parametrize("value", ["true", "off", "'false'", "[true]", "7"],
-                         ids=["true", "off", "string", "list", "number"])
-def test_t19_no_route_that_is_not_a_mapping_is_refused(value):
+@pytest.mark.parametrize("value", ["'true'", "'off'", "'false'", "[true]", "7", "0"],
+                         ids=["string-true", "string-off", "string", "list", "number",
+                              "zero"])
+def test_t19_no_route_that_is_neither_a_mapping_nor_a_boolean_is_refused(value):
     assert _refusal(f"no_route: {value}\n") == NOT_A_MAPPING
+
+
+@pytest.mark.parametrize("block, value", [
+    ("no_route: false\n", False),
+    ("no_route: true\n", True),
+    ("no_route: off\n", False),
+], ids=["false", "true", "yaml-off"])
+def test_t19_a_bare_boolean_switch_is_accepted(block, value):
+    """A file the run reads as the switch also saves (ADR-0022). `off` is YAML's
+    false."""
+    from vedetta import configstore
+    assert configstore.validate("settings", _settings_text(block))["no_route"] is value
+
+
+def test_t19_a_bare_false_saves_and_config_check_accepts_it(tmp_path, offline_config):
+    from vedetta import configstore
+    config_dir = tmp_path / "saved"
+    config_dir.mkdir()
+    text = _settings_text("no_route: false\n")
+    configstore.save(config_dir, "settings", text, None)
+    assert (config_dir / "settings.yaml").read_text(encoding="utf-8") == text
+    check = reads.config_check(tmp_path / "absent.db", offline_config, "settings", text)
+    assert (check["would_save"], check["error"]) == (True, None)
 
 
 @pytest.mark.parametrize("value", ["'false'", "'true'", "0", "1", "null", "no_route",
@@ -3552,7 +3875,7 @@ def test_t19_the_save_path_refuses_what_validate_refuses_and_keeps_the_file(tmp_
     good = _settings_text("no_route:\n  enabled: false\n")
     configstore.save(config_dir, "settings", good, None)
     for block, expected in (("no_route:\n  enabled: 'false'\n", NOT_A_BOOLEAN),
-                            ("no_route: false\n", NOT_A_MAPPING)):
+                            ("no_route: 'false'\n", NOT_A_MAPPING)):
         with pytest.raises(configstore.ConfigError) as caught:
             configstore.save(config_dir, "settings", _settings_text(block), None)
         assert str(caught.value) == expected

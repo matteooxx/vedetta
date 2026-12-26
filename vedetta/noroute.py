@@ -26,9 +26,13 @@ import re
 # The noticed scheduled dates needed before an employer is due (ADR-0022).
 WAIT_DAYS = 28
 
-# The most postings one run may end, all or nothing: the 598 measured on 2026-12-24
-# plus the historical cohort of 152 (ADR-0022). A constant, not a setting.
+# The most postings one run may end, all or nothing.
+# A constant, not a setting; see ADR-0022, "The limit".
 LIMIT = 750
+
+# The most ending batches `status` lists, the newest ones (the dashboard, the agent
+# interface). A run's own report and its digest are not capped.
+BATCHES_SHOWN = 50
 
 # The keys of each answer, in order. The answers are built from these, and the tests
 # assert against them.
@@ -154,10 +158,10 @@ def _days(conn, employer_id: int, anchor: int | None, run_id: int | None) -> int
 
 
 def _batches(conn) -> list[dict]:
-    """One row per (run, employer) with `ended` events, newest run first. `still_ended`
-    counts the postings this batch still holds: those whose `closed_run` is the
-    batch's run. A posting restored and ended again by a later run counts in that
-    later batch only."""
+    """One row per (run, employer) with `ended` events, newest run first, and only
+    the `BATCHES_SHOWN` newest such rows. `still_ended` counts the postings this batch
+    still holds: those whose `closed_run` is the batch's run. A posting restored and
+    ended again by a later run counts in that later batch only."""
     return _dicts(conn.execute(
         """SELECT ev.run_id AS run_id, ev.employer_id AS employer_id,
                    e.display_name AS display_name, count(*) AS ended,
@@ -168,7 +172,8 @@ def _batches(conn) -> list[dict]:
             JOIN posting p ON p.id = ev.posting_id
             WHERE ev.kind = 'ended'
             GROUP BY ev.run_id, ev.employer_id
-            ORDER BY ev.run_id DESC, e.display_name, ev.employer_id"""))
+            ORDER BY ev.run_id DESC, e.display_name, ev.employer_id
+            LIMIT :shown""", {"shown": BATCHES_SHOWN}))
 
 
 def status(conn, run_id: int | None = None) -> dict:
@@ -179,7 +184,7 @@ def status(conn, run_id: int | None = None) -> dict:
     interface). `due` is true once `days` reaches `WAIT_DAYS`. Also the totals:
     `due_total` (open postings of the due employers), `without_route` (open postings
     of every listed employer), `wait_days` and `limit`, and with `run_id=None` the
-    ending `batches`.
+    ending `batches`, at most `BATCHES_SHOWN` of them, the newest.
 
     With the tables absent, nothing is pending and nothing was ever ended.
     """
@@ -264,8 +269,25 @@ def _reopen(conn, posting_ids: list[int]) -> None:
 
 
 def switched_on(config) -> bool:
-    """`no_route.enabled` in the settings; true when absent (ADR-0022)."""
-    return bool(((config.settings or {}).get("no_route") or {}).get("enabled", True))
+    """The switch in the settings (ADR-0022), read strictly: `no_route` absent or null
+    is on; a bare boolean (`no_route: false`) is the switch itself; a mapping is on
+    unless its `enabled` says otherwise, and `enabled` must then be a boolean. 0 and 1
+    are not booleans here.
+
+    Any other value raises ValueError, which the run reports as the rule failed at
+    the restore step (nothing ended, nothing restored) and the dashboard shows.
+    """
+    value = (config.settings or {}).get("no_route")
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    if not isinstance(value, dict):
+        raise ValueError("'no_route' must be a mapping, or true or false")
+    enabled = value.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ValueError("'no_route.enabled' must be true or false")
+    return enabled
 
 
 # The one cause an `ended` event records: disabled employers are not this rule's case,

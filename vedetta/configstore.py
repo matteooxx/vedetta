@@ -548,13 +548,14 @@ def _validate_settings(doc: dict) -> None:
             if not isinstance(value, int):
                 raise ConfigError(f"ranking weight '{severity}' must be a whole number")
 
-    # A null `enabled` would read as false and switch the rule off, so only a real
-    # boolean is accepted (ADR-0022).
+    # What `noroute.switched_on` reads (ADR-0022): a bare boolean is the switch, or a
+    # mapping whose `enabled`, when given, is a real boolean.
     no_route = doc.get("no_route")
     if no_route is not None:
-        if not isinstance(no_route, dict):
-            raise ConfigError("'no_route' must be a mapping")
-        if "enabled" in no_route and not isinstance(no_route["enabled"], bool):
+        if not isinstance(no_route, bool) and not isinstance(no_route, dict):
+            raise ConfigError("'no_route' must be a mapping, or true or false")
+        if (isinstance(no_route, dict)
+                and "enabled" in no_route and not isinstance(no_route["enabled"], bool)):
             raise ConfigError("'no_route.enabled' must be true or false")
 
 

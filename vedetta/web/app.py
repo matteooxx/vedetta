@@ -276,6 +276,12 @@ def create_app() -> Flask:
         unwatched = run_mod.unwatched(conn)
         # The postings the no-route rule is waiting to end, and what it ended (ADR-0022).
         no_route = noroute.status(conn)
+        # A settings value the rule cannot read stops the rule's run at its restore
+        # step; here it is said on the page, not answered with an error (ADR-0022).
+        try:
+            no_route_on, no_route_error = noroute.switched_on(cfg), None
+        except ValueError as exc:
+            no_route_on, no_route_error = False, str(exc)
         silent = run_mod.silent_sources(conn)
         # Which platforms this build can actually speak to, and which configured
         # sources it cannot. A stale container is otherwise invisible: its Run Now
@@ -302,8 +308,9 @@ def create_app() -> Flask:
                                build=build, silent=silent,
                                silent_after=run_mod.SILENT_AFTER,
                                unseen_view=unseen_view.as_params(), review=review,
-                               no_route=no_route,
-                               no_route_on=noroute.switched_on(cfg))
+                               no_route=no_route, no_route_on=no_route_on,
+                               no_route_error=no_route_error,
+                               no_route_batches_shown=noroute.BATCHES_SHOWN)
 
     # ------------------------------------------------------------------- postings
     @app.route("/postings")
