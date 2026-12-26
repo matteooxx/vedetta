@@ -17,8 +17,8 @@ postings go on counting as open in the dashboard, in insights and in the API. Th
 general shape of the hole recorded under D15 (`docs/improvements-backlog.md:963`), where
 152 postings of one employer stayed open after its route was switched off.
 
-A read-only measurement on production on 2026-12-24, after run 105, found about 598 open
-postings held by 5 employers in this shape.
+A read-only measurement on production on 2026-12-24, after run 105, found a cohort of
+open postings held by a few employers in this shape.
 
 ADR-0012 sets the default for two routes that disagree: "showing too much is the safe
 direction" (`docs/decisions/ADR-0012-redundant-by-design.md:99-101`). That default
@@ -134,8 +134,14 @@ seeding or manual runs delays it.
   decided on 2026-12-24 that, when the rule is switched back on, the count resumes from
   the notices already written: the off period adds no dates, and an employer already due
   is ended at the next scheduled run, subject to the limit, with no fresh notice period.
-- The 2026-12-24 cohort (about 598 postings of 5 employers) comes due together, as one
-  batch, at the first scheduled run after 28 noticed dates.
+- The operator decided on 2026-12-25 how an employer that is disabled and later enabled
+  again, still with no route, is counted. While it is disabled it is not a qualifying
+  employer, so the end step writes it no notice and it is not ended. Once enabled again
+  the count resumes from the notices already written: the disabled period adds no dates.
+  An employer already due is ended at the next scheduled run, subject to the limit, with
+  no fresh notice period.
+- The cohort measured on 2026-12-24 comes due together, as one batch, at the first
+  scheduled run after 28 noticed dates.
 
 **Price:** an outage of the monitor itself, or any run that is not a finished scheduled
 run, adds no date, so it delays an ending. The wait errs long, which is the safe
@@ -143,8 +149,9 @@ direction.
 
 ### The limit
 
-- `LIMIT = 750`, a constant in the code (`vedetta/noroute.py`), not a setting. It is the
-  598 measured on 2026-12-24 plus the 152 of the earlier D15 case.
+- `LIMIT = 750`, a constant in the code (`vedetta/noroute.py`), not a setting. It was
+  sized on the measurement of 2026-12-24, so that the cohort found then and the 152
+  postings of the earlier D15 case fit in one batch.
 - All or nothing: when the open postings of all employers due in a run number more than
   750, the run ends none of them (state `held`), says so in the HELD block and the subject
   bit `no-route limit: nothing ended`, and still writes the notices.
@@ -273,6 +280,7 @@ declared. It is not a release gate.
 - Blocks: NO-ROUTE RULE FAILED and ENDED, NOT CLOSED after CLOSED SINCE LAST RUN; RESTORED
   and HELD after ENDED; TO BE ENDED after NOT WATCHED, listing each pending employer with
   "listed on d run days of 28".
+- The dashboard and the agent interface list the 50 most recent batches.
 - The ENDED block says that these postings are not in CLOSED SINCE LAST RUN because the
   employer did not withdraw them, and how to bring them back.
 - At the read sites (posting card, insights, dashboard, API), a held posting is labelled
@@ -307,6 +315,12 @@ stop the run, and that the run says so.
   It finishes `finished`, with exit status 0. The digest carries the subject bit
   `no-route rule failed` and the NO-ROUTE RULE FAILED block, naming the step and the
   error.
+- The switch is read strictly. An absent or empty `no_route`, and a mapping without
+  `enabled`, is on. A bare `no_route: false` or `no_route: true` is read as the switch.
+  Any other value that is not a mapping, and an `enabled` that is not true or false, is
+  read neither as on nor as off: the run reports the rule failed at the restore step,
+  ends nothing and restores nothing, and the dashboard says so, until the settings are
+  corrected. The operator decided this on 2026-12-25.
 - In a run whose rule failed, the day-one alarm (`{n} postings without a route`, when the
   total exceeds the limit) is not shown in the subject; the failure bit and block are
   shown instead.
@@ -329,6 +343,11 @@ for that run, until the next run whose restore succeeds.
   earlier stay ended until the next run's restore, so the invariant query can return rows
   for it after that one run. No code change; if the same employer still returns rows after
   the next run, it is a defect.
+- A route lost while a run is going (the sync switches a source off after its poll, in a
+  scheduled run) lists the employer in that run's TO BE ENDED, "1 of 28", but not in its
+  NOT WATCHED, which is read before the polls. The notice that run writes counts for
+  nothing in the wait, because the run itself is the employer's anchor: the next run lists
+  the employer in both blocks, again as "1 of 28".
 
 ## Why
 
@@ -346,8 +365,8 @@ posting back as soon as a route returns or the rule is switched off.
 - What stays unfixed: employers switched off as a whole; sources removed from the
   watchlist file (they stay enabled and polled); sources that are enabled and verified
   but silent, refused or failing for months, which close nothing.
-- The first batch, about 598 postings of 5 employers on 2026-12-24, is expected to come
-  due together, as one batch; at about 598 it is below the limit of 750.
+- The first batch, the cohort measured on 2026-12-24, is expected to come due together,
+  as one batch, below the limit of 750.
 
 ## What is not proven
 

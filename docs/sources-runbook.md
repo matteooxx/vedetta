@@ -415,11 +415,21 @@ safe for a while, but the clock starts the day you switch it off.
   the source no longer lists, and the digest says how many of the restored postings that
   poll closed again.
 - Or set `no_route.enabled: false` in `settings.yaml` (the example is
-  `config/settings.example.yaml`). Nothing is ended, the count is paused, and the next run
-  restores everything the rule still holds ended, for every employer. Set it back to `true` (or remove
-  the key) and the count resumes; an employer whose count had already reached 28 is
-  ended at the next scheduled run that mails its digest, with no new notice period
-  (ADR-0022).
+  `config/settings.example.yaml`); a bare `no_route: false` does the same. Nothing is
+  ended, the count is paused, and the next run restores everything the rule still holds
+  ended, for every employer. Set it back to `true` (or remove the key) and the count
+  resumes; an employer whose count had already reached 28 is ended at the next scheduled
+  run that mails its digest, with no new notice period (ADR-0022).
+
+**A switch the rule cannot read.** The rule reads `true` or `false`, bare or under
+`enabled`; a missing or empty `no_route`, or a mapping without `enabled`, reads as on.
+For any other value the rule raises one of two messages: `'no_route' must be a mapping,
+or true or false`, or `'no_route.enabled' must be true or false`. Every run then reports
+the rule failed at the restore step (NO-ROUTE RULE FAILED), nothing is ended and nothing
+is restored, and the dashboard says the rule cannot run, until the settings are
+corrected. The configuration store refuses to save such a value in the first place.
+
+**The batch table.** The dashboard table of ended batches lists the 50 most recent.
 
 **The limit.** A run never ends more than 750 postings. If the open postings of the
 employers due in one run are more than that, nothing is ended and the digest says HELD

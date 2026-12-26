@@ -267,17 +267,18 @@ What the keys hold, where the table does not say:
   `key`, `display_name`, `open_count`, `anchor_run` (the run its wait counts from),
   `last_seen`, `last_polled` (as in `unwatched`), `days` (the run days of notice so far)
   and `due` (`true` once `days` reaches `wait_days`). `batches` has one row per run and
-  employer where the rule ended postings, newest run first: `run_id`, `employer_id`,
-  `display_name`, `ended` (how many it ended) and `still_ended` (how many of those it
-  still holds ended: a posting a later run reopened or closed in the ordinary way no
-  longer counts). `due_total` is the open postings of the due employers, `without_route`
-  the open postings of every pending employer, `wait_days` the run days of notice
-  needed (28) and `limit` the most postings one run may end (750). On a database
-  without the rule's tables, `pending` and `batches` are empty. A posting's `no_route`
-  is `true` when the rule holds it ended, and `false` for an open posting and for one
-  closed in the ordinary way. The account does not say whether the rule is switched on:
-  `days` and `due` are computed the same either way, and the switch is
-  `no_route.enabled` in the settings (the `config settings` verb).
+  employer where the rule ended postings, newest run first, at most the 50 most recent:
+  `run_id`, `employer_id`, `display_name`, `ended` (how many it ended) and
+  `still_ended` (how many of those it still holds ended: a posting a later run reopened
+  or closed in the ordinary way no longer counts). `due_total` is the open postings of
+  the due employers, `without_route` the open postings of every pending employer,
+  `wait_days` the run days of notice needed (28) and `limit` the most postings one run
+  may end (750). On a database without the rule's tables, `pending` and `batches` are
+  empty. A posting's `no_route` is `true` when the rule holds it ended, and `false` for
+  an open posting and for one closed in the ordinary way. The account does not say
+  whether the rule is switched on: `days` and `due` are computed the same either way,
+  and the switch is `no_route.enabled` in the settings (the `config settings` verb); a
+  bare boolean `no_route` is read as the switch too.
 - **`source ID [--polls N]`.** `polls` is the source's latest polls, newest first.
 - **`postings`.** The selection fields are `scope`, `state`, `q`, `employer`, `place`,
   `label`, `triage`, `skill`, `mode`, `age` and `unseen`, those of the web interface

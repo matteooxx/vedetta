@@ -2018,9 +2018,15 @@ never end a posting and never count a day.
 - **Interface.** The posting card reads "Ended: no route", never "Closed", and insights
   leave these postings out; the dashboard has a table "To be ended (no route)"; the
   `sources`, `postings` and `posting` verbs of the agent interface carry the same account
-  (`docs/agent-interface.md`).
+  (`docs/agent-interface.md`). The table of ended batches, on the dashboard and in the
+  `sources` verb, lists the 50 most recent.
 - **Switch.** `no_route.enabled` in `settings.yaml`, true when absent, validated by the
-  configuration store (`config/settings.example.yaml`).
+  configuration store (`config/settings.example.yaml`). A bare `no_route: false` or
+  `no_route: true` is accepted and read as the switch. The switch is read strictly: an
+  empty `no_route` is on, and any other value that is not a mapping, and an `enabled`
+  that is not true or false, is read neither as on nor as off. The run then reports the
+  rule failed at the restore step, ending and restoring nothing, and the dashboard says
+  the rule cannot run, instead of answering with a 500.
 - **Documents.** `docs/data-model.md` (the two tables, a fifth reconciliation rule),
   `docs/sources-runbook.md` section 3.2 (what switching a route off now starts, and how
   to undo it), `docs/state.md`, and the status line of D15 in the backlog.
