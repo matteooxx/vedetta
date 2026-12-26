@@ -138,6 +138,32 @@ CREATE INDEX IF NOT EXISTS posting_workable
 -- The postings each run saw first, which `digest/status.py` counts for every run.
 CREATE INDEX IF NOT EXISTS posting_first_seen ON posting(first_seen_run);
 
+-- Every change the no-route rule makes to posting.closed_run, in either direction:
+-- one row each, appended, never rewritten (vedetta/noroute.py, ADR-0022).
+CREATE TABLE IF NOT EXISTS no_route_event (
+  id          INTEGER PRIMARY KEY,
+  run_id      INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+  posting_id  INTEGER NOT NULL REFERENCES posting(id) ON DELETE CASCADE,
+  employer_id INTEGER NOT NULL REFERENCES employer(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,   -- ended | restored
+  why         TEXT NOT NULL,   -- ended: no enabled and verified source | employer switched off
+                               -- restored: route back | rule switched off
+  anchor_run  INTEGER,         -- ended only: the last poll, where the clock started
+  run_days    INTEGER          -- ended only: the run days counted
+);
+CREATE INDEX IF NOT EXISTS no_route_event_posting ON no_route_event(posting_id, run_id);
+CREATE INDEX IF NOT EXISTS no_route_event_run ON no_route_event(run_id);
+
+-- One row per employer listed in TO BE ENDED by a scheduled run, written by the end step
+-- (vedetta/noroute.py, ADR-0022). The no-route wait counts the distinct dates of these rows.
+CREATE TABLE IF NOT EXISTS no_route_notice (
+  run_id      INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+  employer_id INTEGER NOT NULL REFERENCES employer(id) ON DELETE CASCADE,
+  anchor_run  INTEGER,         -- the anchor when the notice was written
+  open_count  INTEGER NOT NULL, -- open postings of the employer when the notice was written
+  PRIMARY KEY (run_id, employer_id)
+);
+
 -- The text the rule engine read when the posting was first seen, kept whole, so a
 -- relabel judges the same words again. Its own table and not a column of `posting`:
 -- a new table needs no entry in MIGRATIONS, and a missing row is the explicit sign

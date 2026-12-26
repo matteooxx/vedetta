@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-24 (thirty-second revision — the deployment of 2026-12-24: production runs `fc0148e`, and the two indexes for D47 and D48 are deployed and built in its database; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
+**Last updated:** 2026-12-25 (thirty-third revision — the no-route rule is built, not deployed; the thirty-second revision, the deployment of 2026-12-24: production runs `fc0148e`, and the two indexes for D47 and D48 are deployed and built in its database; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -37,6 +37,15 @@ rebuilt digest files each posting of a past run as the run did, source by source
 see meanwhile. In production that was one `vedetta digest --list` run by hand right after
 the deployment, away from the daily run: the database went from 45 objects to 47, and the
 listing from about a minute on 2026-12-23 to 4.6 s once they were built (D48).
+
+**Built on 2026-12-25, not deployed:** the no-route rule of ADR-0022 (backlog D15). A
+scheduled run ends the open postings of an enabled employer
+with no enabled, verified source after 28 distinct run days of notice, at most 750
+postings in one run, and a route that comes back (or `no_route.enabled: false`)
+restores them at the start of the next run. It adds two tables, `no_route_event` and
+`no_route_notice`, and the digest blocks TO BE ENDED, "ENDED, NOT CLOSED", RESTORED, HELD
+and NO-ROUTE RULE FAILED. It has not run on the production database; production is as the
+paragraphs above say (changelog, 2026-12-25).
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 

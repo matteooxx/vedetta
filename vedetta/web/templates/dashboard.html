@@ -114,6 +114,51 @@ visible &mdash; leaving them out would look exactly like having nothing to repor
 </table>
 {% endif %}
 
+{# Shown when there is something to list, and also when the settings cannot be read. #}
+{% set no_route_block = no_route_error %}
+{% if no_route.pending or no_route.batches %}{% set no_route_block = true %}{% endif %}
+{% if no_route_block %}
+<h2>To be ended (no route)</h2>
+{# ADR-0022. The same words and numbers as TO BE ENDED and ENDED in the digest: these
+   postings are ended, never closed - the employer did not withdraw them. The printed
+   count of run days stops at the wait, as the digest's does. #}
+{% if no_route_error %}
+<p class="small">The no-route rule cannot run: {{ no_route_error }} in the settings. Nothing is ended and nothing is restored until this is corrected.</p>
+{% else %}
+{% if not no_route_on %}
+<p class="small">The no-route rule is switched off (no_route.enabled: false): nothing is ended and the count is paused.</p>
+{% elif no_route.pending %}
+<p class="small">These employers have open postings and no enabled, verified source. After
+{{ no_route.wait_days }} run days of notice their open postings are ended.</p>
+<table>
+  <thead><tr><th>Employer</th><th>Open postings</th><th>Last polled</th><th>Run days listed</th></tr></thead>
+  <tbody>
+  {% for r in no_route.pending %}
+  <tr><td>{{ r.display_name }}</td>
+      <td><a href="{{ url_for('postings', employer=[r.key], scope='all') }}">{{ r.open_count }}</a></td>
+      <td class="small">{{ r.last_polled or 'never' }}</td>
+      <td class="small">{{ [r.days, no_route.wait_days] | min }} of {{ no_route.wait_days }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+{% if no_route.batches %}
+<p class="small">The {{ no_route_batches_shown }} most recent batches are listed.</p>
+<table>
+  <thead><tr><th>Run</th><th>Employer</th><th>Ended</th><th>Still ended</th></tr></thead>
+  <tbody>
+  {% for b in no_route.batches %}
+  <tr><td>run {{ b.run_id }}</td>
+      <td>{{ b.display_name }}</td>
+      <td>{{ b.ended }}</td>
+      <td>{{ b.still_ended }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+
 <h2>Run now</h2>
 {% if build %}
 <p class="small muted">This build speaks {{ build.adapters | join(', ') }}

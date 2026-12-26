@@ -960,7 +960,7 @@ understated it.) For production it is also why `source` is the one pre-existing 
 stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
-### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07), deployed 2026-12-09; the new route was confirmed on 2026-12-09, and its first `ok` poll is expected to close the 152 (see "What the operator should expect at the first healthy poll")**
+### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07), deployed 2026-12-09; the new route was confirmed on 2026-12-09, and its first `ok` poll is expected to close the 152 (see "What the operator should expect at the first healthy poll"); the general rule of ADR-0022 is built (2026-12-25), not deployed**
 
 Found on 2026-11-30 while measuring something else. **Measured on production after run
 79 by the orchestrator, read-only; the code facts were read in the repository.**
@@ -1019,6 +1019,21 @@ dashboard's "Not watched" table show them, and the dashboard's count links to th
 posting list filtered by that employer. The counts are unchanged and no posting is
 closed: the hole described here remains. A digest rebuilt for a past run still has an
 empty list. The `NOT WATCHED` text is now asserted in `tests/test_unwatched_report.py`.)*
+
+*(2026-12-24: this hole is to be closed in general on the write side, by the
+rule recorded in
+[ADR-0022](decisions/ADR-0022-no-route-postings-are-ended.md). A scheduled run
+would end the open postings of an enabled employer that has no enabled, verified
+source, after a wait, label them as ended for no route and never as closed, and
+restore them when a route comes back or the rule is switched off. The state is
+this: the operator accepted ADR-0022 and its three values on 2026-12-24, and
+nothing is built. The values are 28 noticed scheduled-run dates, a limit of 750
+postings in one run, all or nothing, and employers switched off as a whole
+staying out. So the hole remains. Three shapes stay unfixed, as the record
+declares them: employers switched off as a whole; sources removed from the
+watchlist file, which stay enabled and are polled; and sources that are enabled
+and verified but silent, refused or failing, which close nothing.)* (Built on
+2026-12-25, not deployed: see the paragraph dated 2026-12-25 below.)
 
 #### The adapter, written 2026-12-07
 
@@ -1123,6 +1138,17 @@ the second one costs one command.
 
 The employer is deliberately not named, because this repository is public; the
 identifying detail is in the operator's own notes.
+
+*(2026-12-25: the rule of ADR-0022 is built. It is not deployed and has not run on the
+production database, so the hole described here remains until it is. What exists: `vedetta/noroute.py` and two tables,
+`no_route_event` and `no_route_notice`; a restore step before the polls and an end step
+after them in every run; the digest blocks TO BE ENDED, "ENDED, NOT CLOSED" (one block),
+RESTORED, HELD and NO-ROUTE RULE FAILED; the dashboard table "To be ended (no route)"; the label "Ended:
+no route" on postings; the `no_route` account in the agent interface; and the settings key
+`no_route.enabled`. The values are the ones the record gives: 28 run days of notice and a
+limit of 750 postings in one run. The documents that describe it are `data-model.md` (the
+two tables and a fifth reconciliation rule) and the sources runbook, section 3.2. The three
+shapes the record leaves unfixed are still unfixed.)*
 
 ### D18 — A supranational area arrives where a country is expected, and no rule can name it **open, found 2026-12-07**
 

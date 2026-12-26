@@ -165,7 +165,7 @@ Each call runs `vedetta api v1 <verb>` in a short-lived container (section 8).
 | --- | --- |
 | `runs [--limit N] [--before ID]` | For each run: its state, shown `interrupted` when a run has shown no sign of life for 10 minutes (`progress.py:30`); its trigger; whether it was seeding; its digest state, one of `sent`, `queued`, `seeded`, `never_reported`, `nothing_to_report` (below); its polls counted by outcome; its first-seen and workable counts |
 | `run ID` | The run's progress snapshot and every poll of the run: source, employer, platform, outcome, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
-| `sources` | Each source with `verified_on`, `enabled`, health, parameters, whether this build has its adapter, its last poll and its silent stretch; and the employers no source watches |
+| `sources` | Each source with `verified_on`, `enabled`, health, parameters, whether this build has its adapter, its last poll and its silent stretch; the employers no source watches, and the no-route rule's account of them (below) |
 | `source ID [--polls N]` | One source's poll history |
 | `postings [selection] [--limit N] [--before ID]` | Postings selected by the web interface's selection fields, with a cursor. A posting's `raw` is never returned |
 | `posting ID [--text]` | One posting: labels, places, skills, triage and its events, sightings, where its text came from. The text itself only with `--text` |
@@ -208,10 +208,10 @@ file's name after `config-check` adds that file's `effect`.
 | --- | --- |
 | `runs` | `data`: `runs`, `next_before`; `runs`: `id`, `started_at`, `finished_at`, `state`, `trigger`, `seeding`, `error`, `digest`, `polls`, `first_seen`, `workable` |
 | `run` | `data`: `snapshot`, `polls`; `snapshot`: `run_id`, `state`, `started_at`, `finished_at`, `heartbeat_at`, `trigger`, `error`, `sources_total`, `sources_done`, `outcomes`, `current`, `events`, `seconds`; `polls`: `source_id`, `employer`, `platform`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
-| `sources` | `data`: `sources`, `unwatched`, `silent_after`; `sources`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `unwatched`: `key`, `display_name`, `careers_url`, `open_postings`, `last_seen`, `last_polled`, `gap` |
+| `sources` | `data`: `sources`, `unwatched`, `no_route`, `silent_after`; `sources`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `unwatched`: `key`, `display_name`, `careers_url`, `open_postings`, `last_seen`, `last_polled`, `gap`; `no_route`: `pending`, `batches`, `due_total`, `without_route`, `wait_days`, `limit` |
 | `source` | `data`: `source`, `polls`; `source`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `polls`: `run_id`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
-| `postings` | `data`: `selection`, `postings`, `total`, `next_before`; `selection`: `scope`, `state`, `q`, `employer`, `place`, `label`, `triage`, `skill`, `mode`, `age`, `unseen`; `postings`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing` |
-| `posting` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`; `posting`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `labels`, `places`, `skills_have`, `skills_missing`; `triage`: `state`, `note`, `decided_at`; `triage_events`: `state`, `note`, `at`, `source`; `sightings`: `run_id`, `source_id`, `platform`, `platform_key`; `text_origin`: `origin`, `stored_at`, `length` |
+| `postings` | `data`: `selection`, `postings`, `total`, `next_before`; `selection`: `scope`, `state`, `q`, `employer`, `place`, `label`, `triage`, `skill`, `mode`, `age`, `unseen`; `postings`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `no_route`, `labels`, `places`, `skills_have`, `skills_missing` |
+| `posting` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`; `posting`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `no_route`, `labels`, `places`, `skills_have`, `skills_missing`; `triage`: `state`, `note`, `decided_at`; `triage_events`: `state`, `note`, `at`, `source`; `sightings`: `run_id`, `source_id`, `platform`, `platform_key`; `text_origin`: `origin`, `stored_at`, `length` |
 | `posting --text` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`, `text` |
 | `outbox` | `data`: `readable`, `error`, `queued`, `oldest_queued_hours`, `stale_after_hours`, `stale`, `runs`; `runs`: `run`, `queued_hours` |
 | `outbox-show` | `data`: `run_id`, `subject`, `body` |
@@ -232,7 +232,8 @@ What the keys hold, where the table does not say:
   with an id lower than `ID`. `next_before` is the id to pass for the next page, and
   `null` on the last page.
 - **Flags** stored as 0 or 1 are answered `true` or `false`: `seeding`, `enabled`,
-  `employer_enabled`, `workable`, `is_remote`, `is_hybrid`, `unseen`, and `is_pipeline`,
+  `employer_enabled`, `workable`, `is_remote`, `is_hybrid`, `unseen`, `no_route`, and
+  `is_pipeline`,
   which may also be `null`.
 - **`runs`.** `state` is `progress.snapshot`'s, so a `running` run with no sign of life
   for 10 minutes reads `interrupted`. `digest` is the state from
@@ -260,6 +261,24 @@ What the keys hold, where the table does not say:
   of them started, or `null`), `last_polled` (the date of the latest poll of any of its
   sources, or `null`) and `gap` (`route switched off` when a source is verified but
   disabled, `never confirmed` otherwise).
+- **`sources` `no_route`.** The no-route rule's account (ADR-0022): the employers with no
+  route to poll that still hold open postings, and the batches it has ended. `pending`
+  has one row per such employer, due or not, ordered by `display_name`: `employer_id`,
+  `key`, `display_name`, `open_count`, `anchor_run` (the run its wait counts from),
+  `last_seen`, `last_polled` (as in `unwatched`), `days` (the run days of notice so far)
+  and `due` (`true` once `days` reaches `wait_days`). `batches` has one row per run and
+  employer where the rule ended postings, newest run first, at most the 50 most recent:
+  `run_id`, `employer_id`, `display_name`, `ended` (how many it ended) and
+  `still_ended` (how many of those it still holds ended: a posting a later run reopened
+  or closed in the ordinary way no longer counts). `due_total` is the open postings of
+  the due employers, `without_route` the open postings of every pending employer,
+  `wait_days` the run days of notice needed (28) and `limit` the most postings one run
+  may end (750). On a database without the rule's tables, `pending` and `batches` are
+  empty. A posting's `no_route` is `true` when the rule holds it ended, and `false` for
+  an open posting and for one closed in the ordinary way. The account does not say
+  whether the rule is switched on: `days` and `due` are computed the same either way,
+  and the switch is `no_route.enabled` in the settings (the `config settings` verb); a
+  bare boolean `no_route` is read as the switch too.
 - **`source ID [--polls N]`.** `polls` is the source's latest polls, newest first.
 - **`postings`.** The selection fields are `scope`, `state`, `q`, `employer`, `place`,
   `label`, `triage`, `skill`, `mode`, `age` and `unseen`, those of the web interface

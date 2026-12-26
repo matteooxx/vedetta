@@ -430,6 +430,38 @@ run deleting a posting, which is not the review's business to prevent. Clearing 
 writes the `cancelled` outcome rather than deleting the rows, so the record keeps what
 the reader asked for and then withdrew.
 
+### Two tables after the design (the no-route rule, ADR-0022)
+
+Additive, and `vedetta/db.py` is still the authority (`db.py:141-165`). Written only by
+`vedetta/noroute.py`, on the run's connection: the restore step and the end step each
+commit once, at their end. Created by `CREATE TABLE IF NOT
+EXISTS` on every installation, so neither appears in `MIGRATIONS`. `no_route_event` cascades on
+delete from `run`, `posting` and `employer`; `no_route_notice` (which has no posting
+reference) from `run` and `employer`. The code was built on 2026-12-25; it is not
+deployed and has not run on the production database, so no production database holds
+these tables yet.
+
+**`no_route_event`** - one row for every change the rule makes to `posting.closed_run`,
+in either direction, appended and never rewritten. Columns: `id`, `run_id` (the run that
+made the change), `posting_id`, `employer_id`, `kind` (`ended` or `restored`), `why`,
+`anchor_run` and `run_days`. `why` is "no enabled and verified source" for an `ended` row
+(the only cause the code writes), and "route back" or "rule switched off" for a
+`restored` row. `anchor_run` (where the wait started: the run of the employer's
+last poll, or, if none of its sources was ever polled, the last run that saw one of its
+postings) and `run_days` (the run days counted) are set on `ended` rows only. Two indexes:
+`no_route_event_posting (posting_id, run_id)` and `no_route_event_run (run_id)`. A posting
+counts as ended by this rule only while an `ended` row exists whose `run_id` equals the
+posting's current `closed_run` (`noroute.ended_clause`): a later closure by the ordinary
+rule, or a reopening, makes that false without any write to this table.
+
+**`no_route_notice`** - one row for each employer a scheduled run listed as waiting to be
+ended (the digest's TO BE ENDED block), written by the end step. Primary key `(run_id,
+employer_id)`; `anchor_run` is the anchor when the notice was written and `open_count` the
+employer's open postings at that moment. The wait is the number of distinct UTC dates
+among an employer's notices written by finished scheduled runs after its anchor; two
+scheduled runs on one date count once, and an employer comes due at 28 (`WAIT_DAYS`,
+`noroute.py`).
+
 ## Reconciliation
 
 In strength order. Weaker rules never override stronger ones.
@@ -450,6 +482,24 @@ In strength order. Weaker rules never override stronger ones.
    when none of its sources polled `error` or `partial` in that run and at least one
    polled `ok`. A `partial` listing came back short, or left adverts unread past the
    detail budget, so a posting absent from it may still be open.
+
+5. **An employer enabled but with no enabled, verified source, listed on 28 distinct run
+   days** → its open postings are ended (`vedetta/noroute.py`, ADR-0022). Triggered only
+   by the end step of a scheduled run, never by a manual or web run, never with
+   `no_route.enabled: false`, never in a run whose digest is not mailed (fully seeded,
+   nothing new: the next scheduled run that mails its digest ends them, within the limit
+   below), and
+   only when the open postings of all due employers together are at most 750 (`LIMIT`);
+   above that nothing is ended and the digest says so (HELD). It writes one `ended` row
+   in `no_route_event` per posting and sets `posting.closed_run` to that run; it also
+   writes the run's `no_route_notice` rows. It never deletes a posting, a sighting or a
+   triage decision, and it is not a closure by the employer: the figure is kept out of
+   the digest's CLOSED SINCE LAST RUN and shown as "Ended: no route". It is undone by the
+   restore step at the start of every later run: when the employer is back in the polling
+   selection (an enabled, verified source again), or, with `no_route.enabled: false`, for
+   every employer, the step writes one `restored` row per posting and clears `closed_run`
+   (`first_seen_run` and `last_seen_run` are kept). Rule 4 then closes again what the
+   returned source no longer lists.
 
 ## Configuration
 

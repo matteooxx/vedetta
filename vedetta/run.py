@@ -14,7 +14,7 @@ import json
 import time
 from datetime import date, datetime, timezone
 
-from . import boundary, runlock
+from . import boundary, noroute, runlock
 from . import places as places_mod
 from . import placetree as placetree_mod
 from .skills import SkillMatcher
@@ -149,7 +149,8 @@ def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
     The gap this leaves open, on purpose: `facets`, `insights` and the dashboard count
     a posting as open on `closed_run IS NULL` alone, so a silent source's postings
     stay shown as open while it is silent - D15's hole (there for a disabled
-    source); closing it is a separate decision.
+    source); closing it is a separate decision. A disabled route is now handled by
+    the no-route rule (ADR-0022, `noroute`); a silent one still is not.
     """
     silent = []
     for source in verified_sources(conn):
@@ -634,6 +635,13 @@ def _execute_in(conn, config, run_id: int, reporter=None,
     seeding = bool(sources) and len(seeding_sources) == len(sources)
     conn.execute("UPDATE run SET seeding=? WHERE id=?", (int(seeding), run_id))
     conn.commit()
+    rule_failed = None
+    try:
+        on = noroute.switched_on(config)       # no_route.enabled (ADR-0022)
+        restored = noroute.restore(conn, run_id, everything=not on)
+    except Exception as exc:  # no-route restore: LockLost is a BaseException and passes
+        conn.rollback()  # undo the restore's begun work
+        on, restored, rule_failed = False, [], exc
     recorded: set[int] = set()      # the sources that recorded a posting on this run
 
     engine = RuleEngine(config.rules)
@@ -761,6 +769,18 @@ def _execute_in(conn, config, run_id: int, reporter=None,
     # would still print as FAILED, and one that answered today would stay silent.
     report["silent"] = silent_sources(conn)
     report["closed"] = close_missing(conn, run_id)
+    if rule_failed is not None:
+        report["no_route"] = noroute.failed("restore", rule_failed, [])
+    else:
+        try:
+            report["no_route"] = noroute.close_out(
+                conn, run_id, restored, act=on,
+                defer=report["seeding"] and not report["new"])
+        except Exception as exc:  # no-route end: LockLost is a BaseException and passes
+            conn.rollback()  # undo the end step's begun work
+            report["no_route"] = noroute.failed("end", exc, restored)
+    if reporter is not None and report["no_route"]["state"] == "failed":
+        reporter.note(f"no-route rule failed at the {report['no_route']['failed_step']} step")
     # The location tree, rebuilt from the places this run has just written. It lives
     # beside them so the filter can never offer a hierarchy over places that are gone.
     placetree_mod.rebuild(conn)

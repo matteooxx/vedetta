@@ -37,6 +37,7 @@ records a sighting the moment a poll creates a posting.
 """
 from __future__ import annotations
 
+from .. import noroute
 from ..adapters.base import split_trace
 from ..labels.engine import Label, score
 
@@ -199,4 +200,5 @@ def report_for(conn, config, run_id: int) -> dict:
         # Empty on purpose: the not-watched list describes the database as it is now,
         # and the current state (routes, open postings) would be wrong for a past run.
         "unwatched": [],
+        "no_route": noroute.for_run(conn, run_id),
     }

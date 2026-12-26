@@ -582,7 +582,8 @@ def test_each_verb_with_a_limit_applies_the_default_when_none_is_given(
 
 # `facets.page` answers `p.*`; `postings` answers all of it but these.
 _NOT_ANSWERED = ("raw", "title_norm", "location_norm")
-_FLAGS = ("workable", "is_remote", "is_hybrid", "is_pipeline", "unseen")
+_FLAGS = ("workable", "is_remote", "is_hybrid", "is_pipeline", "unseen",
+          "no_route")
 
 PARITY_SELECTIONS = [
     {},
