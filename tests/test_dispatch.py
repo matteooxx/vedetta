@@ -207,6 +207,7 @@ def test_a_rebuilt_digest_says_so_where_it_cannot_be_missed(setup):
     subject, body = dispatch.compose(report, cfg)
     assert "[rebuilt]" in subject
     assert "REBUILT AFTER THE FACT" in body
+    assert "The NOT WATCHED list is not rebuilt" in body
 
 
 def test_rebuilding_an_unknown_run_is_refused_rather_than_invented(setup):

@@ -3419,8 +3419,8 @@ def test_t16_each_card_says_ended_closed_or_nothing(web):
 
 # --- T15: the dashboard block -----------------------------------------------------
 
-SWITCHED_OFF = ("The no-route rule is switched off (no_route.enabled: false): nothing "
-                "is ended and the count is paused.")
+SWITCHED_OFF = ("The no-route rule is switched off in the settings (key no_route): "
+                "nothing is ended and the count is paused.")
 EXPLAINED = ("These employers have open postings and no enabled, verified source. "
              "After 28 run days of notice their open postings are ended.")
 
@@ -3732,8 +3732,8 @@ def test_status_lists_every_batch_when_there_are_exactly_50(conn):
     assert [(b["run_id"], b["employer_id"]) for b in batches] == expected
 
 
-def test_t15_the_batch_table_says_how_many_batches_are_listed(web, tmp_path,
-                                                              monkeypatch):
+def test_t15_the_batch_table_names_its_cap_when_it_is_full(web, tmp_path,
+                                                           monkeypatch):
     conn, app_module = web
     _waiting(conn, {"a": (2, 28)})
     _scheduled(conn, tmp_path)
@@ -3741,11 +3741,44 @@ def test_t15_the_batch_table_says_how_many_batches_are_listed(web, tmp_path,
 
     block = _block_of(client.get("/").data.decode())
 
-    assert block.count("The 50 most recent batches are listed.") == 1
-    assert block.index("The 50 most recent") < block.index("<td>run ")
-    monkeypatch.setattr(noroute, "BATCHES_SHOWN", 7)
+    assert "most recent batches" not in block
+    monkeypatch.setattr(noroute, "BATCHES_SHOWN", 1)
     block = _block_of(client.get("/").data.decode())
-    assert block.count("The 7 most recent batches are listed.") == 1
+    assert block.count("The 1 most recent batches are listed.") == 1
+    assert block.index("The 1 most recent") < block.index("<td>run ")
+
+
+def test_t15_the_cap_is_named_only_when_the_list_is_cut_at_it(web, tmp_path,
+                                                              monkeypatch):
+    conn, app_module = web
+    _dashboard_world(conn)
+    _scheduled(conn, tmp_path)
+    _scheduled(conn, tmp_path)
+    client = _client(app_module)
+
+    # Two batches, room for 50: the list is not cut, so no cap is mentioned.
+    block = _block_of(client.get("/").data.decode())
+    assert block.count("<td>run ") == 2
+    assert "most recent batches" not in block
+    # Two batches and a cap of 2: the list is at the cap, and it says so.
+    monkeypatch.setattr(noroute, "BATCHES_SHOWN", 2)
+    block = _block_of(client.get("/").data.decode())
+    assert block.count("<td>run ") == 2
+    assert block.count("The 2 most recent batches are listed.") == 1
+
+
+def test_t15_the_switch_off_sentence_holds_for_a_bare_false_too(web, offline_config):
+    conn, app_module = web
+    _waiting(conn, {"p": (4, 5)})
+    client = _client(app_module)
+    example = (Path(offline_config) / "settings.example.yaml").read_text(encoding="utf-8")
+    (Path(offline_config) / "settings.yaml").write_text(
+        example + "\nno_route: false\n", encoding="utf-8")
+
+    block = _block_of(client.get("/").data.decode())
+
+    assert block.count(SWITCHED_OFF) == 1
+    assert "no_route.enabled" not in block
 
 
 def test_t15_with_no_batch_the_dashboard_does_not_say_how_many_are_listed(web):

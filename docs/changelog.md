@@ -2037,3 +2037,20 @@ pages, the API and the switch; keys were added in `tests/test_api_reads.py`,
 golden files in `tests/api_golden/` carry the new keys; mutants in
 `tests/mutations/no_route.toml`. Not deployed. Not run on the production
 database: there is no first-run result to report.
+
+## 2026-12-26 — deployed: the no-route rule, at `7c13455`
+
+Deployed on 2026-12-26, moving production from `fc0148e` to `7c13455`, the tip of
+`main`. The code merged since `fc0148e` is the not-watched report that says what an
+employer still leaves open (pull request 27) and the no-route rule with its documents
+(pull request 28; entry of 2026-12-25); pull requests 25 and 26 were documents only.
+
+The rule has run on the scheduled run since then, switched on: the settings in use carry
+no `no_route` key, and the rule is on when the key is absent. On the scheduled run of
+2026-12-27, the first with the rule, the digest listed five employers without a route as
+"to be ended". It ended nothing and restored nothing, as designed: nothing is ended
+before 28 distinct dates of finished scheduled runs of notice.
+
+The entry "the no-route rule: postings of an employer with no route to poll are ended
+after notice" says "not deployed" and is left as it was written; the living documents
+(`state.md` and the status line of D15 in the backlog) now say deployed 2026-12-26.

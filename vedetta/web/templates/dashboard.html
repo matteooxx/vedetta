@@ -126,7 +126,7 @@ visible &mdash; leaving them out would look exactly like having nothing to repor
 <p class="small">The no-route rule cannot run: {{ no_route_error }} in the settings. Nothing is ended and nothing is restored until this is corrected.</p>
 {% else %}
 {% if not no_route_on %}
-<p class="small">The no-route rule is switched off (no_route.enabled: false): nothing is ended and the count is paused.</p>
+<p class="small">The no-route rule is switched off in the settings (key no_route): nothing is ended and the count is paused.</p>
 {% elif no_route.pending %}
 <p class="small">These employers have open postings and no enabled, verified source. After
 {{ no_route.wait_days }} run days of notice their open postings are ended.</p>
@@ -144,7 +144,9 @@ visible &mdash; leaving them out would look exactly like having nothing to repor
 {% endif %}
 {% endif %}
 {% if no_route.batches %}
+{% if no_route.batches | length >= no_route_batches_shown %}
 <p class="small">The {{ no_route_batches_shown }} most recent batches are listed.</p>
+{% endif %}
 <table>
   <thead><tr><th>Run</th><th>Employer</th><th>Ended</th><th>Still ended</th></tr></thead>
   <tbody>
