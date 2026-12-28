@@ -141,6 +141,23 @@ def _lines(body: str) -> list[str]:
     return [line.strip() for line in body.splitlines()]
 
 
+def _section(lines: list[str], heading: str) -> list[str]:
+    """The stripped lines under the heading that starts with `heading`, up to the next
+    heading (a line over a rule); the NEW list's lower-ranked group is part of it."""
+    starts = [i for i, line in enumerate(lines) if line.startswith(heading)]
+    if not starts:
+        return []
+    out = []
+    for i in range(starts[0] + 2, len(lines)):
+        following = lines[i + 1] if i + 1 < len(lines) else None
+        if following == "-" * 62 and lines[i] != "Lower ranked - shown, not hidden":
+            break
+        out.append(lines[i])
+    while out and not out[-1]:
+        out.pop()
+    return out
+
+
 def _seeding_flag(conn, run_id) -> int:
     return conn.execute("SELECT seeding FROM run WHERE id=?", (run_id,)).fetchone()[0]
 
@@ -211,7 +228,15 @@ def test_one_source_seeding_and_one_failing_is_mailed_without_the_seeded(setup,
     assert "HTTP 404: no board 'examplecorp'" in lines
     assert "NEW AND WORKABLE (0)" in lines
     assert "SEEDED 2 existing postings from 1 newly" in lines
-    assert "at sampleltd" not in body, "a seeded posting was mailed"
+    # Named once, in the block of seeded postings that pass the rules, never as news.
+    assert "SEEDED AND WORKABLE (2)" in lines
+    block = _section(lines, "SEEDED AND WORKABLE")
+    new = _section(lines, "NEW AND WORKABLE")
+    for title in ("Site Reliability Engineer at sampleltd",
+                  "Platform Engineer at sampleltd"):
+        assert any(title in line for line in block), title
+        assert not any(title in line for line in new), "a seeded posting was mailed as new"
+    assert body.count("at sampleltd") == 2
     assert not run_mod.is_seeding_source(conn, 2)
     assert run_mod.is_seeding_source(conn, 1)
 
@@ -358,5 +383,11 @@ def test_a_forced_seeding_run_with_a_failing_source_is_mailed(setup, monkeypatch
     assert [p["title"] for p in report["seeded"]] == ["Data Engineer at sampleltd"]
     assert report["new"] == [] and report["excluded"] == []
     body = _mailed(cfg, report["run_id"]).body
-    assert "FAILED  Example Corp (first)" in _lines(body)
-    assert "Data Engineer" not in body, "a seeded posting was mailed"
+    lines = _lines(body)
+    assert "FAILED  Example Corp (first)" in lines
+    assert "SEEDED AND WORKABLE (1)" in lines
+    assert any("Data Engineer at sampleltd" in line
+               for line in _section(lines, "SEEDED AND WORKABLE"))
+    new = _section(lines, "NEW AND WORKABLE")
+    assert not any("Data Engineer" in line for line in new), "a seeded posting was mailed as new"
+    assert body.count("Data Engineer") == 1

@@ -20,6 +20,7 @@ from . import placetree as placetree_mod
 from .skills import SkillMatcher
 from .adapters import ADAPTERS  # the registry object itself, not a copy
 from .adapters.base import AdapterError, normalise, split_trace, with_trace
+from .digest import rebuild as rebuild_mod
 from .db import source_dict
 from .labels.engine import Label, RuleEngine, now_iso, score
 
@@ -784,6 +785,19 @@ def _execute_in(conn, config, run_id: int, reporter=None,
     # The location tree, rebuilt from the places this run has just written. It lives
     # beside them so the filter can never offer a hierarchy over places that are gone.
     placetree_mod.rebuild(conn)
+    # The digest's same-run note on each seeded posting (D46), asked the way a rebuild
+    # asks it. Guarded because the postings are recorded and committed by now: an
+    # exception here would abort the run before its digest is queued, for the sake of
+    # a note. A SELECT, so there is nothing of its own to roll back.
+    try:
+        established = rebuild_mod.same_run_established(conn, run_id, seeding_sources)
+        for posting in report["seeded"]:
+            posting["same_run_established"] = posting["posting_id"] in established
+    except Exception as exc:  # the same-run note: LockLost is a BaseException and passes
+        for posting in report["seeded"]:
+            posting["same_run_established"] = False
+        if reporter is not None:
+            reporter.note(f"same-run note not computed, no seeded posting marked: {exc}")
     report["new"].sort(key=lambda p: (-p["score"], p["employer"], p["title"]))
     # Split for the digest. Both halves are reported; only the prominence differs.
     report["excluded"] = [p for p in report["new"] if not p.get("workable", True)]

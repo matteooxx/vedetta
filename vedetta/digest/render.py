@@ -56,7 +56,10 @@ def subject(report: dict, prefix: str = "Vedetta") -> str:
     if excluded:
         bits.append(f"{excluded} excluded")
     if seeded:
-        bits.append(f"{seeded} seeded")
+        # How many of them the block names, "(0 workable)" included: without it a
+        # day that added a source reads as history only, whatever it carried.
+        workable = sum(1 for p in report["seeded"] if p["workable"])
+        bits.append(f"{seeded} seeded ({workable} workable)")
     if broken:
         bits.append(f"{broken} source{'s' if broken > 1 else ''} failing")
     if quiet:
@@ -132,12 +135,23 @@ def render_text(report: dict, config=None) -> str:
         lines.append("")
 
     seeded = report.get("seeded") or []
+    # The seeded postings that pass the rules, named once in a block of their own: no
+    # later run reports them, because they are not new any more. Best first with the
+    # key the NEW list is sorted by, so a live and a rebuilt digest of one run list
+    # them in one order even on a tie (a live run keeps them in the order the polls
+    # found them, a rebuild in the order of its query).
+    seeded_workable = sorted((p for p in seeded if p["workable"]),
+                             key=lambda p: (-p["score"], p["employer"], p["title"]))
     if seeded:
         fresh = sorted({p["employer"] for p in seeded})
         lines.append(f"SEEDED {len(seeded)} existing postings from {len(fresh)} newly")
         lines.append(f"watched source(s): {', '.join(fresh)}.")
         lines.append("They are recorded as history, not reported as news. Anything these")
         lines.append("sources publish from now on appears below like everything else.")
+        if seeded_workable:
+            lines.append(f"{len(seeded_workable)} of them pass your rules: listed once below.")
+        else:
+            lines.append("None of them pass your rules.")
         lines.append("")
 
     new = report["new"]
@@ -194,6 +208,29 @@ def render_text(report: dict, config=None) -> str:
             if posting.get("url"):
                 lines.append(f"    {posting['url']}")
             lines.append("")
+
+    # After the whole NEW list, both of its groups, and before EXCLUDED. The note
+    # marks a seeded posting that a source already watched also sighted on this run
+    # (`same_run_established`, computed by `rebuild.same_run_established` for the
+    # live run and the rebuild alike): it may have been filed as seeded only because
+    # the new source was polled first, and may be news (D46).
+    if seeded_workable:
+        lines.append(f"SEEDED AND WORKABLE ({len(seeded_workable)})")
+        lines.append("-" * 62)
+        for posting in seeded_workable[:40]:
+            note = (" [also seen this run by an established source: possibly new]"
+                    if posting.get("same_run_established") else "")
+            place = posting.get("location") or "location not stated"
+            day = posting.get("published_at") or "date not supplied"
+            lines.append(f"  - {posting['employer']} - {posting['title']}{note}"
+                         f" | {place} | published {day}")
+        if len(seeded_workable) > 40:
+            # Not "all of them": the run's page links to every posting the run saw
+            # first, the seeded ones that do not pass the rules included.
+            lines.append(f"  ... and {len(seeded_workable) - 40} more. The run's page"
+                         " in the interface links to")
+            lines.append("  the postings this run saw first.")
+        lines.append("")
 
     excluded = report.get("excluded") or []
     if excluded:

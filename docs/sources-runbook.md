@@ -173,7 +173,24 @@ changes four things:
    defers an advert, so it is never SHORT for that reason (backlog D27).
 2. **The postings are recorded and labelled but reported as seeded**, not as news
    (`run.py:680`); the digest says `SEEDED <n> existing postings from <m> newly watched
-   source(s)` (`digest/render.py:88-95`).
+   source(s)` (`digest/render.py:145-155`), then how many of them pass your rules, and
+   its subject says `<n> seeded (<w> workable)`, `(0 workable)` included. Those that
+   pass are named once, in a block of their own after the NEW list and before
+   EXCLUDED, `SEEDED AND WORKABLE (<w>)`: one line each, `- <employer> - <title> |
+   <location> | published <date>`, best first with the order of the NEW list, at most
+   40 lines. Past 40 the block counts the rest and points to the run's page in the
+   interface, whose link "Postings this run saw first" lists every posting the run
+   first saw, the excluded ones included. No later digest names these postings: they
+   are not new any more.
+   - **The same-run note.** A line of the block ending its title with `[also seen this
+     run by an established source: possibly new]` is a seeded posting that a source not
+     seeding on that run (one already watched) also sighted on the same run. Which of
+     two sources creates a posting both list depends on the polling order (employer,
+     then platform), so the new source may simply have reached it first: it may be
+     genuinely new, and deserves a look like a NEW entry (backlog D46). The live digest
+     and a rebuilt one (`vedetta digest --run N`) compute it the same way
+     (`digest/rebuild.py`, `same_run_established`). If computing it fails during a run,
+     the run and its digest go on without any note, and the run's progress notes say so.
 3. **Nothing is sent when every source of the run seeded on it**: when each one's poll
    silently recorded at least one posting (decided after the polls, in `run._execute_in`;
    `digest/dispatch.py:47-49`); with `--stdout` the digest is only printed. A first poll
@@ -181,7 +198,11 @@ changes four things:
    nothing: that source stays seeding, so its first poll that answers is still recorded
    silently, and the run's digest is sent, with the failure under SOURCE HEALTH. The
    postings of the sources that did seed on it are still reported as seeded, not as news.
-   The same holds for `vedetta run --seed`.
+   The same holds for `vedetta run --seed`. That is the price of the rule: a run in
+   which every source seeded mails nothing, so its SEEDED AND WORKABLE block reaches
+   nobody. Its postings stay reachable later through the run's page in the interface
+   ("Postings this run saw first"), and `vedetta digest --run N --stdout` prints the
+   digest it would have been, block included, without sending it.
 4. **Closures are unaffected**: `close_missing` runs as always, and on a first poll there
    is nothing on record to close. The guard's key-continuity rule (R3) has nothing to
    compare with and cannot fire (`boundary.py:225-226`); field drift (R4) needs five
@@ -190,8 +211,10 @@ changes four things:
 **A source for an employer already watched** (a second route, or a move to another
 platform) seeds the same way: seeding is decided per source, so its first poll records as
 seeded everything it lists that is not matched to a posting already on record, and no
-digest names any of it, including what the employer published while its old source was
-failing. On the one move on record nothing was matched: the two platforms wrote
+digest reports any of it as news, including what the employer published while its old
+source was failing: the run's digest names only the workable ones, once, under SEEDED AND
+WORKABLE (point 2 above), at most 40 of them, and nothing at all when every source of the
+run seeded. On the one move on record nothing was matched: the two platforms wrote
 locations differently. After that first run, read by hand what it recorded for the
 employer. In the interface, the postings list filtered to the employer
 (`/postings?employer=<key>`, with the employer's key in the watchlist, or click its name
@@ -262,9 +285,10 @@ Before trusting the source, check:
 If all of that holds, set `verified_on` in the production watchlist with a
 `verified_note`, and let the scheduled run do the real first poll.
 
-**What the digest shows the first days.** The first run: the `SEEDED` paragraph above,
-and the source counted among the `ok` polls under SOURCE HEALTH (an `ok` source is not
-named there) (`digest/render.py:173-191`). From the second
+**What the digest shows the first days.** The first run: the `SEEDED` paragraph above
+and, when the run is mailed and one of its seeded postings passes your rules, its SEEDED
+AND WORKABLE block, and the source counted among the `ok` polls under SOURCE HEALTH (an
+`ok` source is not named there) (`digest/render.py:173-191`). From the second
 run its new postings are reported as news. Notes appear as `NOTE` lines under the
 health section (`digest/render.py:245-249`); a recurring one is a decision for the
 operator, not noise to ignore (the sitemap one, backlog D26, is the example). A source

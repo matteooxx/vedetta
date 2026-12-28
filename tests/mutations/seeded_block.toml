@@ -1,0 +1,320 @@
+# Mutants for the SEEDED AND WORKABLE block of the digest, its subject bit and the
+# same-run note (tests/test_seeded_block.py, tests/test_rebuild_seeding.py,
+# tests/test_seeding_failures.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/seeded_block.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+# The block's cap is anchored on its own name: render.py caps EXCLUDED at 40 too.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_seeded_block.py", "tests/test_rebuild_seeding.py",
+         "tests/test_seeding_failures.py", "tests/test_fakesite.py"]
+
+[[mutant]]
+id = "SB1"
+why = "the block lists every seeded row, the ones the rules exclude included"
+file = "vedetta/digest/render.py"
+old = 'seeded_workable = sorted((p for p in seeded if p["workable"]),'
+new = 'seeded_workable = sorted((p for p in seeded),'
+kills = [
+    "tests/test_seeded_block.py::test_the_block_lists_only_the_workable_seeded_rows",
+    "tests/test_seeded_block.py::test_no_workable_seeded_row_says_so_and_prints_no_block",
+    "tests/test_rebuild_seeding.py::test_digest_run_stdout_does_not_mail_the_new_sources_back_catalogue",
+]
+
+[[mutant]]
+id = "SB2"
+why = "the block's cap is 41 lines, not 40"
+file = "vedetta/digest/render.py"
+old = 'for posting in seeded_workable[:40]:'
+new = 'for posting in seeded_workable[:41]:'
+kills = [
+    "tests/test_seeded_block.py::test_41_workable_print_40_lines_and_the_remainder",
+]
+
+[[mutant]]
+id = "SB3"
+why = "the remainder counts one posting too many"
+file = "vedetta/digest/render.py"
+old = '{len(seeded_workable) - 40} more.'
+new = '{len(seeded_workable) - 39} more.'
+kills = [
+    "tests/test_seeded_block.py::test_41_workable_print_40_lines_and_the_remainder",
+]
+
+[[mutant]]
+id = "SB4"
+why = "the remainder printed when exactly 40 are listed, saying 0 more"
+file = "vedetta/digest/render.py"
+old = 'if len(seeded_workable) > 40:'
+new = 'if len(seeded_workable) >= 40:'
+kills = [
+    "tests/test_seeded_block.py::test_exactly_40_workable_print_40_lines_and_no_remainder",
+]
+
+[[mutant]]
+id = "SB5"
+why = "the block not sorted: it follows the order the rows were found in"
+file = "vedetta/digest/render.py"
+old = 'key=lambda p: (-p["score"], p["employer"], p["title"]))'
+new = 'key=lambda p: 0)'
+kills = [
+    "tests/test_seeded_block.py::test_the_block_is_best_first_and_a_tie_goes_by_employer_then_title",
+]
+
+[[mutant]]
+id = "SB6"
+why = "sorted on the score alone: a tie keeps insertion order, not employer then title"
+file = "vedetta/digest/render.py"
+old = 'key=lambda p: (-p["score"], p["employer"], p["title"]))'
+new = 'key=lambda p: -p["score"])'
+kills = [
+    "tests/test_seeded_block.py::test_the_block_is_best_first_and_a_tie_goes_by_employer_then_title",
+]
+
+[[mutant]]
+id = "SB7"
+why = "sorted worst first"
+file = "vedetta/digest/render.py"
+old = 'key=lambda p: (-p["score"], p["employer"], p["title"]))'
+new = 'key=lambda p: (p["score"], p["employer"], p["title"]))'
+kills = [
+    "tests/test_seeded_block.py::test_the_block_is_best_first_and_a_tie_goes_by_employer_then_title",
+]
+
+[[mutant]]
+id = "SB8"
+why = "the subject's seeded bit back to N seeded, without the workable count"
+file = "vedetta/digest/render.py"
+old = 'bits.append(f"{seeded} seeded ({workable} workable)")'
+new = 'bits.append(f"{seeded} seeded")'
+kills = [
+    "tests/test_seeded_block.py::test_the_subject_counts_the_seeded_and_the_workable_among_them",
+    "tests/test_seeded_block.py::test_no_workable_seeded_row_says_so_and_prints_no_block",
+]
+
+[[mutant]]
+id = "SB9"
+why = "the subject counts every seeded row as workable"
+file = "vedetta/digest/render.py"
+old = 'workable = sum(1 for p in report["seeded"] if p["workable"])'
+new = 'workable = seeded'
+kills = [
+    "tests/test_seeded_block.py::test_the_subject_counts_the_seeded_and_the_workable_among_them",
+    "tests/test_seeded_block.py::test_no_workable_seeded_row_says_so_and_prints_no_block",
+]
+
+[[mutant]]
+id = "SB10"
+why = "the SEEDED paragraph counts every seeded row as passing the rules"
+file = "vedetta/digest/render.py"
+old = 'lines.append(f"{len(seeded_workable)} of them pass your rules: listed once below.")'
+new = 'lines.append(f"{len(seeded)} of them pass your rules: listed once below.")'
+kills = [
+    "tests/test_seeded_block.py::test_the_seeded_paragraph_says_how_many_pass_the_rules",
+]
+
+[[mutant]]
+id = "SB11"
+why = "with no workable seeded row the SEEDED paragraph says nothing about the rules"
+file = "vedetta/digest/render.py"
+old = 'lines.append("None of them pass your rules.")'
+new = 'pass'
+kills = [
+    "tests/test_seeded_block.py::test_no_workable_seeded_row_says_so_and_prints_no_block",
+]
+
+[[mutant]]
+id = "SB12"
+why = "the block's heading printed on every digest, with no workable seeded row too"
+file = "vedetta/digest/render.py"
+old = '''
+    if seeded_workable:
+        lines.append(f"SEEDED AND WORKABLE ({len(seeded_workable)})")'''
+new = '''
+    if True:
+        lines.append(f"SEEDED AND WORKABLE ({len(seeded_workable)})")'''
+kills = [
+    "tests/test_seeded_block.py::test_no_workable_seeded_row_says_so_and_prints_no_block",
+    "tests/test_seeded_block.py::test_a_run_without_seeded_rows_renders_as_before[empty]",
+    "tests/test_seeded_block.py::test_a_run_without_seeded_rows_renders_as_before[absent]",
+]
+
+[[mutant]]
+id = "SB13"
+why = "the block printed before the NEW list"
+file = "vedetta/digest/render.py"
+old = '''
+            lines.append("  the postings this run saw first.")
+        lines.append("")'''
+new = '''
+            lines.append("  the postings this run saw first.")
+        lines.append("")
+        top = lines.index(f"SEEDED AND WORKABLE ({len(seeded_workable)})")
+        moved = lines[top:]
+        del lines[top:]
+        lines[3:3] = moved'''
+kills = [
+    "tests/test_seeded_block.py::test_the_block_comes_after_the_whole_new_list_and_before_excluded",
+]
+
+[[mutant]]
+id = "SB14"
+why = "the block printed after EXCLUDED"
+file = "vedetta/digest/render.py"
+old = '''
+            lines.append(f"  ... and {len(excluded) - 40} more, all visible in the interface")
+        lines.append("")'''
+new = '''
+            lines.append(f"  ... and {len(excluded) - 40} more, all visible in the interface")
+        lines.append("")
+        top = [i for i, line in enumerate(lines) if line.startswith("SEEDED AND WORKABLE (")]
+        if top:
+            end = lines.index(f"EXCLUDED BY YOUR PROFILE ({len(excluded)})")
+            moved = lines[top[0]:end]
+            del lines[top[0]:end]
+            lines.extend(moved)'''
+kills = [
+    "tests/test_seeded_block.py::test_the_block_comes_after_the_whole_new_list_and_before_excluded",
+]
+
+[[mutant]]
+id = "SB15"
+why = "the workable seeded rows also printed inside the NEW AND WORKABLE section"
+file = "vedetta/digest/render.py"
+old = 'for posting in group:'
+new = 'for posting in group + (seeded_workable if heading is None else []):'
+kills = [
+    "tests/test_seeding_failures.py::test_one_source_seeding_and_one_failing_is_mailed_without_the_seeded",
+    "tests/test_seeding_failures.py::test_a_forced_seeding_run_with_a_failing_source_is_mailed",
+    "tests/test_rebuild_seeding.py::test_digest_run_stdout_does_not_mail_the_new_sources_back_catalogue",
+    "tests/test_rebuild_seeding.py::test_every_source_new_and_one_failing_is_rebuilt_to_be_mailed",
+]
+
+[[mutant]]
+id = "SB16"
+why = "the same-run note printed on every line of the block"
+file = "vedetta/digest/render.py"
+old = 'if posting.get("same_run_established") else "")'
+new = 'if True else "")'
+kills = [
+    "tests/test_seeded_block.py::test_the_note_is_on_the_flagged_seeded_rows_only",
+    "tests/test_rebuild_seeding.py::test_the_live_and_the_rebuilt_digest_print_the_same_block_and_notes",
+]
+
+[[mutant]]
+id = "SB17"
+why = "the same-run note printed on a NEW entry whose row holds the flag"
+file = "vedetta/digest/render.py"
+old = '''lines.append(f"* {posting['employer']} - {posting['title']}{flag}")'''
+new = '''lines.append(f"* {posting['employer']} - {posting['title']}{flag}" + (" [also seen this run by an established source: possibly new]" if posting.get("same_run_established") else ""))'''
+kills = [
+    "tests/test_seeded_block.py::test_the_note_is_on_the_flagged_seeded_rows_only",
+]
+
+[[mutant]]
+id = "SB18"
+why = "the rebuild does not compute the flag: a rebuilt digest never carries the note"
+file = "vedetta/digest/rebuild.py"
+old = 'posting["same_run_established"] = posting["posting_id"] in established'
+new = 'posting["same_run_established"] = False'
+kills = [
+    "tests/test_rebuild_seeding.py::test_the_live_and_the_rebuilt_digest_print_the_same_block_and_notes",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[early-seeded-True]",
+]
+
+[[mutant]]
+id = "SB19"
+why = "the live run does not compute the flag: a live digest never carries the note"
+file = "vedetta/run.py"
+old = 'posting["same_run_established"] = posting["posting_id"] in established'
+new = 'posting["same_run_established"] = False'
+kills = [
+    "tests/test_rebuild_seeding.py::test_the_live_and_the_rebuilt_digest_print_the_same_block_and_notes",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[early-seeded-True]",
+]
+
+[[mutant]]
+id = "SB20"
+why = "the flag counts every source's sighting, the seeding source's own included"
+file = "vedetta/digest/rebuild.py"
+old = '(run_id,)) if row[1] not in seeding}'
+new = '(run_id,))}'
+kills = [
+    "tests/test_rebuild_seeding.py::test_the_live_and_the_rebuilt_digest_print_the_same_block_and_notes",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[early-seeded-True]",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[later-new-False]",
+    "tests/test_rebuild_seeding.py::test_a_sighting_on_another_run_gives_no_note",
+]
+
+[[mutant]]
+id = "SB21"
+why = "the flag ignores the run: a sighting by an established source on another run counts"
+file = "vedetta/digest/rebuild.py"
+old = '"SELECT DISTINCT posting_id, source_id FROM sighting WHERE run_id = ?"'
+new = '"SELECT DISTINCT posting_id, source_id FROM sighting WHERE ? > 0"'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_sighting_on_another_run_gives_no_note",
+]
+
+[[mutant]]
+id = "SB22"
+why = "the live run asks the flag without its seeding sources: every seeded row is marked"
+file = "vedetta/run.py"
+old = 'rebuild_mod.same_run_established(conn, run_id, seeding_sources)'
+new = 'rebuild_mod.same_run_established(conn, run_id, set())'
+kills = [
+    "tests/test_rebuild_seeding.py::test_the_live_and_the_rebuilt_digest_print_the_same_block_and_notes",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[early-seeded-True]",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[later-new-False]",
+    "tests/test_rebuild_seeding.py::test_a_sighting_on_another_run_gives_no_note",
+]
+
+[[mutant]]
+id = "SB23"
+why = "the rebuild asks the flag without its seeding sources: every seeded row is marked"
+file = "vedetta/digest/rebuild.py"
+old = 'established = same_run_established(conn, run_id, seeding)'
+new = 'established = same_run_established(conn, run_id, set())'
+kills = [
+    "tests/test_rebuild_seeding.py::test_the_live_and_the_rebuilt_digest_print_the_same_block_and_notes",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[early-seeded-True]",
+    "tests/test_rebuild_seeding.py::test_the_note_follows_the_polling_order[later-new-False]",
+    "tests/test_rebuild_seeding.py::test_a_sighting_on_another_run_gives_no_note",
+]
+
+[[mutant]]
+id = "SB24"
+why = "the guard catches nothing the query raises: the run aborts before its digest is queued"
+file = "vedetta/run.py"
+old = 'except Exception as exc:  # the same-run note'
+new = 'except ZeroDivisionError as exc:  # the same-run note'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_failing_note_query_drops_the_note_and_nothing_else",
+]
+
+[[mutant]]
+id = "SB25"
+why = "the guard catches the failure but leaves the seeded rows without the flag"
+file = "vedetta/run.py"
+old = 'posting["same_run_established"] = False'
+new = 'pass'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_failing_note_query_drops_the_note_and_nothing_else",
+]
+
+[[mutant]]
+id = "SB26"
+why = "the guard's failure is not reported"
+file = "vedetta/run.py"
+old = 'reporter.note(f"same-run note not computed, no seeded posting marked: {exc}")'
+new = 'pass'
+kills = [
+    "tests/test_rebuild_seeding.py::test_a_failing_note_query_drops_the_note_and_nothing_else",
+]
