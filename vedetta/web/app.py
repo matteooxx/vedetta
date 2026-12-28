@@ -613,6 +613,9 @@ def create_app() -> Flask:
         cfg = load_config()
         conn = open_db(cfg)
         snap = progress_mod.snapshot(conn, run_id)
+        # The digest text kept for this run, the one `vedetta digest --as-sent` prints.
+        kept = dispatch_mod.latest_kept(conn, run_id) if snap is not None else None
+        kept_count = dispatch_mod.count_kept(conn, run_id) if kept is not None else 0
         conn.close()
         if snap is None:
             abort(404)
@@ -622,7 +625,8 @@ def create_app() -> Flask:
         # the page rather than leaving the reader to wonder where the email went.
         queued = any(item.run_id == run_id
                      for item in outbox.pending(cfg.db_path))
-        return render_template("run.html", snap=snap, queued=queued)
+        return render_template("run.html", snap=snap, queued=queued, kept=kept,
+                               kept_count=kept_count)
 
     @app.post("/relabel")
     def relabel_now():

@@ -462,6 +462,24 @@ among an employer's notices written by finished scheduled runs after its anchor;
 scheduled runs on one date count once, and an employer comes due at 28 (`WAIT_DAYS`,
 `noroute.py`).
 
+### One table after the design (the kept digest text)
+
+Additive, and `vedetta/db.py` is still the authority. Created by `CREATE TABLE IF NOT
+EXISTS` on every `db.connect`, so it does not appear in `MIGRATIONS`; it cascades on delete
+from `run`. Its SQL is in one place, `vedetta/digest/dispatch.py`, which `dispatch`,
+`vedetta outbox --sent`, `vedetta digest --as-sent` and the run page all use. The code was
+built on 2026-12-28; it is not deployed, so no production database holds the table yet.
+
+**`digest_text`** - one row for every digest text `dispatch` composed, appended after the
+delivery step. Columns: `id`, `run_id`, `composed_at` (UTC ISO stamp), `action`
+(`skipped`, `queued`, `sent` or `unsendable`, the outcome of `dispatch`), `rebuilt` (1 for
+a digest rebuilt by `vedetta digest --run N`), `subject` and `body` (byte for byte as
+composed) and `sent_at` (UTC ISO stamp of the recorded delivery, NULL until then). One
+index, `digest_text_run (run_id, id)`. `sent_at` is the only column ever updated: after
+an SMTP send once `run.digest_sent` is set, or by `vedetta outbox --sent N` on the latest
+`queued` or `unsendable` row of run N. A run can hold several rows: a rebuilt digest adds
+one beside the live one.
+
 ## Reconciliation
 
 In strength order. Weaker rules never override stronger ones.

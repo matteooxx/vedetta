@@ -90,6 +90,16 @@ and the next run picks up where this one left off.</p>
 </div>
 {% endif %}
 
+{% if kept %}
+<details class="digest-kept">
+  <summary>The digest as composed</summary>
+  <p class="small">{{ kept.action }}, composed {{ kept.composed_at }}, {% if kept.sent_at %}delivered {{ kept.sent_at }}{% else %}no delivery recorded{% endif %}; {{ kept_count }} text{{ 's' if kept_count != 1 }} kept for this run</p>
+  <pre>{{ kept.subject }}
+
+{{ kept.body }}</pre>
+</details>
+{% endif %}
+
 <div class="row" style="margin-top:20px">
   <a href="{{ url_for('dashboard') }}">Dashboard</a>
   {% if not snap.live %}

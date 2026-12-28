@@ -130,6 +130,11 @@ def _rows(n: int) -> dict[str, dict]:
                                why="no enabled and verified source", anchor_run=n,
                                run_days=28),
         "no_route_notice": dict(run_id=n, employer_id=n, anchor_run=n, open_count=3),
+        # In none of the three frozen schemas either: it arrived after all of them.
+        "digest_text": dict(id=n, run_id=n, composed_at="2026-11-01T05:07:30+00:00",
+                            action="queued", rebuilt=1, subject=f"Vedetta run {n}",
+                            body="The digest as composed.",
+                            sent_at="2026-11-01T07:00:00+00:00"),
         # Only in the prod schema. Empty in production; filled here anyway, so that
         # (b) proves connect() leaves the rows of a table it does not know alone.
         "mail_observation": dict(id=n, message_id=f"<msg-{n}@example.invalid>",
