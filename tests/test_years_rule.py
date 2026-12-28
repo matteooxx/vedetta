@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from vedetta.labels.engine import RuleEngine
+from vedetta.profile import Profile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -163,3 +164,113 @@ def test_a_nan_ceiling_drops_every_figure():
                         "ignore_above": float("nan")}}
     engine = RuleEngine({"profile": {"max_years_experience": 4}, "rules": [rule]})
     assert engine.apply("7 years of experience required.", title="x") == []
+
+
+# --- the far-above rule, as shipped ------------------------------------------
+#
+# A second rule reads the same figure: a warning above `max_years_experience`, and a
+# blocking label for 5 to 10 years. Read from the shipped files, so the examples a
+# new installation copies are the ones tested.
+
+def _shipped(name):
+    with open(os.path.join(ROOT, "config", f"{name}.example.yaml"),
+              encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
+
+
+def _rule(rule_id):
+    return next(r for r in _shipped("rules")["rules"] if r["id"] == rule_id)
+
+
+@pytest.fixture(scope="module")
+def shipped():
+    """Every shipped rule with the shipped profile numbers: both years rules judge
+    the same text, as they do in a run."""
+    return RuleEngine(_shipped("rules"))
+
+
+def _fired(engine, text, title="Software Engineer"):
+    return {l.rule_id: l for l in engine.apply(text, title=title)
+            if l.rule_id in ("seniority-threshold", "seniority-far-above")}
+
+
+def test_five_years_fires_the_far_above_rule_and_four_does_not(shipped):
+    fired = _fired(shipped, "We look for 5 years of experience with cloud tooling.")
+    assert fired["seniority-far-above"].value == "5"
+    assert fired["seniority-far-above"].severity == "blocking"
+    # A gate, not a cluster: a cluster label counts as a target-track match.
+    assert fired["seniority-far-above"].kind == "gate"
+    # The text the digest shows for this label.
+    assert fired["seniority-far-above"].explain == (
+        "asks for 5 or more years of experience - figure read:")
+    assert "seniority-far-above" not in _fired(
+        shipped, "We look for 4 years of experience with cloud tooling.")
+    # A range is read at its lower bound: three, which is within reach.
+    assert "seniority-far-above" not in _fired(
+        shipped, "We look for 3-5 years of experience with cloud tooling.")
+    # The rule reads the body: a figure in the title alone is not a requirement.
+    assert "seniority-far-above" not in _fired(
+        shipped, "Join a friendly team.", title="Engineer, 6 years of experience")
+
+
+def test_twelve_years_is_a_warning_only(shipped):
+    fired = _fired(shipped, "Applicants need 12 years of experience in networking.")
+    assert "seniority-far-above" not in fired
+    assert fired["seniority-threshold"].value == "12"
+    # Eleven is still under the blocking rule's ceiling of 10 plus one: warning only.
+    assert list(_fired(
+        shipped, "Applicants need 11 years of experience in networking.")) == ["seniority-threshold"]
+    # The ceiling itself is compared, not dropped.
+    assert "seniority-far-above" in _fired(
+        shipped, "Applicants need 10 years of experience in networking.")
+
+
+def test_twenty_five_years_fires_neither_and_fifteen_is_a_warning(shipped):
+    assert _fired(shipped, "Applicants need 25 years of experience in networking.") == {}
+    fired = _fired(shipped, "Applicants need 15 years of experience in networking.")
+    assert list(fired) == ["seniority-threshold"]
+    assert fired["seniority-threshold"].value == "15"
+    # Sixteen is above the warning's ceiling: dropped, nothing fires.
+    assert _fired(shipped, "Applicants need 16 years of experience in networking.") == {}
+
+
+def test_the_two_years_rules_read_with_the_same_patterns():
+    """One figure, two thresholds. Patterns that drifted apart would let the
+    blocking rule read a figure the warning does not, or the other way round."""
+    assert _rule("seniority-far-above")["extract"] == _rule("seniority-threshold")["extract"]
+    assert len(_rule("seniority-far-above")["extract"]) == 2
+
+
+def test_the_far_above_label_does_not_fold_a_posting_until_listed(shipped):
+    """The shipped profile leaves the id commented out: the label is seen first,
+    and only listing it under exclude_if makes the posting unworkable."""
+    profile_doc = _shipped("profile")
+    profile = Profile.from_dict(profile_doc)
+    title = "Cloud Engineer"
+    labels = shipped.apply("We look for 6 years of experience with Terraform.",
+                           title=title)
+    labels = labels + profile.labels_for(title, None)
+    track = profile.track_label(labels)
+    if track is not None:
+        labels = labels + [track]
+    assert "seniority-far-above" in {l.rule_id for l in labels}
+    assert "seniority-far-above" not in profile.exclude_if
+    assert profile.is_workable(labels)
+    # And listing it does fold the same posting, so the check above is not vacuous.
+    listed = Profile.from_dict(
+        {**profile_doc, "exclude_if": profile.exclude_if + ["seniority-far-above"]})
+    assert [l.rule_id for l in listed.blocked_by(labels)] == ["seniority-far-above"]
+
+
+def test_the_far_above_label_is_not_a_track_match(shipped):
+    """An off-track title stays folded by no-target-track: the far-above label is a
+    gate, and a cluster label would count as the right kind of work."""
+    profile = Profile.from_dict(_shipped("profile"))
+    title = "Payroll Administrator"
+    labels = shipped.apply("We look for 6 years of experience with payroll software.",
+                           title=title)
+    labels = labels + profile.labels_for(title, None)
+    assert "seniority-far-above" in {l.rule_id for l in labels}
+    track = profile.track_label(labels)
+    assert track is not None and track.rule_id == "no-target-track"
+    assert [l.rule_id for l in profile.blocked_by(labels)] == ["no-target-track"]

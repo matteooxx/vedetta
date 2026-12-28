@@ -1,0 +1,155 @@
+# Mutants for the two years-of-experience rules as shipped in the example files
+# (tests/test_years_rule.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/years_rules.toml
+#
+# They break the YAML, not the engine: the tests read config/rules.example.yaml and
+# config/profile.example.yaml, so a mis-set number there must turn them red. Each row
+# names the test nodes that must catch it. A mutant counts as killed ONLY if every
+# named node fails in its CALL phase and at least one other test passes. `old` must
+# occur EXACTLY ONCE in `file`; the tool checks it before applying each mutant. The
+# two rules share their `extract` lines, so an anchor on one of them carries the
+# next line as context. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_years_rule.py", "tests/test_fakesite.py"]
+
+[[mutant]]
+id = "Y1"
+why = "the blocking rule's limit lowered: 4 years fires it"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, value: 4, ignore_above: 10 }'
+new = 'compare: { operator: gt, value: 3, ignore_above: 10 }'
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not"]
+
+[[mutant]]
+id = "Y2"
+why = "the blocking rule's limit raised: 5 years no longer fires it"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, value: 4, ignore_above: 10 }'
+new = 'compare: { operator: gt, value: 5, ignore_above: 10 }'
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not"]
+
+[[mutant]]
+id = "Y3"
+why = "the blocking rule's ceiling raised to the old warning ceiling: 12 years folds"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, value: 4, ignore_above: 10 }'
+new = 'compare: { operator: gt, value: 4, ignore_above: 25 }'
+kills = ["tests/test_years_rule.py::test_twelve_years_is_a_warning_only"]
+
+[[mutant]]
+id = "Y4"
+why = "the blocking rule's ceiling lowered by one: 10 years is dropped instead of compared"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, value: 4, ignore_above: 10 }'
+new = 'compare: { operator: gt, value: 4, ignore_above: 9 }'
+kills = ["tests/test_years_rule.py::test_twelve_years_is_a_warning_only"]
+
+[[mutant]]
+id = "Y5"
+why = "the warning's ceiling back at 25: 25 years fires the warning"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, field: max_years_experience, ignore_above: 15 }'
+new = 'compare: { operator: gt, field: max_years_experience, ignore_above: 25 }'
+kills = ["tests/test_years_rule.py::test_twenty_five_years_fires_neither_and_fifteen_is_a_warning"]
+
+[[mutant]]
+id = "Y6"
+why = "the warning's ceiling lowered by one: 15 years is dropped instead of compared"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, field: max_years_experience, ignore_above: 15 }'
+new = 'compare: { operator: gt, field: max_years_experience, ignore_above: 14 }'
+kills = ["tests/test_years_rule.py::test_twenty_five_years_fires_neither_and_fifteen_is_a_warning"]
+
+[[mutant]]
+id = "Y7"
+why = "one character changed in the blocking rule's second pattern: the two rules read differently"
+file = "config/rules.example.yaml"
+old = '''[^.;\n\d]{0,25}?\b(\d{1,2})\s*\+?\s*(?:(?:to|-|–)\s*\d{1,2}\s*)?years?\b'
+    compare: { operator: gt, value: 4'''
+new = '''[^.;\n\d]{0,26}?\b(\d{1,2})\s*\+?\s*(?:(?:to|-|–)\s*\d{1,2}\s*)?years?\b'
+    compare: { operator: gt, value: 4'''
+kills = ["tests/test_years_rule.py::test_the_two_years_rules_read_with_the_same_patterns"]
+
+[[mutant]]
+id = "Y8"
+why = "the id uncommented in the example profile: the label folds the posting from day one"
+file = "config/profile.example.yaml"
+old = '  # - seniority-far-above'
+new = '  - seniority-far-above'
+kills = ["tests/test_years_rule.py::test_the_far_above_label_does_not_fold_a_posting_until_listed"]
+
+[[mutant]]
+id = "Y9"
+why = "operator gte, which the engine reads as equality: 5 years no longer fires"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, value: 4'
+new = 'compare: { operator: gte, value: 4'
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not"]
+
+[[mutant]]
+id = "Y10"
+why = "operator lt: the rule fires below the limit, not above it"
+file = "config/rules.example.yaml"
+old = 'compare: { operator: gt, value: 4'
+new = 'compare: { operator: lt, value: 4'
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not"]
+
+[[mutant]]
+id = "Y11"
+why = "the blocking rule shipped as a warning"
+file = "config/rules.example.yaml"
+old = '''  - id: seniority-far-above
+    kind: gate
+    severity: blocking'''
+new = '''  - id: seniority-far-above
+    kind: gate
+    severity: warning'''
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not"]
+
+[[mutant]]
+id = "Y12"
+why = "the blocking rule's `field: body` removed: it reads the title too"
+file = "config/rules.example.yaml"
+old = '''    # above 10 is more often something else on the page, so it stays a warning.
+    field: body'''
+new = '''    # above 10 is more often something else on the page, so it stays a warning.'''
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not"]
+
+[[mutant]]
+id = "Y13"
+why = "the blocking rule shipped as a cluster: an off-track posting asking for 5+ years counts as a track match and turns workable"
+file = "config/rules.example.yaml"
+old = '''  - id: seniority-far-above
+    kind: gate'''
+new = '''  - id: seniority-far-above
+    kind: cluster'''
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not",
+         "tests/test_years_rule.py::test_the_far_above_label_is_not_a_track_match"]
+
+[[mutant]]
+id = "Y14"
+why = "one word of the blocking rule's explain changed: the digest's cue reads differently"
+file = "config/rules.example.yaml"
+old = 'explain: "asks for 5 or more years of experience - figure read:"'
+new = 'explain: "asks for 5 or more years of experience - figure found:"'
+kills = ["tests/test_years_rule.py::test_five_years_fires_the_far_above_rule_and_four_does_not"]
+
+[[mutant]]
+id = "Y15"
+why = "the blocking rule's ceiling raised from 10 to 11: an 11-year ask is compared and blocks instead of being a warning only"
+file = "config/rules.example.yaml"
+old = "compare: { operator: gt, value: 4, ignore_above: 10 }"
+new = "compare: { operator: gt, value: 4, ignore_above: 11 }"
+kills = ["tests/test_years_rule.py::test_twelve_years_is_a_warning_only"]
+
+[[mutant]]
+id = "Y16"
+why = "the warning's ceiling raised from 15 to 16: a 16-year ask is compared and warns instead of being dropped"
+file = "config/rules.example.yaml"
+old = "compare: { operator: gt, field: max_years_experience, ignore_above: 15 }"
+new = "compare: { operator: gt, field: max_years_experience, ignore_above: 16 }"
+kills = ["tests/test_years_rule.py::test_twenty_five_years_fires_neither_and_fifteen_is_a_warning"]

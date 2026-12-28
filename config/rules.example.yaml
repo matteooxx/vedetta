@@ -64,7 +64,22 @@ rules:
     # Second line of defence, for the next way a pattern turns out to be wrong: no
     # advert asks for more than this, so a larger figure is read as something else on
     # the page and dropped rather than compared.
-    compare: { operator: gt, field: max_years_experience, ignore_above: 25 }
+    compare: { operator: gt, field: max_years_experience, ignore_above: 15 }
+
+  - id: seniority-far-above
+    kind: gate
+    severity: blocking
+    explain: "asks for 5 or more years of experience - figure read:"
+    # The same figure as seniority-threshold, read by the same two patterns (keep
+    # them identical), for the postings far out of reach. A label like any other
+    # until its id is listed under exclude_if in profile.yaml; only then does it
+    # make a posting unworkable. Its ceiling is lower than the warning's: a figure
+    # above 10 is more often something else on the page, so it stays a warning.
+    field: body
+    extract:
+      - '(?i)\b(\d{1,2})\s*\+?\s*(?:(?:to|-|–)\s*\d{1,2}\s*)?years?\b(?!\s+old\b)[^.;\n\d]{0,40}?\bexperience\b'
+      - '(?i)\bexperience\b[^.;\n\d]{0,25}?\b(\d{1,2})\s*\+?\s*(?:(?:to|-|–)\s*\d{1,2}\s*)?years?\b'
+    compare: { operator: gt, value: 4, ignore_above: 10 }
 
   - id: visa-not-sponsored
     kind: gate
