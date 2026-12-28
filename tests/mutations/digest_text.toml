@@ -1,0 +1,790 @@
+# Mutants for the kept digest texts, `digest_text` (tests/test_digest_text.py,
+# tests/test_digest_text_existing_db.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/digest_text.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_digest_text.py", "tests/test_digest_text_existing_db.py",
+         "tests/test_fakesite.py"]
+
+# --- one row per outcome, committed
+
+[[mutant]]
+id = "DT1"
+why = "the SMTP path keeps no row"
+file = "vedetta/digest/dispatch.py"
+old = 'row_id = _keep(conn, outcome, run_id, rebuilt)'
+new = 'row_id = None'
+kills = [
+    "tests/test_digest_text.py::test_a_sent_digest_is_kept_and_stamped_after_the_send",
+    "tests/test_digest_text.py::test_an_smtp_send_with_the_stamp_failing_is_still_sent",
+]
+
+[[mutant]]
+id = "DT2"
+why = "the INSERT is never committed: the next connection sees no row"
+file = "vedetta/digest/dispatch.py"
+old = '''
+    conn.commit()
+    return cur.lastrowid'''
+new = '''
+    return cur.lastrowid'''
+kills = [
+    "tests/test_digest_text.py::test_a_queued_digest_is_kept_with_no_delivery_time",
+    "tests/test_digest_text.py::test_a_fully_seeded_run_keeps_one_skipped_row",
+    "tests/test_digest_text.py::test_an_unsendable_digest_is_queued_then_kept",
+    "tests/test_digest_text.py::test_a_rebuilt_digest_through_dispatch_keeps_a_second_row",
+]
+
+[[mutant]]
+id = "DT3"
+why = "the skipped path keeps no row"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        _keep(conn, outcome, run_id, rebuilt)
+        return outcome
+
+    if config.transport == "host":'''
+new = '''
+        return outcome
+
+    if config.transport == "host":'''
+kills = [
+    "tests/test_digest_text.py::test_a_fully_seeded_run_keeps_one_skipped_row",
+]
+
+[[mutant]]
+id = "DT4"
+why = "the unsendable path keeps no row"
+file = "vedetta/digest/dispatch.py"
+old = '''f"instead: {path}", subject, body)
+        _keep(conn, outcome, run_id, rebuilt)'''
+new = '''f"instead: {path}", subject, body)'''
+kills = [
+    "tests/test_digest_text.py::test_an_unsendable_digest_is_queued_then_kept",
+]
+
+[[mutant]]
+id = "DT5"
+why = "rebuilt is never stored: a rebuilt digest's row reads as a live one"
+file = "vedetta/digest/dispatch.py"
+old = '(run_id, now_iso(), action, int(rebuilt), subject, body))'
+new = '(run_id, now_iso(), action, 0, subject, body))'
+kills = [
+    "tests/test_digest_text.py::test_a_rebuilt_digest_through_dispatch_keeps_a_second_row",
+]
+
+# --- a failing insert stops no delivery
+
+[[mutant]]
+id = "DT6"
+why = "no try around the INSERT: a failed write stops dispatch"
+file = "vedetta/digest/dispatch.py"
+old = '''
+    try:
+        return keep_text(conn, run_id, outcome.action, rebuilt,
+                         outcome.subject, outcome.body)
+    except Exception:  # the kept text only: the delivery step has already happened'''
+new = '''
+    if True:
+        return keep_text(conn, run_id, outcome.action, rebuilt,
+                         outcome.subject, outcome.body)
+    if False:'''
+kills = [
+    "tests/test_digest_text.py::test_an_insert_that_raises_leaves_the_digest_queued",
+    "tests/test_digest_text.py::test_an_insert_that_raises_on_the_smtp_path_still_records_the_send",
+]
+
+[[mutant]]
+id = "DT7"
+why = "the failed INSERT is not rolled back: its transaction and write lock stay open"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        _discard_own_write(conn)
+        outcome.detail += NOT_KEPT'''
+new = '''
+        outcome.detail += NOT_KEPT'''
+kills = [
+    "tests/test_digest_text.py::test_an_insert_that_raises_leaves_the_digest_queued",
+]
+
+[[mutant]]
+id = "DT8"
+why = "a failed INSERT is not said in the detail"
+file = "vedetta/digest/dispatch.py"
+old = 'NOT_KEPT = " The text could not be kept."'
+new = 'NOT_KEPT = ""'
+kills = [
+    "tests/test_digest_text.py::test_an_insert_that_raises_leaves_the_digest_queued",
+    "tests/test_digest_text.py::test_an_insert_that_raises_on_the_smtp_path_still_records_the_send",
+]
+
+# --- the text, byte for byte
+
+[[mutant]]
+id = "DT9"
+why = "the subject is stored as the body"
+file = "vedetta/digest/dispatch.py"
+old = '(run_id, now_iso(), action, int(rebuilt), subject, body))'
+new = '(run_id, now_iso(), action, int(rebuilt), subject, subject))'
+kills = [
+    "tests/test_digest_text.py::test_the_kept_subject_and_body_are_the_composed_ones",
+]
+
+# --- the order: the delivery step first, the row second
+
+[[mutant]]
+id = "DT10"
+why = "the host path writes its row before outbox.write"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        path = outbox.write(config.db_path, report["run_id"], subject, body)
+        outcome = Outcome("queued",'''
+new = '''
+        keep_text(conn, run_id, "queued", rebuilt, subject, body)
+        path = outbox.write(config.db_path, report["run_id"], subject, body)
+        outcome = Outcome("queued",'''
+kills = [
+    "tests/test_digest_text.py::test_an_outbox_write_that_raises_keeps_no_row",
+]
+
+[[mutant]]
+id = "DT11"
+why = "the unsendable path writes its row before outbox.write"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        path = outbox.write(config.db_path, report["run_id"], subject, body)
+        outcome = Outcome("unsendable",'''
+new = '''
+        keep_text(conn, run_id, "unsendable", rebuilt, subject, body)
+        path = outbox.write(config.db_path, report["run_id"], subject, body)
+        outcome = Outcome("unsendable",'''
+kills = [
+    "tests/test_digest_text.py::test_an_unsendable_digest_whose_outbox_write_raises_keeps_no_row",
+]
+
+[[mutant]]
+id = "DT12"
+why = "the SMTP path writes its row before mail.send"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        result = mail.send(subject, body, config.digest)'''
+new = '''
+        keep_text(conn, run_id, "sent", rebuilt, subject, body)
+        result = mail.send(subject, body, config.digest)'''
+kills = [
+    "tests/test_digest_text.py::test_a_send_that_raises_keeps_no_row_and_propagates",
+]
+
+# --- sent_at
+
+[[mutant]]
+id = "DT13"
+why = "sent_at is set at insert time"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        "INSERT INTO digest_text (run_id, composed_at, action, rebuilt, subject, body) "
+        "VALUES (?,?,?,?,?,?)",
+        (run_id, now_iso(), action, int(rebuilt), subject, body))'''
+new = '''
+        "INSERT INTO digest_text (run_id, composed_at, action, rebuilt, subject, body, "
+        "sent_at) VALUES (?,?,?,?,?,?,?)",
+        (run_id, now_iso(), action, int(rebuilt), subject, body, now_iso()))'''
+kills = [
+    "tests/test_digest_text.py::test_a_queued_digest_is_kept_with_no_delivery_time",
+    "tests/test_digest_text.py::test_an_unsendable_digest_is_queued_then_kept",
+    "tests/test_digest_text.py::test_a_fully_seeded_run_keeps_one_skipped_row",
+    "tests/test_digest_text.py::test_outbox_sent_stamps_the_latest_queued_text_of_that_run_only",
+    "tests/test_digest_text.py::test_an_smtp_send_with_the_stamp_failing_is_still_sent",
+]
+
+[[mutant]]
+id = "DT14"
+why = "the SMTP path never stamps sent_at"
+file = "vedetta/digest/dispatch.py"
+old = '''
+            stamp_sent(conn, row_id)
+        except Exception:  # the kept text's delivery time only'''
+new = '''
+            pass
+        except Exception:  # the kept text's delivery time only'''
+kills = [
+    "tests/test_digest_text.py::test_a_sent_digest_is_kept_and_stamped_after_the_send",
+    "tests/test_digest_text.py::test_an_smtp_send_with_the_stamp_failing_is_still_sent",
+]
+
+[[mutant]]
+id = "DT15"
+why = "the sent_at UPDATE is never committed"
+file = "vedetta/digest/dispatch.py"
+old = '''(now_iso(), row_id))
+    conn.commit()'''
+new = '''(now_iso(), row_id))'''
+kills = [
+    "tests/test_digest_text.py::test_a_sent_digest_is_kept_and_stamped_after_the_send",
+    "tests/test_digest_text.py::test_outbox_sent_stamps_the_latest_queued_text_of_that_run_only",
+]
+
+[[mutant]]
+id = "DT16"
+why = "outbox --sent stamps the latest row of the run whatever its action"
+file = "vedetta/digest/dispatch.py"
+old = '''"AND action IN ('queued', 'unsendable') ORDER BY id DESC LIMIT 1",'''
+new = '''"ORDER BY id DESC LIMIT 1",'''
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_stamps_the_latest_queued_text_of_that_run_only",
+]
+
+[[mutant]]
+id = "DT17"
+why = "outbox --sent stamps without the run condition: another run's row"
+file = "vedetta/digest/dispatch.py"
+old = '"SELECT id FROM digest_text WHERE run_id = ? "'
+new = '"SELECT id FROM digest_text WHERE ? > 0 "'
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_stamps_the_latest_queued_text_of_that_run_only",
+]
+
+[[mutant]]
+id = "DT18"
+why = "outbox --sent stamps the oldest queued row of the run"
+file = "vedetta/digest/dispatch.py"
+old = '''"AND action IN ('queued', 'unsendable') ORDER BY id DESC LIMIT 1",'''
+new = '''"AND action IN ('queued', 'unsendable') ORDER BY id ASC LIMIT 1",'''
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_stamps_the_latest_queued_text_of_that_run_only",
+]
+
+[[mutant]]
+id = "DT19"
+why = "outbox --sent never stamps"
+file = "vedetta/cli.py"
+old = '                dispatch_mod.stamp_delivered(kept, args.sent)'
+new = '                pass'
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_stamps_the_latest_queued_text_of_that_run_only",
+    "tests/test_digest_text.py::test_outbox_sent_with_the_stamp_failing_still_records_the_delivery",
+]
+
+# --- a failing sent_at write changes no delivery record
+
+[[mutant]]
+id = "DT20"
+why = "the stamp in cmd_outbox runs before mark_digest_sent, outside a try"
+file = "vedetta/cli.py"
+old = '''
+        run_mod.mark_digest_sent(conn, args.sent)'''
+new = '''
+        dispatch_mod.stamp_delivered(conn, args.sent)
+        run_mod.mark_digest_sent(conn, args.sent)'''
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_with_the_stamp_failing_still_records_the_delivery",
+]
+
+[[mutant]]
+id = "DT21"
+why = "no try around the stamp in cmd_outbox: the command fails after the delivery"
+file = "vedetta/cli.py"
+old = '''
+        try:
+            kept = db_mod.connect(cfg.db_path)
+            try:
+                dispatch_mod.stamp_delivered(kept, args.sent)
+            finally:
+                kept.close()
+        except Exception as exc:  # the delivery time only: the delivery stands'''
+new = '''
+        if True:
+            kept = db_mod.connect(cfg.db_path)
+            try:
+                dispatch_mod.stamp_delivered(kept, args.sent)
+            finally:
+                kept.close()
+        if False:'''
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_with_the_stamp_failing_still_records_the_delivery",
+]
+
+[[mutant]]
+id = "DT22"
+why = "no try around the SMTP sent_at UPDATE: the exception leaves dispatch"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        try:
+            stamp_sent(conn, row_id)
+        except Exception:  # the kept text's delivery time only'''
+new = '''
+        if True:
+            stamp_sent(conn, row_id)
+        if False:'''
+kills = [
+    "tests/test_digest_text.py::test_an_smtp_send_with_the_stamp_failing_is_still_sent",
+]
+
+[[mutant]]
+id = "DT23"
+why = "the SMTP sent_at UPDATE before mark_digest_sent: a failing stamp leaves digest_sent 0"
+file = "vedetta/digest/dispatch.py"
+old = '''
+    run_mod.mark_digest_sent(conn, report["run_id"])
+    # After the delivery record'''
+new = '''
+    if row_id is not None:
+        stamp_sent(conn, row_id)
+    run_mod.mark_digest_sent(conn, report["run_id"])
+    # After the delivery record'''
+kills = [
+    "tests/test_digest_text.py::test_an_smtp_send_with_the_stamp_failing_is_still_sent",
+]
+
+[[mutant]]
+id = "DT24"
+why = "a failing SMTP stamp is not said in the detail"
+file = "vedetta/digest/dispatch.py"
+old = 'NOT_STAMPED = " The delivery time could not be kept."'
+new = 'NOT_STAMPED = ""'
+kills = [
+    "tests/test_digest_text.py::test_an_smtp_send_with_the_stamp_failing_is_still_sent",
+]
+
+# --- the table in SCHEMA
+
+[[mutant]]
+id = "DT25"
+why = "the CREATE TABLE IF NOT EXISTS digest_text statement is dropped from SCHEMA"
+file = "vedetta/db.py"
+old = '''CREATE TABLE IF NOT EXISTS digest_text (
+  id          INTEGER PRIMARY KEY,
+  run_id      INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+  composed_at TEXT NOT NULL,   -- UTC ISO stamp
+  action      TEXT NOT NULL,   -- skipped | queued | sent | unsendable
+  rebuilt     INTEGER NOT NULL DEFAULT 0, -- 1 for a digest rebuilt by `vedetta digest --run`
+  subject     TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  sent_at     TEXT             -- UTC ISO stamp of the recorded delivery, NULL until then
+);
+'''
+new = ''
+kills = [
+    "tests/test_digest_text_existing_db.py::test_a_fresh_database_has_the_digest_text_table",
+    "tests/test_digest_text_existing_db.py::test_an_existing_database_gains_digest_text_and_keeps_every_row",
+]
+
+[[mutant]]
+id = "DT26"
+why = "the index is on run_id alone"
+file = "vedetta/db.py"
+old = 'CREATE INDEX IF NOT EXISTS digest_text_run ON digest_text(run_id, id);'
+new = 'CREATE INDEX IF NOT EXISTS digest_text_run ON digest_text(run_id);'
+kills = [
+    "tests/test_digest_text_existing_db.py::test_a_fresh_database_has_the_digest_text_table",
+    "tests/test_digest_text_existing_db.py::test_an_existing_database_gains_digest_text_and_keeps_every_row",
+]
+
+# --- --as-sent
+
+[[mutant]]
+id = "DT27"
+why = "--as-sent orders ascending: the older text is printed"
+file = "vedetta/digest/dispatch.py"
+old = '''"ORDER BY action = 'skipped', id DESC LIMIT 1"'''
+new = '''"ORDER BY action = 'skipped', id ASC LIMIT 1"'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_prints_the_latest_text_that_was_not_skipped",
+]
+
+[[mutant]]
+id = "DT28"
+why = "--as-sent prefers a skipped text"
+file = "vedetta/digest/dispatch.py"
+old = '''"ORDER BY action = 'skipped', id DESC LIMIT 1"'''
+new = '''"ORDER BY action != 'skipped', id DESC LIMIT 1"'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_prints_the_latest_text_that_was_not_skipped",
+    "tests/test_digest_text.py::test_the_run_page_shows_the_kept_text_only_when_there_is_one",
+]
+
+[[mutant]]
+id = "DT29"
+why = "--as-sent takes the latest text whatever its action"
+file = "vedetta/digest/dispatch.py"
+old = '''"ORDER BY action = 'skipped', id DESC LIMIT 1"'''
+new = '''"ORDER BY id DESC LIMIT 1"'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_prints_the_latest_text_that_was_not_skipped",
+    "tests/test_digest_text.py::test_the_run_page_shows_the_kept_text_only_when_there_is_one",
+]
+
+[[mutant]]
+id = "DT30"
+why = "the count of kept texts counts every run's rows"
+file = "vedetta/digest/dispatch.py"
+old = '''return conn.execute("SELECT count(*) FROM digest_text WHERE run_id = ?",'''
+new = '''return conn.execute("SELECT count(*) FROM digest_text WHERE ? > 0",'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_prints_the_latest_text_that_was_not_skipped",
+]
+
+[[mutant]]
+id = "DT31"
+why = "--as-sent is ignored: the run is rebuilt and queued"
+file = "vedetta/cli.py"
+old = '''
+    if args.as_sent:
+        status = _print_kept_text(conn, args)'''
+new = '''
+    if False:
+        status = _print_kept_text(conn, args)'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_prints_the_latest_text_that_was_not_skipped",
+    "tests/test_digest_text.py::test_as_sent_reads_only",
+    "tests/test_digest_text.py::test_as_sent_with_no_kept_text_says_so_and_fails",
+]
+
+[[mutant]]
+id = "DT32"
+why = "--as-sent is accepted beside --stdout"
+file = "vedetta/cli.py"
+old = '''
+    if args.stdout:
+        print("refused: --as-sent'''
+new = '''
+    if False:
+        print("refused: --as-sent'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_cannot_be_combined_with_stdout",
+]
+
+[[mutant]]
+id = "DT33"
+why = "no kept text exits 0"
+file = "vedetta/cli.py"
+old = '''
+        print(f"no digest text is kept for run {args.run}", file=sys.stderr)
+        return 1'''
+new = '''
+        print(f"no digest text is kept for run {args.run}", file=sys.stderr)
+        return 0'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_with_no_kept_text_says_so_and_fails",
+]
+
+[[mutant]]
+id = "DT34"
+why = "--as-sent never says a text was delivered"
+file = "vedetta/cli.py"
+old = '''f"delivered {row['sent_at']}" if row["sent_at"] is not None'''
+new = '''f"delivered {row['sent_at']}" if False'''
+kills = [
+    "tests/test_digest_text.py::test_as_sent_says_when_the_text_was_delivered",
+]
+
+# --- the run page
+
+[[mutant]]
+id = "DT35"
+why = "the kept text is rendered with |safe"
+file = "vedetta/web/templates/run.html"
+old = '{{ kept.body }}</pre>'
+new = '{{ kept.body|safe }}</pre>'
+kills = [
+    "tests/test_digest_text.py::test_the_run_page_escapes_the_kept_text",
+]
+
+[[mutant]]
+id = "DT36"
+why = "the section is shown when no text is kept"
+file = "vedetta/web/templates/run.html"
+old = '''{% if kept %}
+<details'''
+new = '''{% if true %}
+<details'''
+kills = [
+    "tests/test_digest_text.py::test_the_run_page_shows_the_kept_text_only_when_there_is_one",
+]
+
+[[mutant]]
+id = "DT37"
+why = "the run page never reads the kept text"
+file = "vedetta/web/app.py"
+old = 'kept = dispatch_mod.latest_kept(conn, run_id) if snap is not None else None'
+new = 'kept = None'
+kills = [
+    "tests/test_digest_text.py::test_the_run_page_shows_the_kept_text_only_when_there_is_one",
+    "tests/test_digest_text.py::test_the_run_page_escapes_the_kept_text",
+]
+
+# --- the banner
+
+[[mutant]]
+id = "DT38"
+why = "the closed-count line is missing from the REBUILT banner"
+file = "vedetta/digest/render.py"
+old = '''
+        lines.append("The closed count is not rebuilt either: it is reported as zero.")'''
+new = ''
+kills = [
+    "tests/test_digest_text.py::test_a_rebuilt_digest_says_what_it_does_not_carry",
+]
+
+[[mutant]]
+id = "DT39"
+why = "the watchlist lines are missing from the REBUILT banner"
+file = "vedetta/digest/render.py"
+old = '''
+        lines.append("A rebuilt digest carries no list of sources still polled but")
+        lines.append("absent from the watchlist file.")'''
+new = ''
+kills = [
+    "tests/test_digest_text.py::test_a_rebuilt_digest_says_what_it_does_not_carry",
+]
+
+[[mutant]]
+id = "DT40"
+why = "the REBUILT banner is printed in a live digest too"
+file = "vedetta/digest/render.py"
+old = 'if report.get("rebuilt"):'
+new = 'if True:'
+kills = [
+    "tests/test_digest_text.py::test_a_live_digest_carries_no_rebuilt_banner",
+]
+
+# --- nothing uncommitted when dispatch is reached
+
+[[mutant]]
+id = "DT41"
+why = "the run's last write before dispatch (the place tree) is left uncommitted"
+file = "vedetta/placetree.py"
+old = '''
+    conn.commit()
+    return len(meta)'''
+new = '''
+    return len(meta)'''
+kills = [
+    "tests/test_digest_text.py::test_every_caller_reaches_dispatch_with_nothing_uncommitted",
+]
+
+# --- a COMMIT that fails after a statement that succeeded
+
+[[mutant]]
+id = "DT42"
+why = "the kept row is committed after the try in _keep, not in keep_text: a failing commit escapes dispatch"
+file = "vedetta/digest/dispatch.py"
+old = '''
+        return keep_text(conn, run_id, outcome.action, rebuilt,
+                         outcome.subject, outcome.body)
+    except Exception:  # the kept text only: the delivery step has already happened
+        _discard_own_write(conn)
+        outcome.detail += NOT_KEPT
+        return None
+
+
+def _discard_own_write(conn) -> None:
+    try:
+        conn.rollback()
+    except Exception:  # nothing more can be done for the kept text here
+        pass
+
+
+# The SQL of `digest_text`, in one place: `dispatch`, `vedetta outbox --sent`,
+# `vedetta digest --as-sent` and the run page all go through these.
+
+def keep_text(conn, run_id: int, action: str, rebuilt: bool, subject: str,
+              body: str) -> int:
+    """Insert one kept text, with no delivery time, and commit it. Returns its id."""
+    cur = conn.execute(
+        "INSERT INTO digest_text (run_id, composed_at, action, rebuilt, subject, body) "
+        "VALUES (?,?,?,?,?,?)",
+        (run_id, now_iso(), action, int(rebuilt), subject, body))
+    conn.commit()
+'''
+new = '''
+        row_id = keep_text(conn, run_id, outcome.action, rebuilt,
+                           outcome.subject, outcome.body)
+    except Exception:  # the kept text only: the delivery step has already happened
+        _discard_own_write(conn)
+        outcome.detail += NOT_KEPT
+        return None
+    conn.commit()
+    return row_id
+
+
+def _discard_own_write(conn) -> None:
+    try:
+        conn.rollback()
+    except Exception:  # nothing more can be done for the kept text here
+        pass
+
+
+# The SQL of `digest_text`, in one place: `dispatch`, `vedetta outbox --sent`,
+# `vedetta digest --as-sent` and the run page all go through these.
+
+def keep_text(conn, run_id: int, action: str, rebuilt: bool, subject: str,
+              body: str) -> int:
+    """Insert one kept text, with no delivery time, and commit it. Returns its id."""
+    cur = conn.execute(
+        "INSERT INTO digest_text (run_id, composed_at, action, rebuilt, subject, body) "
+        "VALUES (?,?,?,?,?,?)",
+        (run_id, now_iso(), action, int(rebuilt), subject, body))
+'''
+kills = [
+    "tests/test_digest_text.py::test_a_commit_of_the_kept_row_that_fails_leaves_the_digest_queued",
+    "tests/test_digest_text.py::test_a_commit_of_the_kept_row_that_fails_on_smtp_still_records_the_send",
+]
+
+[[mutant]]
+id = "DT43"
+why = "the SMTP delivery time is committed after the try in dispatch, not in stamp_sent: a failing commit escapes"
+file = "vedetta/digest/dispatch.py"
+old = '''
+            outcome.detail += NOT_STAMPED
+    return outcome
+
+
+def _keep(conn, outcome: Outcome, run_id: int, rebuilt: bool) -> int | None:
+    """Keep the outcome's text; on failure say so in its detail and return None.
+
+    Every caller reaches `dispatch` with nothing uncommitted on the connection
+    (tests/test_digest_text.py checks the three of them), so the rollback below
+    discards only the failed row and releases the write lock it may hold.
+    """
+    try:
+        return keep_text(conn, run_id, outcome.action, rebuilt,
+                         outcome.subject, outcome.body)
+    except Exception:  # the kept text only: the delivery step has already happened
+        _discard_own_write(conn)
+        outcome.detail += NOT_KEPT
+        return None
+
+
+def _discard_own_write(conn) -> None:
+    try:
+        conn.rollback()
+    except Exception:  # nothing more can be done for the kept text here
+        pass
+
+
+# The SQL of `digest_text`, in one place: `dispatch`, `vedetta outbox --sent`,
+# `vedetta digest --as-sent` and the run page all go through these.
+
+def keep_text(conn, run_id: int, action: str, rebuilt: bool, subject: str,
+              body: str) -> int:
+    """Insert one kept text, with no delivery time, and commit it. Returns its id."""
+    cur = conn.execute(
+        "INSERT INTO digest_text (run_id, composed_at, action, rebuilt, subject, body) "
+        "VALUES (?,?,?,?,?,?)",
+        (run_id, now_iso(), action, int(rebuilt), subject, body))
+    conn.commit()
+    return cur.lastrowid
+
+
+def stamp_sent(conn, row_id: int) -> None:
+    """Record now as the delivery time of the kept text `row_id`, and commit."""
+    conn.execute("UPDATE digest_text SET sent_at = ? WHERE id = ?", (now_iso(), row_id))
+    conn.commit()
+'''
+new = '''
+            outcome.detail += NOT_STAMPED
+        conn.commit()
+    return outcome
+
+
+def _keep(conn, outcome: Outcome, run_id: int, rebuilt: bool) -> int | None:
+    """Keep the outcome's text; on failure say so in its detail and return None.
+
+    Every caller reaches `dispatch` with nothing uncommitted on the connection
+    (tests/test_digest_text.py checks the three of them), so the rollback below
+    discards only the failed row and releases the write lock it may hold.
+    """
+    try:
+        return keep_text(conn, run_id, outcome.action, rebuilt,
+                         outcome.subject, outcome.body)
+    except Exception:  # the kept text only: the delivery step has already happened
+        _discard_own_write(conn)
+        outcome.detail += NOT_KEPT
+        return None
+
+
+def _discard_own_write(conn) -> None:
+    try:
+        conn.rollback()
+    except Exception:  # nothing more can be done for the kept text here
+        pass
+
+
+# The SQL of `digest_text`, in one place: `dispatch`, `vedetta outbox --sent`,
+# `vedetta digest --as-sent` and the run page all go through these.
+
+def keep_text(conn, run_id: int, action: str, rebuilt: bool, subject: str,
+              body: str) -> int:
+    """Insert one kept text, with no delivery time, and commit it. Returns its id."""
+    cur = conn.execute(
+        "INSERT INTO digest_text (run_id, composed_at, action, rebuilt, subject, body) "
+        "VALUES (?,?,?,?,?,?)",
+        (run_id, now_iso(), action, int(rebuilt), subject, body))
+    conn.commit()
+    return cur.lastrowid
+
+
+def stamp_sent(conn, row_id: int) -> None:
+    """Record now as the delivery time of the kept text `row_id`, and commit."""
+    conn.execute("UPDATE digest_text SET sent_at = ? WHERE id = ?", (now_iso(), row_id))
+'''
+kills = [
+    "tests/test_digest_text.py::test_a_commit_of_the_smtp_delivery_time_that_fails_is_still_sent",
+]
+
+[[mutant]]
+id = "DT44"
+why = "outbox --sent opens the stamp's connection outside the try: a failing open exits non-zero"
+file = "vedetta/cli.py"
+old = '''
+        try:
+            kept = db_mod.connect(cfg.db_path)
+            try:
+'''
+new = '''
+        kept = db_mod.connect(cfg.db_path)
+        try:
+            try:
+'''
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_whose_second_connection_fails_still_records_the_delivery",
+]
+
+[[mutant]]
+id = "DT45"
+why = "outbox --sent stamps a sent text too: the row written after an SMTP send is stamped twice"
+file = "vedetta/digest/dispatch.py"
+old = """AND action IN ('queued', 'unsendable')"""
+new = """AND action IN ('queued', 'unsendable', 'sent')"""
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_never_stamps_a_sent_text",
+]
+
+[[mutant]]
+id = "DT46"
+why = "outbox --sent leaves an unsendable text unstamped: mail was not configured, the host delivered it"
+file = "vedetta/digest/dispatch.py"
+old = """AND action IN ('queued', 'unsendable')"""
+new = """AND action IN ('queued')"""
+kills = [
+    "tests/test_digest_text.py::test_outbox_sent_stamps_an_unsendable_text",
+]
+
+[[mutant]]
+id = "DT47"
+why = "the run page never shows the delivery time"
+file = "vedetta/web/templates/run.html"
+old = """{% if kept.sent_at %}"""
+new = """{% if false %}"""
+kills = [
+    "tests/test_digest_text.py::test_the_run_page_shows_the_delivery_time",
+]

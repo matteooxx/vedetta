@@ -164,6 +164,22 @@ CREATE TABLE IF NOT EXISTS no_route_notice (
   PRIMARY KEY (run_id, employer_id)
 );
 
+-- Every digest text `dispatch` composed, kept as composed, with what was done with it
+-- (vedetta/digest/dispatch.py). Written after the delivery step, never before it, so a
+-- row never claims an outcome that did not happen. `sent_at` is set only once a
+-- delivery is recorded: after the SMTP send, or by `vedetta outbox --sent N`.
+CREATE TABLE IF NOT EXISTS digest_text (
+  id          INTEGER PRIMARY KEY,
+  run_id      INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+  composed_at TEXT NOT NULL,   -- UTC ISO stamp
+  action      TEXT NOT NULL,   -- skipped | queued | sent | unsendable
+  rebuilt     INTEGER NOT NULL DEFAULT 0, -- 1 for a digest rebuilt by `vedetta digest --run`
+  subject     TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  sent_at     TEXT             -- UTC ISO stamp of the recorded delivery, NULL until then
+);
+CREATE INDEX IF NOT EXISTS digest_text_run ON digest_text(run_id, id);
+
 -- The text the rule engine read when the posting was first seen, kept whole, so a
 -- relabel judges the same words again. Its own table and not a column of `posting`:
 -- a new table needs no entry in MIGRATIONS, and a missing row is the explicit sign

@@ -2141,3 +2141,46 @@ under SEEDED AND WORKABLE and never in the NEW list. Mutants in
 `tests/mutations/seeded_block.toml`. Checked on a copy of the production database with
 `vedetta digest --run N --stdout`: the block's count equals a direct count of the run's
 workable seeded postings. Not deployed.
+
+## 2026-12-28 — every composed digest is kept, as composed: built, not deployed
+
+Until now the text of a digest existed only in the outbox file, until the runner deleted
+it, and in the mail itself: once delivered, what a run had actually said could no longer
+be read back. Every text `dispatch` composes is now kept in a new table, `digest_text`,
+with what was done with it and when its delivery was recorded.
+
+- **The table.** `digest_text` (run, composed at, action, rebuilt, subject, body, sent
+  at) with an index on `(run_id, id)`, in `SCHEMA` and not in `MIGRATIONS`: every
+  `db.connect` creates it empty on an existing database. Its SQL is in one place,
+  `vedetta/digest/dispatch.py`.
+- **Order.** The row is written after the delivery step on each path: after the outbox
+  file (host, and mail not configured), after the SMTP send returns, at once for a
+  skipped digest. A send that raises keeps no row. A failing write never stops a digest:
+  the outcome's detail gains "The text could not be kept." and the delivery goes on.
+- **Delivery time.** On SMTP it is set after `run.digest_sent`; on the host transport
+  by `vedetta outbox --sent N`, after the delivery is recorded and the queued file
+  removed, on the latest `queued` or `unsendable` row of run N. If that write fails the
+  command still exits 0, so the runner does not mail the digest again.
+- **Reading it.** `vedetta digest --run N --as-sent` prints the kept text (the latest
+  not skipped, otherwise the latest) and says on stderr what was done with it and how
+  many texts the run has; it reads only. The run page gains a collapsed "The digest as
+  composed".
+- **REBUILT banner.** Three more lines: the closed count is not rebuilt and reads zero,
+  and a rebuilt digest carries no list of sources still polled but absent from the
+  watchlist file. `tests/api_golden/digest-preview.json` changes by those three lines.
+- **Unchanged.** `vedetta run --stdout` and `vedetta digest --run N --stdout` keep
+  nothing. The outbox files and the runner are untouched. `docs/sources-runbook.md`
+  (section 3.3) and `docs/data-model.md` describe the table.
+
+Tests: `tests/test_digest_text.py` (one committed row per outcome read through a fresh
+connection, the order of row and delivery on each path, a failing insert or stamp that
+changes no delivery, an insert or a stamp whose commit fails, which row `outbox --sent`
+stamps, `--as-sent` and its choice of row, the run page and its escaping, the banner, and
+that no caller reaches `dispatch` with anything uncommitted);
+`tests/test_digest_text_existing_db.py` (an existing database gains the table and keeps
+every row). `tests/test_migrate_existing_db.py` gains a row for the new table, and
+`tests/api_golden/check.json` counts its two new schema objects: both pin the full list of
+tables and schema objects, so a new table changes them. Mutants in
+`tests/mutations/digest_text.toml`. Checked on a copy of the production database: a
+rebuilt digest queued by `vedetta digest --run N` and the text printed by `--as-sent` are
+byte-identical. Not deployed.

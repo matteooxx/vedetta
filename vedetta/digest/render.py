@@ -132,6 +132,9 @@ def render_text(report: dict, config=None) -> str:
         lines.append("first seen on the date of the run above, NOT today: check each")
         lines.append("one is still open before spending time on it.")
         lines.append("The NOT WATCHED list is not rebuilt: it describes today, not that run.")
+        lines.append("The closed count is not rebuilt either: it is reported as zero.")
+        lines.append("A rebuilt digest carries no list of sources still polled but")
+        lines.append("absent from the watchlist file.")
         lines.append("")
 
     seeded = report.get("seeded") or []

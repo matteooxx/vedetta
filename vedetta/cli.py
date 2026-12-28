@@ -193,6 +193,11 @@ def cmd_digest(args) -> int:
         conn.close()
         return 1
 
+    if args.as_sent:
+        status = _print_kept_text(conn, args)
+        conn.close()
+        return status
+
     try:
         report = rebuild.report_for(conn, cfg, args.run)
     except LookupError as exc:
@@ -211,6 +216,29 @@ def cmd_digest(args) -> int:
     outcome = dispatch_mod.dispatch(conn, cfg, report)
     print(outcome.detail)
     conn.close()
+    return 0
+
+
+def _print_kept_text(conn, args) -> int:
+    """`digest --run N --as-sent`: the kept text, read only. Nothing is rebuilt,
+    queued or sent. Printed like `--stdout`; what it is goes to stderr."""
+    if args.stdout:
+        print("refused: --as-sent prints the text kept for the run, --stdout a "
+              "rebuilt one; give one of the two", file=sys.stderr)
+        return 2
+    row = dispatch_mod.latest_kept(conn, args.run)
+    if row is None:
+        print(f"no digest text is kept for run {args.run}", file=sys.stderr)
+        return 1
+    count = dispatch_mod.count_kept(conn, args.run)
+    print(row["subject"])
+    print()
+    print(row["body"])
+    delivered = (f"delivered {row['sent_at']}" if row["sent_at"] is not None
+                 else "no delivery recorded")
+    print(f"kept text for run {args.run}: {row['action']}, composed "
+          f"{row['composed_at']}, {delivered}; {count} text(s) kept for this run",
+          file=sys.stderr)
     return 0
 
 
@@ -483,6 +511,17 @@ def cmd_outbox(args) -> int:
         for item in waiting:
             if item.run_id == args.sent:
                 outbox.clear(item.path)
+        # The kept text's delivery time, after the delivery is recorded and the queue
+        # cleared, never before: a failure here must not make this command fail, or
+        # the runner would keep the digest queued and mail it again on its next run.
+        try:
+            kept = db_mod.connect(cfg.db_path)
+            try:
+                dispatch_mod.stamp_delivered(kept, args.sent)
+            finally:
+                kept.close()
+        except Exception as exc:  # the delivery time only: the delivery stands
+            print(f"the delivery time could not be kept: {exc}", file=sys.stderr)
         print(f"run {args.sent} recorded as delivered")
         return 0
     if args.show is not None:
@@ -1318,6 +1357,9 @@ def main(argv=None) -> int:
                                help="which runs have postings but never reported")
     digest_parser.add_argument("--stdout", action="store_true",
                                help="print it instead of queueing it")
+    digest_parser.add_argument("--as-sent", action="store_true",
+                               help="print the text kept for the run when its digest "
+                                    "was composed (rebuilds, queues and sends nothing)")
     digest_parser.set_defaults(func=cmd_digest)
     dedupe_parser = sub.add_parser(
         "dedupe", help="postings stored twice because a source answered in two "

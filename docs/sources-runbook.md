@@ -487,6 +487,41 @@ Three small facts:
   has a sighting recorded up to the ending run and all of them were seen again after it.
 - Manual and web runs restore but never end and never count a day.
 
+### 3.3 The digest as it was composed
+
+Every digest text that `dispatch` composes is kept in the database, table `digest_text`
+(`vedetta/db.py`, `vedetta/digest/dispatch.py`): its subject and body byte for byte, what
+was done with it (`skipped`, `queued`, `sent` or `unsendable`), whether it was rebuilt,
+when it was composed and when its delivery was recorded. That covers the scheduled run,
+a run started from the interface, and `vedetta digest --run N`. A rebuilt digest keeps a
+second row beside the first, for the same run.
+
+- **When the row is written.** After the delivery step, never before it: after the
+  outbox file is written (host transport, or mail not configured), after the SMTP send
+  returns, and for a skipped digest at once. A row never says a digest was queued or
+  sent when it was not. If the write fails, the digest is still queued or sent as
+  before, and the outcome's message ends "The text could not be kept."
+- **When it counts as delivered.** On SMTP, as soon as the send has returned and the
+  run is recorded as sent. On the host transport, when the runner calls
+  `vedetta outbox --sent N`: that stamps the latest text of run N that was queued
+  (`queued` or `unsendable`), never a skipped or a sent one. If stamping fails, the
+  delivery is still recorded and the queued file still removed: the command prints
+  "the delivery time could not be kept: ..." on stderr and still exits 0, so the runner
+  does not mail the digest again.
+  The scheduled runner discards that stderr (`run-vedetta.sh`), so on the host transport
+  a missing delivery time is seen only as a `sent_at` left empty.
+- **Printing it.** `vedetta digest --run N --as-sent` prints the kept subject and body,
+  in the layout of `--stdout`, and one line on stderr: the action, when it was composed,
+  when it was delivered or "no delivery recorded", and how many texts are kept for the
+  run. It shows the latest text that was not skipped, or the latest skipped one when
+  there is no other. It reads only: it rebuilds, queues and sends nothing, and it
+  cannot be combined with `--stdout`. With nothing kept it says "no digest text is kept
+  for run N" and exits 1, which is the answer for every run older than the table.
+- **On the run page.** `/runs/N` has a collapsed "The digest as composed" showing the
+  same text, when one is kept.
+- **What keeps nothing.** `vedetta run --stdout` and `vedetta digest --run N --stdout`
+  only print a digest; they do not go through `dispatch`, so no text is kept for them.
+
 ## 4. The invariant: a key already recorded stays byte-identical
 
 `reconcile` matches a posting on `(source, platform_key)` first (`run.py:346-355`). A key
