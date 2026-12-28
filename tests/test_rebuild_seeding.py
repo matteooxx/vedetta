@@ -22,6 +22,10 @@ on whether the run was a seeding run, whose digest is not sent:
 * one posting found on the same run by a new and an established source of one
   employer, in both polling orders, because the live rule depends on the order.
 
+The seeded postings that pass the rules are named once, under SEEDED AND WORKABLE, and
+never in the NEW list; one that an established source also sighted on the same run
+carries the same-run note, in the live and the rebuilt digest alike.
+
 Every employer here is invented.
 """
 from __future__ import annotations
@@ -34,11 +38,31 @@ from vedetta import db as db_mod
 from vedetta import run as run_mod
 from vedetta.adapters.base import AdapterError, RawPosting
 from vedetta.api import reads
-from vedetta.digest import outbox, rebuild, status
+from vedetta.digest import dispatch, outbox, rebuild, render, status
 
 # A location the shipped example profile does not accept: such a posting is excluded.
 ELSEWHERE = "Toronto, Canada"
 HERE = "Dublin, Ireland"
+RULE = "-" * 62
+NOTE = " [also seen this run by an established source: possibly new]"
+
+
+def _section(lines: list[str], heading: str) -> list[str]:
+    """The stripped lines under the heading that starts with `heading`, up to the next
+    heading (a line over a rule). The NEW list's lower-ranked group is part of it.
+    [] when the heading is absent."""
+    starts = [i for i, line in enumerate(lines) if line.startswith(heading)]
+    if not starts:
+        return []
+    out = []
+    for i in range(starts[0] + 2, len(lines)):
+        following = lines[i + 1] if i + 1 < len(lines) else None
+        if following == RULE and lines[i] != "Lower ranked - shown, not hidden":
+            break
+        out.append(lines[i])
+    while out and not out[-1]:
+        out.pop()
+    return out
 
 
 class _Boards:
@@ -193,10 +217,18 @@ def test_digest_run_stdout_does_not_mail_the_new_sources_back_catalogue(world,
     body = capsys.readouterr().out
     lines = [line.strip() for line in body.splitlines()]
     assert "NEW AND WORKABLE (1)" in lines
-    assert "* Example Corp - Backend Developer" in lines
+    new = _section(lines, "NEW AND WORKABLE")
+    assert "* Example Corp - Backend Developer" in new
     assert "SEEDED 2 existing postings from 1 newly" in lines
     assert "watched source(s): Newcomer Inc." in lines
-    assert "Data Engineer" not in body and "Support Engineer" not in body
+    # The workable one of the back catalogue is named once, in its own block, and
+    # never as news; the excluded one is not listed at all.
+    assert "SEEDED AND WORKABLE (1)" in lines
+    assert _section(lines, "SEEDED AND WORKABLE") == [
+        "- Newcomer Inc - Data Engineer | Dublin, Ireland | published date not supplied"]
+    assert not any("Data Engineer" in line for line in new)
+    assert body.count("Data Engineer") == 1
+    assert "Support Engineer" not in body
 
 
 def test_digest_list_counts_only_what_the_run_would_have_reported(world, capsys):
@@ -299,7 +331,11 @@ def test_every_source_new_and_one_failing_is_rebuilt_to_be_mailed(world, capsys)
     assert len(queued) == 1
     lines = [line.strip() for line in queued[0].body.splitlines()]
     assert "FAILED  Sample Ltd (second)" in lines
-    assert "Site Reliability Engineer" not in queued[0].body
+    assert "SEEDED AND WORKABLE (1)" in lines
+    assert any("Site Reliability Engineer" in line
+               for line in _section(lines, "SEEDED AND WORKABLE"))
+    assert not any("Site Reliability Engineer" in line
+                   for line in _section(lines, "NEW AND WORKABLE"))
 
 
 @pytest.mark.parametrize("platform, expected", [
@@ -327,3 +363,132 @@ def test_a_posting_found_by_a_new_and_an_established_source(world, platform,
         "SELECT COUNT(DISTINCT source_id) FROM sighting WHERE posting_id=? "
         "AND run_id=?", (shared, live["run_id"])).fetchone()[0] == 2
     _agrees(world, live)
+
+
+# --------------------------------------------- the block and the same-run note
+
+def _block(report) -> list[str]:
+    """The SEEDED AND WORKABLE block of a report's digest, as rendered."""
+    lines = [line.strip() for line in render.render_text(report).splitlines()]
+    return _section(lines, "SEEDED AND WORKABLE")
+
+
+def _flagged(report) -> dict[str, bool]:
+    return {p["title"]: p["same_run_established"] for p in report["seeded"]}
+
+
+def _second_source(world, platform, listing):
+    """A second source of Example Corp, new on the next run."""
+    world.conn.execute("INSERT INTO source (id, employer_id, platform, identifier, "
+                       "verified_on) VALUES (4, 1, ?, 'examplecorp-two', "
+                       "'2026-12-22')", (platform,))
+    world.conn.commit()
+    world.boards.listings["examplecorp-two"] = listing
+
+
+def test_the_live_and_the_rebuilt_digest_print_the_same_block_and_notes(world):
+    """Established sources plus new ones: Newcomer Inc, and a second Example Corp
+    source polled before the first, which also lists the established source's new
+    posting. Only the block is compared: the bodies differ by design (the time, the
+    REBUILT banner, the closed count, the not-watched list)."""
+    _seeded_first(world)
+    _verify(world.conn, 3)
+    _second_source(world, "early", [("two-9", "Backend Developer", HERE),
+                                    ("two-8", "Platform Engineer II", HERE)])
+    world.boards.listings["examplecorp"].append(("ec-2", "Backend Developer", HERE))
+    live = run_mod.execute(world.conn, world.cfg, trigger="manual")
+    rebuilt = _agrees(world, live)
+
+    assert _flagged(live) == _flagged(rebuilt) == {
+        "Backend Developer": True, "Platform Engineer II": False,
+        "Data Engineer": False, "Support Engineer": False}
+    block = _block(live)
+    assert block == _block(rebuilt)
+    assert len(block) == 3
+    assert all(line.endswith(" | Dublin, Ireland | published date not supplied")
+               for line in block)
+    assert sum(NOTE in line for line in block) == 1
+    assert any(line.startswith(f"- Example Corp - Backend Developer{NOTE} | ")
+               for line in block)
+
+
+@pytest.mark.parametrize("platform, bucket, note", [
+    # As in the test above this section: "early" is polled before the established
+    # source and creates the posting, which is seeded and carries the note; "later"
+    # is polled after it, so the posting is new and nothing carries the note.
+    ("early", "seeded", True),
+    ("later", "new", False),
+])
+def test_the_note_follows_the_polling_order(world, platform, bucket, note):
+    _seeded_first(world)
+    _second_source(world, platform, [("two-9", "Backend Developer", HERE),
+                                     ("two-8", "Platform Engineer II", HERE)])
+    world.boards.listings["examplecorp"].append(("ec-2", "Backend Developer", HERE))
+    live = run_mod.execute(world.conn, world.cfg, trigger="manual")
+    rebuilt = _agrees(world, live)
+
+    assert "Backend Developer" in _titles(live, bucket)
+    expected = {"Platform Engineer II": False}     # the new source's alone
+    if note:
+        expected["Backend Developer"] = True
+    assert _flagged(live) == _flagged(rebuilt) == expected
+    for report in (live, rebuilt):
+        assert render.render_text(report).count(NOTE) == (1 if note else 0)
+
+
+def test_a_sighting_on_another_run_gives_no_note(world):
+    """The established source lists the seeded posting only on the run after: the
+    rebuild of the seeding run must not mark it."""
+    _seeded_first(world)
+    _second_source(world, "early", [("two-9", "Backend Developer", HERE)])
+    seeding = run_mod.execute(world.conn, world.cfg, trigger="manual")
+    assert _flagged(seeding) == {"Backend Developer": False}
+    world.boards.listings["examplecorp"].append(("ec-2", "Backend Developer", HERE))
+    run_mod.execute(world.conn, world.cfg, trigger="manual")
+    posting = seeding["seeded"][0]["posting_id"]
+    assert world.conn.execute(
+        "SELECT COUNT(*) FROM sighting WHERE posting_id=? AND source_id=1",
+        (posting,)).fetchone()[0] == 1
+
+    rebuilt = rebuild.report_for(world.conn, world.cfg, seeding["run_id"])
+    assert _flagged(rebuilt) == {"Backend Developer": False}
+    assert NOTE not in render.render_text(rebuilt)
+
+
+class _Notes:
+    """A reporter that keeps its notes and ignores everything else it is told."""
+
+    def __init__(self):
+        self.notes: list[str] = []
+
+    def note(self, text):
+        self.notes.append(text)
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+def test_a_failing_note_query_drops_the_note_and_nothing_else(world, monkeypatch):
+    def broken(conn, run_id, seeding):
+        raise RuntimeError("note query broken on purpose")
+
+    _seeded_first(world)
+    _verify(world.conn, 3)
+    _second_source(world, "early", [("two-9", "Backend Developer", HERE)])
+    world.boards.listings["examplecorp"].append(("ec-2", "Backend Developer", HERE))
+    monkeypatch.setattr(run_mod.rebuild_mod, "same_run_established", broken)
+    reporter = _Notes()
+    live = run_mod.execute(world.conn, world.cfg, trigger="manual", reporter=reporter)
+    outcome = dispatch.dispatch(world.conn, world.cfg, live)
+
+    assert outcome.action == "queued", outcome.detail
+    assert _flagged(live) == {"Backend Developer": False, "Data Engineer": False,
+                              "Support Engineer": False}
+    assert ("same-run note not computed, no seeded posting marked: "
+            "note query broken on purpose") in reporter.notes
+    queued = [p for p in outbox.pending(world.cfg.db_path)
+              if p.run_id == live["run_id"]]
+    assert len(queued) == 1
+    lines = [line.strip() for line in queued[0].body.splitlines()]
+    assert "SEEDED AND WORKABLE (2)" in lines
+    assert NOTE not in queued[0].body

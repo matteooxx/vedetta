@@ -106,6 +106,22 @@ def seeded_postings(conn, run_id: int, stored: bool) -> set[int]:
         (run_id, run_id)) if row[1] in seeding}
 
 
+def same_run_established(conn, run_id: int, seeding: set[int]) -> set[int]:
+    """The postings that a source NOT seeding on this run sighted on this run: the
+    seeded ones among them carry the digest's same-run note (D46).
+
+    Which source creates a posting two sources list on one run depends on the
+    polling order, so a posting a newly watched source happened to reach first is
+    filed as seeded although a source already watched listed it too, and it may be
+    news. `seeding` is the caller's own set of seeding sources: the live run's
+    (`run._execute_in`) or the rebuild's (`seeding_sources`). The same question for
+    both, so the live and the rebuilt digest of one run agree on the note. Read
+    through the sighting key that begins with the run's id."""
+    return {row[0] for row in conn.execute(
+        "SELECT DISTINCT posting_id, source_id FROM sighting WHERE run_id = ?",
+        (run_id,)) if row[1] not in seeding}
+
+
 def report_for(conn, config, run_id: int) -> dict:
     """Reassemble the report for a run that has already happened."""
     run = conn.execute("SELECT * FROM run WHERE id=?", (run_id,)).fetchone()
@@ -167,6 +183,9 @@ def report_for(conn, config, run_id: int) -> dict:
     seeding = seeding_sources(conn, run_id, stored)
     seeded_ids = seeded_postings(conn, run_id, stored)
     seeded = [p for p in rebuilt if p["posting_id"] in seeded_ids]
+    established = same_run_established(conn, run_id, seeding)
+    for posting in seeded:
+        posting["same_run_established"] = posting["posting_id"] in established
     reported = [p for p in rebuilt if p["posting_id"] not in seeded_ids]
     new = [p for p in reported if p["workable"]]
     excluded = [p for p in reported if not p["workable"]]

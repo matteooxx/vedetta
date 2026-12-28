@@ -2100,3 +2100,44 @@ files. They cover where each rule fires and where it stops, that the two rules k
 same patterns, that the label is not a track match, and that it leaves a posting workable
 until its id is listed. Mutants in `tests/mutations/years_rules.toml` break the YAML
 itself. Not deployed.
+
+## 2026-12-28 — the digest names the workable seeded postings once: built, not deployed
+
+A source's first poll records what its board already holds as seeded, and those postings
+stayed out of the digest entirely: no later run reports them, because they are not new
+any more, so a workable posting a newly watched source carried on its first day was never
+named in mail. The digest of the run that seeded them now names the ones that pass the
+rules, once.
+
+- **Subject.** The seeded bit reads `N seeded (W workable)`, `(0 workable)` included. A
+  run with no seeded posting has no bit, as before.
+- **SEEDED paragraph.** One more line: `W of them pass your rules: listed once below.`, or
+  `None of them pass your rules.`
+- **SEEDED AND WORKABLE (W).** A block after the whole NEW list and before EXCLUDED,
+  printed only when W is above 0: one line per posting, employer, title, location and
+  publication date, sorted like the NEW list (score, then employer, then title), at most
+  40 lines. Past 40, the rest is counted and the line points to the run's page, whose
+  link "Postings this run saw first" (entry above) lists them.
+- **The same-run note.** A line of the block carries `[also seen this run by an
+  established source: possibly new]` when a source not seeding on that run also sighted
+  the posting on that run: the case of backlog D46, made visible without moving the
+  posting out of the seeded ones. One function, `rebuild.same_run_established`, a single
+  SELECT, computes it for the live run and for `vedetta digest --run N`, so the two
+  digests agree. In the live run it is guarded: if it fails, the run and its digest go
+  on without any note and the run's progress notes say so.
+- **Unchanged.** A run in which every source seeded still sends nothing; its postings
+  are reachable through the run's page, and `vedetta digest --run N --stdout` prints the
+  digest it would have been. A digest without seeded postings is byte for byte what it
+  was. No schema change and no data change. `docs/sources-runbook.md` says what the
+  block and the note are.
+
+Tests: `tests/test_seeded_block.py` (the block, the subject, the paragraph, the note, and
+a digest without seeded postings against its bytes from before the change);
+`tests/test_rebuild_seeding.py` (the live and the rebuilt block agree, the note in both
+polling orders, a sighting on another run gives no note, a failing note query drops only
+the note); four assertions in `tests/test_rebuild_seeding.py` and
+`tests/test_seeding_failures.py` that said a seeded title appears nowhere now say it is
+under SEEDED AND WORKABLE and never in the NEW list. Mutants in
+`tests/mutations/seeded_block.toml`. Checked on a copy of the production database with
+`vedetta digest --run N --stdout`: the block's count equals a direct count of the run's
+workable seeded postings. Not deployed.
