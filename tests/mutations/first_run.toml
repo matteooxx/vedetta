@@ -1,0 +1,282 @@
+# Mutants for the `first_run` filter (tests/test_first_run_filter.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/first_run.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_first_run_filter.py", "tests/test_fakesite.py"]
+
+[[mutant]]
+id = "FR1"
+why = "the clause compares with >=: the runs after the chosen one appear"
+file = "vedetta/facets.py"
+old = 'where.append("p.first_seen_run = ?")'
+new = 'where.append("p.first_seen_run >= ?")'
+kills = [
+    "tests/test_first_run_filter.py::test_the_selection_is_exactly_the_postings_first_seen_in_that_run",
+    "tests/test_first_run_filter.py::test_the_api_takes_an_integer_and_the_digits_the_command_line_passes[3]",
+]
+
+[[mutant]]
+id = "FR2"
+why = "the clause compares closed_run instead of first_seen_run"
+file = "vedetta/facets.py"
+old = 'where.append("p.first_seen_run = ?")'
+new = 'where.append("p.closed_run = ?")'
+kills = [
+    "tests/test_first_run_filter.py::test_the_selection_is_exactly_the_postings_first_seen_in_that_run",
+    "tests/test_first_run_filter.py::test_a_run_that_closed_a_posting_is_not_the_run_that_saw_it_first",
+]
+
+[[mutant]]
+id = "FR3"
+why = "run 0 is treated as no filter: the whole list comes back"
+file = "vedetta/facets.py"
+old = 'if selection.first_run is not None:'
+new = 'if selection.first_run:'
+kills = [
+    "tests/test_first_run_filter.py::test_run_zero_is_a_choice_that_matches_nothing",
+    "tests/test_first_run_filter.py::test_the_api_takes_run_zero_and_selects_nothing[0]",
+]
+
+[[mutant]]
+id = "FR4"
+why = "from_request ignores first_run: the selection is unfiltered"
+file = "vedetta/facets.py"
+old = 'first_run=run_number(args.get("first_run")),'
+new = 'first_run=None,'
+kills = [
+    "tests/test_first_run_filter.py::test_from_request_reads_the_parameter_and_as_params_keeps_it",
+    "tests/test_first_run_filter.py::test_the_page_lists_the_selection_and_names_it",
+]
+
+[[mutant]]
+id = "FR5"
+why = "as_params leaves first_run out: facet links lose the filter"
+file = "vedetta/facets.py"
+old = 'params["first_run"] = str(self.first_run)'
+new = 'pass'
+kills = [
+    "tests/test_first_run_filter.py::test_from_request_reads_the_parameter_and_as_params_keeps_it",
+    "tests/test_first_run_filter.py::test_every_facet_link_and_the_search_form_keep_the_filter",
+]
+
+[[mutant]]
+id = "FR6"
+why = "active_count leaves first_run out: the count is one short"
+file = "vedetta/facets.py"
+old = '+ (1 if self.first_run is not None else 0))'
+new = '+ 0)'
+kills = [
+    "tests/test_first_run_filter.py::test_the_filter_counts_as_one_active_filter",
+]
+
+[[mutant]]
+id = "FR7"
+why = "from_request accepts a value that only starts with digits (1x)"
+file = "vedetta/facets.py"
+old = """    if isinstance(text, str) and _RUN_NUMBER.fullmatch(text):
+        return int(text)"""
+new = """    if isinstance(text, str) and _RUN_NUMBER.match(text):
+        return int(_RUN_NUMBER.match(text).group())"""
+kills = [
+    "tests/test_first_run_filter.py::test_a_value_that_is_not_only_ascii_digits_is_no_selection[1x]",
+    "tests/test_first_run_filter.py::test_a_value_that_is_not_digits_is_ignored_and_never_a_500[1x]",
+    "tests/test_first_run_filter.py::test_the_api_refuses_anything_else['1x']",
+]
+
+[[mutant]]
+id = "FR8"
+why = "digits of any script are accepted (\\d instead of 0-9)"
+file = "vedetta/facets.py"
+old = 'r"[0-9]{1,18}"'
+new = 'r"\d{1,18}"'
+kills = [
+    "tests/test_first_run_filter.py::test_the_run_number_check_is_strict_about_what_a_digit_is",
+    "tests/test_first_run_filter.py::test_a_value_that_is_not_only_ascii_digits_is_no_selection[arabic-indic-three]",
+]
+
+[[mutant]]
+id = "FR9"
+why = "no length limit: a huge number reaches SQLite and the page answers 500"
+file = "vedetta/facets.py"
+old = 'r"[0-9]{1,18}"'
+new = 'r"[0-9]+"'
+kills = [
+    "tests/test_first_run_filter.py::test_a_value_that_is_not_digits_is_ignored_and_never_a_500[9999999999999999999999999999999999999999]",
+    "tests/test_first_run_filter.py::test_the_api_refuses_anything_else['9999999999999999999999999999999999999999']",
+]
+
+[[mutant]]
+id = "FR10"
+why = "a bare int() on the value, unguarded: a non-number raises and the page answers 500"
+file = "vedetta/facets.py"
+old = 'if isinstance(text, str) and _RUN_NUMBER.fullmatch(text):'
+new = 'if text is not None:'
+kills = [
+    "tests/test_first_run_filter.py::test_a_value_that_is_not_digits_is_ignored_and_never_a_500[x]",
+    "tests/test_first_run_filter.py::test_a_value_that_is_not_only_ascii_digits_is_no_selection[x]",
+]
+
+[[mutant]]
+id = "FR11"
+why = "the integer branch removed: the value falls to the text branch and x is accepted"
+file = "vedetta/api/reads.py"
+old = 'elif name == "first_run":'
+new = 'elif name == "first_run_unchecked":'
+kills = [
+    "tests/test_first_run_filter.py::test_the_api_refuses_anything_else['x']",
+    "tests/test_first_run_filter.py::test_the_api_takes_an_integer_and_the_digits_the_command_line_passes[3]",
+]
+
+[[mutant]]
+id = "FR12"
+why = "the boolean check removed: true is read as run 1"
+file = "vedetta/api/reads.py"
+old = 'isinstance(value, int) and not isinstance(value, bool) and value >= 0:'
+new = 'isinstance(value, int) and value >= 0:'
+kills = [
+    "tests/test_first_run_filter.py::test_the_api_refuses_anything_else[True]",
+    "tests/test_first_run_filter.py::test_the_api_refuses_anything_else[False]",
+]
+
+[[mutant]]
+id = "FR13"
+why = "a negative integer is accepted"
+file = "vedetta/api/reads.py"
+old = 'and value >= 0:'
+new = 'and value >= -9:'
+kills = [
+    "tests/test_first_run_filter.py::test_the_api_refuses_anything_else[-1]",
+]
+
+[[mutant]]
+id = "FR14"
+why = "the digit text is stored as text, not as an integer"
+file = "vedetta/api/reads.py"
+old = 'number = facets.run_number(value)'
+new = 'number = value if facets.run_number(value) is not None else None'
+kills = [
+    "tests/test_first_run_filter.py::test_the_api_takes_an_integer_and_the_digits_the_command_line_passes['3']",
+    "tests/test_first_run_filter.py::test_the_api_takes_an_integer_and_the_digits_the_command_line_passes['03']",
+]
+
+[[mutant]]
+id = "FR15"
+why = "the hidden first_run field removed from the search form"
+file = "vedetta/web/templates/postings.html"
+old = '{% if sel.first_run is not none %}<input type="hidden" name="first_run" value="{{ sel.first_run }}">{% endif %}'
+new = ''
+kills = [
+    "tests/test_first_run_filter.py::test_every_facet_link_and_the_search_form_keep_the_filter",
+]
+
+[[mutant]]
+id = "FR16"
+why = "the facet line removed from the postings page"
+file = "vedetta/web/templates/postings.html"
+old = '<span class="opt-label">First seen in run {{ sel.first_run }}</span>'
+new = ''
+kills = [
+    "tests/test_first_run_filter.py::test_the_page_lists_the_selection_and_names_it",
+    "tests/test_first_run_filter.py::test_the_facet_link_takes_the_filter_away",
+]
+
+[[mutant]]
+id = "FR17"
+why = "the facet shows the wrong number"
+file = "vedetta/web/templates/postings.html"
+old = '<span class="opt-label">First seen in run {{ sel.first_run }}</span>'
+new = '<span class="opt-label">First seen in run {{ sel.first_run + 1 }}</span>'
+kills = [
+    "tests/test_first_run_filter.py::test_the_page_lists_the_selection_and_names_it",
+]
+
+[[mutant]]
+id = "FR18"
+why = "the cap text dropped from the postings page"
+file = "vedetta/web/templates/postings.html"
+old = '{% if postings|length < view.total %} (capped at 200){% endif %}'
+new = ''
+kills = [
+    "tests/test_first_run_filter.py::test_the_cap_of_200_is_said_when_it_is_reached",
+]
+
+[[mutant]]
+id = "FR19"
+why = "the link dropped from the run page"
+file = "vedetta/web/templates/run.html"
+old = '''<a href="{{ url_for('postings', scope='all', state='all', first_run=snap.run_id) }}">Postings this run saw first</a>'''
+new = ''
+kills = [
+    "tests/test_first_run_filter.py::test_the_run_page_links_to_the_postings_that_run_saw_first",
+]
+
+[[mutant]]
+id = "FR20"
+why = "the run page links to the wrong run"
+file = "vedetta/web/templates/run.html"
+old = 'first_run=snap.run_id) }}">Postings this run saw first</a>'
+new = 'first_run=snap.run_id + 1) }}">Postings this run saw first</a>'
+kills = [
+    "tests/test_first_run_filter.py::test_the_run_page_links_to_the_postings_that_run_saw_first",
+]
+
+[[mutant]]
+id = "FR21"
+why = "the facet text is a constant: run 3 whatever the selection"
+file = "vedetta/web/templates/postings.html"
+old = '<span class="opt-label">First seen in run {{ sel.first_run }}</span>'
+new = '<span class="opt-label">First seen in run 3</span>'
+kills = [
+    "tests/test_first_run_filter.py::test_the_page_lists_the_selection_and_names_it",
+]
+
+[[mutant]]
+id = "FR22"
+why = "as_params keeps first_run only when no other facet is set"
+file = "vedetta/facets.py"
+old = 'if self.first_run is not None:'
+new = 'if self.first_run is not None and not any(getattr(self, n) for n in FACETS):'
+kills = [
+    "tests/test_first_run_filter.py::test_from_request_reads_the_parameter_and_as_params_keeps_it",
+    "tests/test_first_run_filter.py::test_the_filter_survives_when_another_facet_is_already_set",
+]
+
+[[mutant]]
+id = "FR23"
+why = "the hidden field test treats run 0 as unset: a search drops the filter"
+file = "vedetta/web/templates/postings.html"
+old = '{% if sel.first_run is not none %}<input type="hidden"'
+new = '{% if sel.first_run %}<input type="hidden"'
+kills = [
+    "tests/test_first_run_filter.py::test_run_zero_on_the_page_is_a_choice_that_lists_nothing",
+]
+
+[[mutant]]
+id = "FR24"
+why = "the facet block treats run 0 as unset: an empty list and no facet saying why"
+file = "vedetta/web/templates/postings.html"
+old = '''{% if sel.first_run is not none %}
+    <details'''
+new = '''{% if sel.first_run %}
+    <details'''
+kills = [
+    "tests/test_first_run_filter.py::test_run_zero_on_the_page_is_a_choice_that_lists_nothing",
+]
+
+[[mutant]]
+id = "FR25"
+why = "the first_run clause moves to the front of WHERE while the params stay in order"
+file = "vedetta/facets.py"
+old = 'where.append("p.first_seen_run = ?")'
+new = 'where.insert(0, "p.first_seen_run = ?")'
+kills = [
+    "tests/test_first_run_filter.py::test_the_filter_combines_with_unseen",
+]

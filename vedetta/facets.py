@@ -11,6 +11,7 @@ bookmarked, shared or reopened.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from . import noroute
@@ -35,6 +36,18 @@ def _triage_labels() -> dict:
 TRIAGE_LABELS = _triage_labels()
 
 
+# A run number as a query value: ASCII digits only, and short enough for SQLite's
+# integer. `str.isdigit()` is not used: it accepts characters `int()` refuses.
+_RUN_NUMBER = re.compile(r"[0-9]{1,18}")
+
+
+def run_number(text) -> int | None:
+    """`text` as a run number, or None when it is not made only of ASCII digits."""
+    if isinstance(text, str) and _RUN_NUMBER.fullmatch(text):
+        return int(text)
+    return None
+
+
 @dataclass
 class Selection:
     """What the reader has chosen. Lists, because facets are multi-select."""
@@ -51,6 +64,9 @@ class Selection:
     # Only the open postings no run has seen lately (see unseen_clause). Off by
     # default, so a bare Selection counts what it always counted.
     unseen: bool = False
+    # Only the postings first seen in this run (`posting.first_seen_run`). None is no
+    # filter; run 0 does not exist, so 0 selects nothing and is still a choice.
+    first_run: int | None = None
 
     @classmethod
     def from_request(cls, args) -> "Selection":
@@ -66,6 +82,7 @@ class Selection:
             mode=[v for v in args.getlist("mode") if v],
             age=[v for v in args.getlist("age") if v],
             unseen=args.get("unseen") == "1",
+            first_run=run_number(args.get("first_run")),
         )
 
     @property
@@ -73,7 +90,8 @@ class Selection:
         # The unseen filter counts as active: it hides every posting seen lately,
         # and a narrowing the reader can forget is on is a way to lose a posting.
         return (sum(len(getattr(self, name)) for name in FACETS) + (1 if self.q else 0)
-                + (1 if self.unseen else 0))
+                + (1 if self.unseen else 0)
+                + (1 if self.first_run is not None else 0))
 
     def as_params(self, **overrides) -> dict:
         """Query parameters for a link, with facet lists preserved."""
@@ -82,6 +100,8 @@ class Selection:
             params["q"] = self.q
         if self.unseen:
             params["unseen"] = "1"
+        if self.first_run is not None:
+            params["first_run"] = str(self.first_run)
         for name in FACETS:
             values = list(getattr(self, name))
             if values:
@@ -154,6 +174,10 @@ def _clauses(selection: Selection, skip: str | None = None) -> tuple[list[str], 
         clause, values = unseen_clause()
         where.append(clause)
         params += values
+
+    if selection.first_run is not None:
+        where.append("p.first_seen_run = ?")
+        params.append(selection.first_run)
 
     if selection.scope == "workable":
         where.append("p.workable = 1")

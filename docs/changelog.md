@@ -2054,3 +2054,28 @@ before 28 distinct dates of finished scheduled runs of notice.
 The entry "the no-route rule: postings of an employer with no route to poll are ended
 after notice" says "not deployed" and is left as it was written; the living documents
 (`state.md` and the status line of D15 in the backlog) now say deployed 2026-12-26.
+
+## 2026-12-28 — postings first seen in a given run, as a permanent filter: built, not deployed
+
+Every posting a run saw first can now be reached at any time, not only from that day's
+digest. The postings page takes `first_run=N` and lists the postings whose first sighting
+was run N, under the same scope, state and facets as any other selection.
+
+- **Postings page.** The facet reads "First seen in run N" while it is set, and the
+  search form and every facet link keep it. A value that is not made only of 1 to 18
+  digits is ignored, never an error page. The list shows at most 200 and says "(capped at
+  200)" when the cap is reached; the rest are reached by narrowing with another facet.
+- **Run page.** `/runs/<id>` gains the link "Postings this run saw first", with scope and
+  state open to all, so that none are hidden.
+- **Read API.** `postings` takes the selection field `first_run`, as `--first_run N` on
+  the command line or an integer from JSON. A boolean, a negative number or any other
+  text is refused with `bad_request`. The echoed selection carries the integer, or null
+  when the field is not set; `docs/agent-interface.md` lists it.
+- **Data.** No data changes and no schema change: the column and its index already
+  existed.
+
+Tests: `tests/test_first_run_filter.py`; the API golden file
+`tests/api_golden/postings.json` carries the new key; mutants in
+`tests/mutations/first_run.toml`. Checked on a copy of the production database: for one
+run, the totals the page and the API give equal direct counts, under scope all and under
+the default scope. Not deployed.
