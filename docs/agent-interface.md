@@ -210,7 +210,7 @@ file's name after `config-check` adds that file's `effect`.
 | `run` | `data`: `snapshot`, `polls`; `snapshot`: `run_id`, `state`, `started_at`, `finished_at`, `heartbeat_at`, `trigger`, `error`, `sources_total`, `sources_done`, `outcomes`, `current`, `events`, `seconds`; `polls`: `source_id`, `employer`, `platform`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
 | `sources` | `data`: `sources`, `unwatched`, `no_route`, `silent_after`; `sources`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `unwatched`: `key`, `display_name`, `careers_url`, `open_postings`, `last_seen`, `last_polled`, `gap`; `no_route`: `pending`, `batches`, `due_total`, `without_route`, `wait_days`, `limit` |
 | `source` | `data`: `source`, `polls`; `source`: `id`, `employer`, `employer_key`, `employer_enabled`, `platform`, `identifier`, `endpoint`, `job_url_pattern`, `job_url_exclude`, `discovered_by`, `evidence`, `verified_on`, `verified_note`, `enabled`, `health`, `params`, `has_adapter`, `polled`, `last_poll`, `silence`; `polls`: `run_id`, `outcome`, `http_status`, `item_count`, `duration_ms`, `error`, `note` |
-| `postings` | `data`: `selection`, `postings`, `total`, `next_before`; `selection`: `scope`, `state`, `q`, `employer`, `place`, `label`, `triage`, `skill`, `mode`, `age`, `unseen`; `postings`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `no_route`, `labels`, `places`, `skills_have`, `skills_missing` |
+| `postings` | `data`: `selection`, `postings`, `total`, `next_before`; `selection`: `scope`, `state`, `q`, `employer`, `place`, `label`, `triage`, `skill`, `mode`, `age`, `unseen`, `first_run`; `postings`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `no_route`, `labels`, `places`, `skills_have`, `skills_missing` |
 | `posting` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`; `posting`: `id`, `employer_id`, `title`, `location`, `url`, `published_at`, `first_seen_run`, `last_seen_run`, `closed_run`, `is_pipeline`, `dup_of`, `workable`, `blocked_by`, `is_remote`, `is_hybrid`, `employer`, `employer_key`, `triage`, `runs_unseen`, `unseen`, `no_route`, `labels`, `places`, `skills_have`, `skills_missing`; `triage`: `state`, `note`, `decided_at`; `triage_events`: `state`, `note`, `at`, `source`; `sightings`: `run_id`, `source_id`, `platform`, `platform_key`; `text_origin`: `origin`, `stored_at`, `length` |
 | `posting --text` | `data`: `posting`, `triage`, `triage_events`, `sightings`, `text_origin`, `text` |
 | `outbox` | `data`: `readable`, `error`, `queued`, `oldest_queued_hours`, `stale_after_hours`, `stale`, `runs`; `runs`: `run`, `queued_hours` |
@@ -281,12 +281,16 @@ What the keys hold, where the table does not say:
   bare boolean `no_route` is read as the switch too.
 - **`source ID [--polls N]`.** `polls` is the source's latest polls, newest first.
 - **`postings`.** The selection fields are `scope`, `state`, `q`, `employer`, `place`,
-  `label`, `triage`, `skill`, `mode`, `age` and `unseen`, those of the web interface
-  (`facets.Selection`). Each is given as an option of its own name, `--scope all`; a
-  field taking several values is repeated, `--place A --place B`, and `--unseen` takes
-  no value. With none given, the selection is the interface's default:
-  `scope` `workable`, `state` `open`. `scope` is one of `workable`, `excluded`, `all`.
-  `state` is one of `open`, `closed`, `all`. `mode` takes `remote`, `hybrid`, `onsite`.
+  `label`, `triage`, `skill`, `mode`, `age`, `unseen` and `first_run`, those of the web
+  interface (`facets.Selection`). Each is given as an option of its own name,
+  `--scope all`; a field taking several values is repeated, `--place A --place B`, and
+  `--unseen` takes no value. `first_run` takes a run number: the postings first seen in
+  that run (`--first_run 107`); over JSON it is an integer of 0 or more, and a boolean,
+  a negative number, a number of 19 digits or more, or any text that is not made only
+  of 1 to 18 digits is refused. With none given, the selection is the interface's
+  default: `scope` `workable`, `state` `open`. `scope` is one of `workable`,
+  `excluded`, `all`. `state` is one of `open`, `closed`, `all`. `mode` takes `remote`,
+  `hybrid`, `onsite`.
   `age` takes `24h`, `3d`, `7d`, `30d`. `triage` takes a stage or `none`. A field or a
   value outside these is `bad_request`, never read as no filter. `selection` echoes the
   selection applied. `total` counts the whole selection, whatever the cursor. `labels`

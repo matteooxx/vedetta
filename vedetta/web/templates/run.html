@@ -95,5 +95,6 @@ and the next run picks up where this one left off.</p>
   {% if not snap.live %}
   <a href="{{ url_for('postings') }}">See the postings</a>
   {% endif %}
+  <a href="{{ url_for('postings', scope='all', state='all', first_run=snap.run_id) }}">Postings this run saw first</a>
 </div>
 {% endblock %}

@@ -351,6 +351,17 @@ def _selection(given) -> facets.Selection:
         elif name == "unseen":
             if not isinstance(value, bool):
                 raise _bad("selection field unseen is true or false")
+        elif name == "first_run":
+            # A JSON integer, or the digits the command line passes. A boolean is an
+            # int in Python and is refused explicitly.
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                number = value if value < 10 ** 18 else None
+            else:
+                number = facets.run_number(value)
+            if number is None:
+                raise _bad("selection field first_run is a run number, "
+                           "digits only (0 or more)")
+            value = number
         else:
             if not isinstance(value, str):
                 raise _bad(f"selection field {name} takes one text value")

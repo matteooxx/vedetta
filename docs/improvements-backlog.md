@@ -152,18 +152,24 @@ right now it means reading YAML and guessing.
 Cheap: the label already records `rule_id` and `produced_by`. Store the matched
 substring too.
 
-### B4 — Saved views
+### B4 — Saved views **done, recorded 2026-12-28**
 
 The segmented control covers workable / excluded / everything. What is missing is
 "Ireland only", "no sponsorship needed", "early career". The URL already carries the
 state, so this is a named-bookmark feature rather than new machinery.
+
+*(2026-12-28: built. A view is a name and a query string kept in the settings as
+`saved_views`, validated in `vedetta/configstore.py` and listed by `Config.saved_views`
+in `vedetta/config.py`; the interface saves and deletes them through the same
+configuration path as the editor, in `vedetta/web/app.py` (`save_view`, `delete_view`),
+and offers them on the postings page.)*
 
 ### B5 — Digest grouping by employer
 
 Twenty-one employers in one flat list reads poorly. Grouping, with the count per
 employer, matches how the decision is actually made.
 
-### B6 — A triage pipeline rather than three flags
+### B6 — A triage pipeline rather than three flags **done, recorded 2026-12-28**
 
 Huntr's central idea is a board: saved → applied → interview → offer. The current
 `interested / applied / dismissed` has no sense of progress. Worth stealing the
@@ -173,7 +179,13 @@ This overlaps with the existing application trackers, so it needs care — ADR-0
 keeps those authoritative and read-only. The right scope is probably "up to applied",
 after which the tracker takes over.
 
-### B7 — Keyword gap analysis
+*(2026-12-28: built. The stages are an ordered ladder, `STAGES` in `vedetta/triage.py`,
+each move is stamped with its date in `triage.decided_at` and appended to `triage_event`
+(`vedetta/db.py`), and the interface sets them in `vedetta/web/app.py` (`triage`). The
+module says the ladder stops being authoritative after `applied`, as ADR-0007 requires,
+and that no stage is ever inferred.)*
+
+### B7 — Keyword gap analysis **done, recorded 2026-12-28**
 
 Teal's distinctive feature: compare a posting against your CV and show which of its
 terms you do not use. Useful, and it stops at *showing* rather than judging, so it
@@ -181,6 +193,13 @@ stays inside ADR-0006.
 
 Cheap version: extract the posting's capitalised technology terms and diff them
 against a list in `profile.yaml`.
+
+*(2026-12-28: built, as the cheap version. `vedetta/skills.py` (`SkillMatcher.compare`)
+splits the terms a posting names into those on the profile's `skills.have` list and
+those on its `skills.watch` list, and reports a difference, never a score; the result is
+stored per posting in `posting_skill` (`vedetta/run.py`, `label_posting`) and shown in
+the digest (`vedetta/digest/render.py`) and as the Technologies facet of the postings
+page.)*
 
 ---
 
@@ -549,7 +568,7 @@ posting under Hong Kong) and one in the right one (San Mateo under the United St
 Three processes with different hash seeds now give an identical tree. The test that
 proves it starts a process per seed, since one process cannot change its own.
 
-### D2 — `discovered_by` is never updated and `evidence` is never written
+### D2 — `discovered_by` is never updated and `evidence` is never written **done 2026-11-13: both fields now travel in both branches of the upsert**
 
 **Closed 2026-11-13: both fields now travel in both branches of the upsert** (`vedetta/config.py`, `sync_watchlist`: `evidence` added to the `INSERT`, `discovered_by` and `evidence` added to `DO UPDATE`). `evidence` was already an admitted watchlist key (`configstore.py:188`), so nothing about the shape of the configuration changed. It appears in no source of the live watchlist yet, so the column stays empty in production until the operator writes it. Test: `test_discovered_by_and_evidence_reach_the_database_on_insert_and_update` (`tests/test_source_params.py`); the older test that pinned the old behaviour ("a photograph, not an endorsement") now expects the new value.
 
@@ -926,7 +945,7 @@ decision is to cite functions, not numbers, because a number is wrong at the nex
 The fix is a sweep that replaces each with the function and the text it points at, and it
 has its own window. D4's own entry above carries none.
 
-### D13 — The module docstring of `tests/test_relabel.py` describes a world before `posting_text` **open**
+### D13 — The module docstring of `tests/test_relabel.py` describes a world before `posting_text` **done 2026-12-28: the docstring is rewritten from what `relabel` does now**
 
 Its "What it gets wrong today" paragraph says the `posting` table keeps no text, which is
 false. Its "How this file is built" list still says `_forget_text` "does nothing today" and
@@ -951,7 +970,12 @@ the author, who had by then been wrong about this record four times.
   behaviour: since then only docstrings, comments and one line of CLI output changed. That
   line is text an operator reads, so "no code" is loose, though no logic moved.
 
-### D14 — An obsolete comment in `tests/test_migrate_existing_db.py` **open, comment only**
+*(2026-12-28: the docstring of `tests/test_relabel.py` now describes `relabel` as it is: a
+posting with a row in `posting_text` is judged again whole on that text, one without has
+only its title rules judged again, and no test in the file is an expected failure. The
+three imprecisions above were left as they are.)*
+
+### D14 — An obsolete comment in `tests/test_migrate_existing_db.py` **done 2026-12-28: comment only**
 
 It says both frozen schemas already have every column in `MIGRATIONS`. That is false for
 **both** schemas: neither has `source.params`, and the migration adds it to each. (An earlier
@@ -960,7 +984,12 @@ understated it.) For production it is also why `source` is the one pre-existing 
 stored text changes on connect. The behaviour is correct
 and predates D4; only the comment is wrong.
 
-### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07), deployed 2026-12-09; the new route was confirmed on 2026-12-09, and its first `ok` poll is expected to close the 152 (see "What the operator should expect at the first healthy poll"); the general rule of ADR-0022 is built (2026-12-25), not deployed**
+*(2026-12-28: the comment in `tests/test_migrate_existing_db.py`
+(`test_d_migration_definitions_are_nullable_or_defaulted_and_match_schema`) now says that
+the review schema has every column in `MIGRATIONS` and that the repo and prod schemas
+lack only `source.params`.)*
+
+### D15 — A disabled source leaves its postings open **the adapter is written (2026-12-07), deployed 2026-12-09; the new route was confirmed on 2026-12-09, and its first `ok` poll is expected to close the 152 (see "What the operator should expect at the first healthy poll"); the general rule of ADR-0022 is built (2026-12-25) and has run on the scheduled run since 2026-12-26**
 
 Found on 2026-11-30 while measuring something else. **Measured on production after run
 79 by the orchestrator, read-only; the code facts were read in the repository.**
@@ -1033,7 +1062,7 @@ staying out. So the hole remains. Three shapes stay unfixed, as the record
 declares them: employers switched off as a whole; sources removed from the
 watchlist file, which stay enabled and are polled; and sources that are enabled
 and verified but silent, refused or failing, which close nothing.)* (Built on
-2026-12-25, not deployed: see the paragraph dated 2026-12-25 below.)
+2026-12-25, not deployed: see the paragraph dated 2026-12-25 below; running since 2026-12-26: see the paragraph dated 2026-12-28.)
 
 #### The adapter, written 2026-12-07
 
@@ -1149,6 +1178,17 @@ no route" on postings; the `no_route` account in the agent interface; and the se
 limit of 750 postings in one run. The documents that describe it are `data-model.md` (the
 two tables and a fifth reconciliation rule) and the sources runbook, section 3.2. The three
 shapes the record leaves unfixed are still unfixed.)*
+
+*(2026-12-28: the rule has been running on the scheduled run since 2026-12-26, switched
+on (`vedetta/noroute.py`, `switched_on`). On the scheduled run
+of 2026-12-27 it listed five employers without a route as "to be ended", ended nothing
+and restored nothing. That is what it is built to do this early: an employer is ended
+only after it has been listed on 28 distinct dates of finished scheduled runs since its
+last poll (`WAIT_DAYS`), and then at most 750 postings in one run, all or nothing
+(`LIMIT`; `vedetta/noroute.py`, `close_out`). So the hole described here stays open on
+purpose until those dates have passed, and the three shapes the rule does not cover stay
+open too: employers switched off as a whole, sources removed from the watchlist file, and
+sources that are enabled and verified but silent, refused or failing.)*
 
 ### D18 — A supranational area arrives where a country is expected, and no rule can name it **open, found 2026-12-07**
 

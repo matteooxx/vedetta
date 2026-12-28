@@ -1,6 +1,6 @@
 # Current state
 
-**Last updated:** 2026-12-25 (thirty-third revision — the no-route rule is built, not deployed; the thirty-second revision, the deployment of 2026-12-24: production runs `fc0148e`, and the two indexes for D47 and D48 are deployed and built in its database; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
+**Last updated:** 2026-12-28 (thirty-fourth revision — the no-route rule is deployed on 2026-12-26 and has run on the scheduled run since: production runs `7c13455`; the thirty-third revision, of 2026-12-25, recorded it as built, not deployed, with production on `fc0148e`, the deployment of 2026-12-24 with the two indexes for D47 and D48; the other paragraphs about production keep the date they were true, 2026-12-23, 2026-12-22, 2026-12-10, 2026-12-09 and 2026-10-09)
 
 ## Phase
 
@@ -8,7 +8,7 @@
 is published** at `github.com/matteooxx/vedetta` under MIT. It is now in operation,
 and the work ahead is breadth (more adapters) and tuning (the rule file), not design.
 
-**In production since 2026-12-24:** `fc0148e`. On 2026-12-09, `c18f2bf` was deployed in
+**In production since 2026-12-26:** `7c13455`. On 2026-12-09, `c18f2bf` was deployed in
 three stages - D19, then D15 with per-source identification, then the adapter boundary
 branch - with no schema change (changelog, 2026-12-09). Every change in the list below
 is deployed, and so is the run lock that lasts a long run, which came after it; the
@@ -27,7 +27,8 @@ On 2026-12-23 one more followed, by the same procedure (changelog, 2026-12-23): 
 rebuilt digest files each posting of a past run as the run did, source by source, and
 `vedetta digest --list` and the API's `runs` count seeded postings by the same rule
 (D45). No schema change. On 2026-12-24 one more followed, by the same procedure
-(changelog, 2026-12-24): the two indexes below, the only change in `SCHEMA`.
+(changelog, 2026-12-24): the two indexes below, the only change in `SCHEMA`, at `fc0148e`.
+On 2026-12-26 the no-route rule below was deployed, `7c13455` (changelog, 2026-12-26).
 
 **Built on 2026-12-23, deployed on 2026-12-24:** two indexes in `SCHEMA`,
 `sighting_posting` on `sighting(posting_id)` and `posting_first_seen` on
@@ -38,14 +39,18 @@ see meanwhile. In production that was one `vedetta digest --list` run by hand ri
 the deployment, away from the daily run: the database went from 45 objects to 47, and the
 listing from about a minute on 2026-12-23 to 4.6 s once they were built (D48).
 
-**Built on 2026-12-25, not deployed:** the no-route rule of ADR-0022 (backlog D15). A
-scheduled run ends the open postings of an enabled employer
+**Built on 2026-12-25, deployed on 2026-12-26:** the no-route rule of ADR-0022 (backlog
+D15). A scheduled run ends the open postings of an enabled employer
 with no enabled, verified source after 28 distinct run days of notice, at most 750
 postings in one run, and a route that comes back (or `no_route.enabled: false`)
 restores them at the start of the next run. It adds two tables, `no_route_event` and
 `no_route_notice`, and the digest blocks TO BE ENDED, "ENDED, NOT CLOSED", RESTORED, HELD
-and NO-ROUTE RULE FAILED. It has not run on the production database; production is as the
-paragraphs above say (changelog, 2026-12-25).
+and NO-ROUTE RULE FAILED. It has run on the scheduled run since its deployment, switched
+on: the settings in use carry no `no_route` key, and the rule is on when the key is
+absent. On the scheduled run of 2026-12-27, the first with the rule, the digest listed
+five employers without a route as "to be ended"; it ended nothing and restored nothing,
+as designed, because nothing is ended before 28 distinct dates of finished scheduled
+runs of notice (changelog, 2026-12-25 and 2026-12-26).
 
 **What changed in the code since the 2026-10-09 revision, as of `c3482da` (2026-12-08):**
 
