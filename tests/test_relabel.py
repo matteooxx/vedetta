@@ -4,14 +4,12 @@ Labels are a cached judgement, so after a rules or profile edit the postings alr
 stored have to be judged again - from the command line or from the interface's
 Re-apply Rules button (`web/app.py` `relabel_now`), which call the same function.
 
-What it gets wrong today: the table `posting` keeps no text, only `raw`, and
-`relabel` rebuilt a body only from `raw["content"]` / `raw["description"]`, the
-Greenhouse shape (it no longer reads `raw` at all). Workday and SmartRecruiters store
-the listing entry as `raw` and the sitemap adapter drops `description` from it on
-purpose. Historically a `raw` cut at 200,000 characters was also no longer JSON; the
-run no longer cuts it, so such a cell can only predate the patch that removed the
-cut. For the first three `relabel` judges the title alone, and since it deletes
-every label first, whatever the body said is gone without a word.
+What it does now: the table `posting_text` keeps each posting's body. `relabel` judges
+a posting that has a row there again, whole, on that stored text and the current rules
+and profile. A posting with no stored text (collected before the text was kept) has only
+its `field: title` rules judged again; the labels its body rules produced are kept, and
+the count of such postings is returned and printed so that the reader is told. `relabel`
+no longer reads `raw` to rebuild a body, whatever the platform stored there.
 
 How this file is built, and why:
 
@@ -21,13 +19,13 @@ How this file is built, and why:
   The other three emit `RawPosting`s in their adapter's shape: body in `text`, not in
   `raw`. `label_posting` is never called by hand - a state built by hand proves the
   hand, not the path.
-* `_forget_text` removes the `posting_text` row when that table exists. Today it does
-  nothing. Once P4 stores the text, it recreates a posting collected before P4, which
-  is the only way the "no recoverable text" cases keep testing that rule rather than
-  quietly passing through the "with text" branch.
-* Preconditions use `_precondition` (`pytest.fail`), not `assert`. The known defects
-  are `xfail(strict=True, raises=AssertionError)`; a setup that no longer builds the
-  situation must show up red, not be counted as the expected failure.
+* `_forget_text` removes the `posting_text` row of a posting, which recreates one
+  collected before the text was kept. It is the only way the "no recoverable text"
+  cases keep testing that rule rather than quietly passing through the "with text"
+  branch.
+* Preconditions use `_precondition` (`pytest.fail`), not `assert`, so that a setup that
+  no longer builds the situation shows up red rather than passing. No test here is an
+  expected failure: the cases that once were have been repaired.
 """
 from __future__ import annotations
 

@@ -345,11 +345,12 @@ def test_d_added_columns_can_be_left_out_by_old_code(migrated):
 @pytest.mark.parametrize("table,column", [
     (t, c) for t, cols in db.MIGRATIONS.items() for c in cols])
 def test_d_migration_definitions_are_nullable_or_defaulted_and_match_schema(table, column):
-    # Both frozen schemas already have every column in MIGRATIONS, so on them the migration
-    # adds nothing and (a) and (d) above never see these definitions at work. Apply
-    # each one to a scratch table and compare it with what SCHEMA creates: a column
-    # declared `TEXT` in MIGRATIONS but `NOT NULL DEFAULT 'x'` in SCHEMA would make
-    # every migrated database differ from a fresh one.
+    # The review schema already has every column in MIGRATIONS, so on it the migration adds
+    # nothing; the repo and prod schemas lack only `source.params`, which it adds to each.
+    # So (a) and (d) above see the definitions of every other column at work on none of
+    # the three. Apply each one to a scratch table and compare it with what SCHEMA
+    # creates: a column declared `TEXT` in MIGRATIONS but `NOT NULL DEFAULT 'x'` in
+    # SCHEMA would make every migrated database differ from a fresh one.
     definition = db.MIGRATIONS[table][column]
     scratch = sqlite3.connect(":memory:")
     try:
