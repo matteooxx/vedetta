@@ -128,6 +128,7 @@ def render_text(report: dict, config=None) -> str:
         lines.append("so it has been reassembled from the database. The postings were")
         lines.append("first seen on the date of the run above, NOT today: check each")
         lines.append("one is still open before spending time on it.")
+        lines.append("The NOT WATCHED list is not rebuilt: it describes today, not that run.")
         lines.append("")
 
     seeded = report.get("seeded") or []

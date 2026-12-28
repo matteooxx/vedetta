@@ -22,7 +22,8 @@ What cannot be recovered at all is `closed` - a count of postings that disappear
 that run - because closures are recorded against the run that noticed them and
 re-deriving the count would mean trusting the same reasoning twice. It is reported
 as zero and the digest says the run was rebuilt, so nobody reads a rebuilt digest
-as a live one.
+as a live one. The NOT WATCHED list is left out of a rebuilt digest too, because it
+describes the database as it is now and would be wrong for a past run.
 
 Which postings were seeded is decided per source, as the run decided it, and not from
 `run.seeding` alone. That flag says every source was seeding when the run started; a
