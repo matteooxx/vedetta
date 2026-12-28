@@ -3902,7 +3902,6 @@ new = "BATCHES_SHOWN = 49"
 kills = [
     "tests/test_no_route.py::test_status_lists_every_batch_when_there_are_exactly_50",
     "tests/test_no_route.py::test_status_lists_the_50_newest_batches_of_51_in_their_order",
-    "tests/test_no_route.py::test_t15_the_batch_table_says_how_many_batches_are_listed",
 ]
 
 [[mutant]]
@@ -3922,7 +3921,8 @@ file = "vedetta/web/templates/dashboard.html"
 old = "The {{ no_route_batches_shown }} most recent"
 new = "The 50 most recent"
 kills = [
-    "tests/test_no_route.py::test_t15_the_batch_table_says_how_many_batches_are_listed",
+    "tests/test_no_route.py::test_t15_the_batch_table_names_its_cap_when_it_is_full",
+    "tests/test_no_route.py::test_t15_the_cap_is_named_only_when_the_list_is_cut_at_it",
 ]
 
 [[mutant]]
@@ -3935,4 +3935,26 @@ new = '''[(run_id, row["employer_id"], row["anchor_run"], row["open_count"])
          for row in rows] + [(run_id, r[0], _anchor(conn, r[0]), 1) for r in conn.execute("SELECT id FROM employer WHERE enabled = 0 AND id IN (SELECT employer_id FROM posting WHERE closed_run IS NULL)").fetchall()])'''
 kills = [
     "tests/test_no_route.py::test_a_disabled_employer_gets_no_notice_and_its_count_resumes_when_enabled_again",
+]
+
+[[mutant]]
+id = "NR364"
+why = "T15: the cap sentence is printed whenever there is a batch, also when the list is not cut"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if no_route.batches | length >= no_route_batches_shown %}"
+new = "{% if true %}"
+kills = [
+    "tests/test_no_route.py::test_t15_the_batch_table_names_its_cap_when_it_is_full",
+    "tests/test_no_route.py::test_t15_the_cap_is_named_only_when_the_list_is_cut_at_it",
+]
+
+[[mutant]]
+id = "NR365"
+why = "T15: a list exactly at the cap does not say so"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if no_route.batches | length >= no_route_batches_shown %}"
+new = "{% if no_route.batches | length > no_route_batches_shown %}"
+kills = [
+    "tests/test_no_route.py::test_t15_the_batch_table_names_its_cap_when_it_is_full",
+    "tests/test_no_route.py::test_t15_the_cap_is_named_only_when_the_list_is_cut_at_it",
 ]
