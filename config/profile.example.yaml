@@ -268,9 +268,12 @@ exclude_if:
   - visa-not-sponsored
   - enrolment-required
   - out-of-track-sales
+  # Enable only after a week of reading the postings labelled seniority-far-above.
+  # - seniority-far-above
 
 # Not listed above, and therefore only warnings:
 #   seniority-threshold  - "5+ years" is often aspirational; worth seeing
+#   seniority-far-above  - 5 to 10 years; a label until you list it above
 #   coding-test-gate     - a preference, not an eligibility rule
 #   location-conditional - a UK role may well cover sponsorship; worth seeing
 #   location-unknown     - never excluded; an unclear location is shown, not guessed

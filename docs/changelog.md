@@ -2079,3 +2079,24 @@ Tests: `tests/test_first_run_filter.py`; the API golden file
 `tests/mutations/first_run.toml`. Checked on a copy of the production database: for one
 run, the totals the page and the API give equal direct counts, under scope all and under
 the default scope. Not deployed.
+
+## 2026-12-28 — a second years rule in the example files: built, not deployed
+
+The example rules gain `seniority-far-above`, a `blocking` gate that reads the same figure
+as `seniority-threshold`, with the same two `extract` patterns, byte for byte, and
+`compare: { operator: gt, value: 4, ignore_above: 10 }`. It labels postings that ask for 5
+to 10 years. `seniority-threshold` stays a warning, and its ceiling drops from 25 to 15:
+a larger figure is more often something else on the page than a requirement.
+
+- **Example profile.** `seniority-far-above` sits under `exclude_if` commented out, with a
+  line saying to enable it only after a week of reading the postings that carry the
+  label. Until then it is a label: it orders postings (blocking weight) but folds none.
+  It is also listed among the ids that stay warnings.
+- **Production.** Unchanged. A running installation reads its own `rules.yaml` and
+  `profile.yaml`; the change reaches new installations and the suite's example config.
+
+Tests: six new tests in `tests/test_years_rule.py`, run against the shipped example
+files. They cover where each rule fires and where it stops, that the two rules keep the
+same patterns, that the label is not a track match, and that it leaves a posting workable
+until its id is listed. Mutants in `tests/mutations/years_rules.toml` break the YAML
+itself. Not deployed.
