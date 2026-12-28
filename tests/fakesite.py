@@ -329,6 +329,26 @@ def real_time() -> float:
     return _real_perf_counter()
 
 
+# The real-time span of the CALL phase of the test now running, set by the
+# `pytest_runtest_call` hook in tests/conftest.py. The ceiling is about what a test
+# body waits for, not about how long other fixtures took to set up or tear down, so
+# `session` measures this span when it has one. It has its own clock so a test that
+# swaps `_real_perf_counter` to drive `session` does not feed the hook.
+_call_clock = _real_perf_counter
+_CALL_SPAN: list[float | None] = [None, None]
+
+
+def call_began() -> None:
+    """Called when a test's call phase starts: forget the last span, open a new one."""
+    _CALL_SPAN[:] = [_call_clock(), None]
+
+
+def call_ended() -> None:
+    """Called when a test's call phase ends: close the span."""
+    if _CALL_SPAN[0] is not None:
+        _CALL_SPAN[1] = _call_clock()
+
+
 def session(monkeypatch, clock: Callable[[], float] = real_time):
     """The body of the `site` fixture, as a generator so a test can drive it.
 
@@ -351,8 +371,15 @@ def session(monkeypatch, clock: Callable[[], float] = real_time):
     `site.violations`, sets `checked` itself, or drains the record with
     `take_unchecked()` defeats these checks. `clock` is injectable only so that the
     ceiling can be tested without sleeping.
+
+    The time counted against the ceiling is the test's own call phase when conftest
+    has recorded one (`call_began`/`call_ended`): fixtures set up after `site`, or
+    torn down before it, are not the test waiting. Without a recorded call phase (a
+    generator driven by hand inside a test, a test whose call never ran) it is the
+    time from here to teardown, as before.
     """
     started = clock()
+    _CALL_SPAN[:] = [None, None]
     site = install(monkeypatch)
     yield site
     site.checked = True
@@ -361,4 +388,7 @@ def session(monkeypatch, clock: Callable[[], float] = real_time):
     try:
         site.assert_clean()
     finally:
-        check_ceiling(clock() - started)
+        began, ended = _CALL_SPAN
+        _CALL_SPAN[:] = [None, None]
+        check_ceiling(ended - began if began is not None and ended is not None
+                      else clock() - started)

@@ -167,13 +167,19 @@ def pytest_unconfigure(config):
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
     """Open the `loopback` exemption of the network block for the call of a marked
-    test, and close it however the call ends."""
+    test, and close it however the call ends. Also record the real time the call
+    takes, which is what `fakesite.session` holds to the ceiling."""
     global _LOOPBACK_CALL
     _LOOPBACK_CALL = item.get_closest_marker("loopback") is not None
+    fakesite = sys.modules.get("fakesite")
+    if fakesite is not None:
+        fakesite.call_began()
     try:
         return (yield)
     finally:
         _LOOPBACK_CALL = False
+        if fakesite is not None:
+            fakesite.call_ended()
 
 
 # The one module allowed to install a site by hand: it tests the harness itself.

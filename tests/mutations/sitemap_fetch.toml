@@ -509,7 +509,8 @@ kills = ["tests/test_fakesite.py::test_x5_session_teardown_checks_closed_world_a
 id = "X5-ceiling"
 why = "the fixture's teardown stops checking the real-time ceiling"
 file = "tests/fakesite.py"
-old = 'check_ceiling(clock() - started)'
+old = '''check_ceiling(ended - began if began is not None and ended is not None
+                      else clock() - started)'''
 new = 'pass'
 kills = ["tests/test_fakesite.py::test_x5_session_teardown_checks_closed_world_and_ceiling[ceiling]", "tests/test_fakesite.py::test_x5_session_teardown_checks_closed_world_and_ceiling[both]"]
 
@@ -626,6 +627,56 @@ kills = [
     "tests/test_fakesite.py::test_x9_teardown_fails_when_a_patch_is_undone_or_replaced[undo]",
     "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[own-transport]",
     "tests/test_fakesite.py::test_h7_guard_fails_at_teardown_what_setup_cannot_see[undo-mid-test]",
+]
+
+# X10: the ceiling counts the test's own call phase (the span conftest records with
+# `call_began`/`call_ended`), not setup-to-teardown. The tests run a small project
+# through a real pytest with a virtual clock (like H7). A mutant that only loses the
+# span makes `session` fall back to setup-to-teardown, which the two slow-fixture
+# tests see; test_x10_a_slow_test_body_still_trips_the_ceiling and the quick-body
+# node pass either way (the fallback covers a slow body too), so they are not kills.
+
+[[mutant]]
+id = "X10-span-ignored"
+why = "the teardown ignores the recorded call span and always measures setup-to-teardown"
+file = "tests/fakesite.py"
+old = '''check_ceiling(ended - began if began is not None and ended is not None
+                      else clock() - started)'''
+new = 'check_ceiling(clock() - started)'
+kills = [
+    "tests/test_fakesite.py::test_x10_slow_fixtures_around_the_call_do_not_trip_the_ceiling[test_slow_fixture_set_up_after_site]",
+    "tests/test_fakesite.py::test_x10_slow_fixtures_around_the_call_do_not_trip_the_ceiling[test_slow_fixture_torn_down_before_site]",
+]
+
+[[mutant]]
+id = "X10-no-reset"
+why = "the span is not reset when a session starts: one left by an earlier test reaches a test whose call never ran"
+file = "tests/fakesite.py"
+old = '''    _CALL_SPAN[:] = [None, None]
+    site = install(monkeypatch)'''
+new = '    site = install(monkeypatch)'
+kills = ["tests/test_fakesite.py::test_x10_a_call_span_from_an_earlier_test_is_not_reused"]
+
+[[mutant]]
+id = "X10-no-began"
+why = "the conftest hook never opens the span (call_began is not called)"
+file = "tests/conftest.py"
+old = 'fakesite.call_began()'
+new = 'pass'
+kills = [
+    "tests/test_fakesite.py::test_x10_slow_fixtures_around_the_call_do_not_trip_the_ceiling[test_slow_fixture_set_up_after_site]",
+    "tests/test_fakesite.py::test_x10_slow_fixtures_around_the_call_do_not_trip_the_ceiling[test_slow_fixture_torn_down_before_site]",
+]
+
+[[mutant]]
+id = "X10-no-ended"
+why = "the conftest hook never closes the span (call_ended is not called)"
+file = "tests/conftest.py"
+old = 'fakesite.call_ended()'
+new = 'pass'
+kills = [
+    "tests/test_fakesite.py::test_x10_slow_fixtures_around_the_call_do_not_trip_the_ceiling[test_slow_fixture_set_up_after_site]",
+    "tests/test_fakesite.py::test_x10_slow_fixtures_around_the_call_do_not_trip_the_ceiling[test_slow_fixture_torn_down_before_site]",
 ]
 
 # -- C and K: the sitemap fetch path, as it behaves today (tests/test_sitemap_fetch.py)
