@@ -168,6 +168,7 @@ all your other choices.</p>
       <input type="hidden" name="scope" value="{{ sel.scope }}">
       <input type="hidden" name="state" value="{{ sel.state }}">
       {% if sel.unseen %}<input type="hidden" name="unseen" value="1">{% endif %}
+      {% if sel.first_run is not none %}<input type="hidden" name="first_run" value="{{ sel.first_run }}">{% endif %}
       {% for n in ['employer','place','label','triage','mode','age'] %}
         {% for v in sel[n] %}<input type="hidden" name="{{ n }}" value="{{ v }}">{% endfor %}
       {% endfor %}
@@ -223,6 +224,19 @@ all your other choices.</p>
           {%- endif %}</a></li>
       </ul>
     </details>
+
+    {% if sel.first_run is not none %}
+    <details class="facet" open>
+      <summary>First seen</summary>
+      <ul class="facet-list">
+        <li><a href="{{ url_for('postings', **sel.as_params(first_run=none)) }}"
+               class="opt on">
+          <span class="box" aria-hidden="true">✓</span>
+          <span class="opt-label">First seen in run {{ sel.first_run }}</span>
+          <span class="visually-hidden">(filtering by this; activate to remove)</span></a></li>
+      </ul>
+    </details>
+    {% endif %}
 
     {% if sel.active_count or sel.scope != 'workable' %}
     <form method="post" action="{{ url_for('save_view') }}" style="margin-top:16px">
