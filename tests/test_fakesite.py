@@ -958,3 +958,117 @@ def test_x9_teardown_fails_when_a_patch_is_undone_or_replaced(monkeypatch, swap)
     text = str(raised.value)
     named = text.split("real world: ", 1)[1].split(" undone or replaced", 1)[0]
     assert sorted(named.split(", ")) == sorted(expected), text
+
+
+# -- X10: the ceiling counts the test's own call phase, nothing else -----------
+
+# A project of its own, run by a real pytest like H7, because what matters is the
+# order pytest sets fixtures up in: `site` comes from the module's `usefixtures`, so
+# it starts BEFORE the function fixtures the test names. The clock is virtual (the
+# fixtures and the tests advance it; nothing sleeps), and the project's conftest is
+# this tree's conftest plus the clock.
+CEILING_CLOCK = '''
+
+
+import fakesite as _fakesite
+
+_virtual = [0.0]
+
+for _name in ("_real_perf_counter", "_call_clock"):
+    if hasattr(_fakesite, _name):
+        setattr(_fakesite, _name, lambda: _virtual[0])
+
+
+@pytest.fixture
+def advance():
+    return lambda seconds: _virtual.__setitem__(0, _virtual[0] + seconds)
+'''
+
+CEILING_PROJECT = {
+    "pytest.ini": "[pytest]\n",
+    "test_ceiling.py": '''
+import pytest
+
+pytestmark = pytest.mark.usefixtures("site")
+
+
+@pytest.fixture
+def slow_setup(advance):
+    advance(2.5)
+
+
+@pytest.fixture
+def slow_teardown(advance):
+    yield
+    advance(2.5)
+
+
+def test_slow_fixture_set_up_after_site(slow_setup):
+    pass
+
+
+def test_slow_fixture_torn_down_before_site(slow_teardown):
+    pass
+
+
+def test_slow_body(advance):
+    advance(2.5)
+
+
+def test_quick_body(advance):
+    advance(1.5)
+''',
+    # A test without `site` whose call is slow, then a `site` test whose later fixture
+    # fails at setup, so its call never runs: the first test's span must not leak.
+    "test_leftover.py": '''
+import pytest
+
+
+def test_slow_without_site(advance):
+    advance(2.5)
+
+
+@pytest.fixture
+def broken_setup():
+    raise RuntimeError("setup failed")
+
+
+@pytest.mark.usefixtures("site", "broken_setup")
+def test_site_test_whose_call_never_runs():
+    pass
+''',
+}
+
+
+@pytest.fixture(scope="module")
+def ceiling_run(tmp_path_factory):
+    files = dict(CEILING_PROJECT)
+    files["conftest.py"] = _conftest_text() + CEILING_CLOCK
+    return _run_project(tmp_path_factory.mktemp("ceiling"), files)
+
+
+@pytest.mark.parametrize("node", ["test_slow_fixture_set_up_after_site",
+                                  "test_slow_fixture_torn_down_before_site",
+                                  "test_quick_body"])
+def test_x10_slow_fixtures_around_the_call_do_not_trip_the_ceiling(ceiling_run, node):
+    phases = ceiling_run["reports"].get("test_ceiling.py::" + node)
+    assert phases, (node, sorted(ceiling_run["reports"]), ceiling_run["output"])
+    assert {when: got[0] for when, got in phases.items()} == {
+        "setup": "passed", "call": "passed", "teardown": "passed"}, phases
+
+
+def test_x10_a_slow_test_body_still_trips_the_ceiling(ceiling_run):
+    phases = ceiling_run["reports"].get("test_ceiling.py::test_slow_body")
+    assert phases, (sorted(ceiling_run["reports"]), ceiling_run["output"])
+    assert phases["call"][0] == "passed", phases
+    outcome, text = phases.get("teardown", ["not run", ""])
+    assert outcome == "failed", phases
+    assert "test took 2.50s of real time, over the 2.0s ceiling" in text, text
+
+
+def test_x10_a_call_span_from_an_earlier_test_is_not_reused(ceiling_run):
+    phases = ceiling_run["reports"].get("test_leftover.py::test_site_test_whose_call_never_runs")
+    assert phases, (sorted(ceiling_run["reports"]), ceiling_run["output"])
+    assert phases["setup"][0] == "failed", phases
+    assert "call" not in phases, phases
+    assert phases.get("teardown", ["not run", ""])[0] == "passed", phases
