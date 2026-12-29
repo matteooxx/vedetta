@@ -220,5 +220,8 @@ def report_for(conn, config, run_id: int) -> dict:
         # Empty on purpose: the not-watched list describes the database as it is now,
         # and the current state (routes, open postings) would be wrong for a past run.
         "unwatched": [],
+        # Empty for the same reason: which polled sources the file no longer names is
+        # a fact about today's file, not about that run.
+        "unlisted": [],
         "no_route": noroute.for_run(conn, run_id),
     }

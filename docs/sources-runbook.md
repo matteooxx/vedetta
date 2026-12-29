@@ -522,6 +522,38 @@ second row beside the first, for the same run.
 - **What keeps nothing.** `vedetta run --stdout` and `vedetta digest --run N --stdout`
   only print a digest; they do not go through `dispatch`, so no text is kept for them.
 
+### 3.4 STILL POLLED, NOT IN THE WATCHLIST FILE
+
+Deleting an employer or a source from the watchlist file does not stop it: the sync only
+inserts and updates (`vedetta/config.py`, `sync_watchlist`), so the row stays enabled and
+verified, and every run polls it (`vedetta/run.py`, `verified_sources`). Each run names
+such rows, before it polls (`run.unlisted`, ADR-0024):
+
+- in the digest, after NOT WATCHED, under "STILL POLLED, NOT IN THE WATCHLIST FILE
+  (read: <file>)", one line per source: "the employer is not in the file", or "this
+  source is not in the file, the employer is";
+- in the subject, "N polled, not in watchlist file", N counting sources;
+- on the dashboard, in a table of its own after "Not watched", and on the Sources page
+  as a "not in the watchlist file" tag on the row;
+- in NOT WATCHED and in the dashboard's Not watched table, as ", not in the watchlist
+  file" after the gap of an employer whose key the file does not mention.
+
+Nothing is switched off. What to do:
+
+- **You meant to stop it.** Put the entry back with `enabled: false` on the employer or
+  on the source. The next sync writes it, the row is no longer polled, and it leaves the
+  list. An entry with `enabled: false` is in the file.
+- **You did not mean to delete it.** Put the entry back as it was.
+- **Every row is listed.** The file read is empty, truncated, or not the one you think:
+  read the file name in the heading. `watchlist.example.yaml` there means there is no
+  `watchlist.yaml` in the configuration directory, and the example's employers have
+  been added to the database by the sync (backlog D50).
+
+The comparison is on the employer key, the platform and the identifier as the sync
+stores them: a platform whose case changed, or a source moved under another employer,
+is a new row to the sync, and the old one stays polled and listed. A rebuilt digest
+carries no such list.
+
 ## 4. The invariant: a key already recorded stays byte-identical
 
 `reconcile` matches a posting on `(source, platform_key)` first (`run.py:346-355`). A key

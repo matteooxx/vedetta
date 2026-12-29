@@ -1,0 +1,635 @@
+# Mutants for the polled sources the watchlist file no longer mentions (ADR-0024),
+# proven by tests/test_unlisted.py, run by
+#
+#     python tools/mutation-check.py --table tests/mutations/unlisted.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_unlisted.py", "tests/test_fakesite.py"]
+
+
+[[mutant]]
+id = "UL1"
+why = "the run leaves the list out of its report: the deleted employer is in no block and no subject"
+file = "vedetta/run.py"
+old = '"unlisted": unlisted(conn, config.watchlist),'
+new = '"unlisted": [],'
+kills = [
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+    "tests/test_unlisted.py::test_the_example_file_is_named_when_it_is_the_file_read",
+    "tests/test_unlisted.py::test_a_rebuilt_digest_carries_an_empty_list",
+]
+
+[[mutant]]
+id = "UL2"
+why = "the polling selection loses its source-enabled condition: a switched-off source is listed"
+file = "vedetta/run.py"
+old = 'WHERE s.enabled = 1 AND e.enabled = 1 AND s.verified_on IS NOT NULL'
+new = 'WHERE e.enabled = 1 AND s.verified_on IS NOT NULL'
+kills = [
+    "tests/test_unlisted.py::test_a_disabled_or_unverified_row_absent_from_the_file_is_not_listed",
+]
+
+[[mutant]]
+id = "UL3"
+why = "the polling selection loses its employer-enabled condition: a switched-off employer's row is listed"
+file = "vedetta/run.py"
+old = 'WHERE s.enabled = 1 AND e.enabled = 1 AND s.verified_on IS NOT NULL'
+new = 'WHERE s.enabled = 1 AND s.verified_on IS NOT NULL'
+kills = [
+    "tests/test_unlisted.py::test_a_disabled_or_unverified_row_absent_from_the_file_is_not_listed",
+    "tests/test_unlisted.py::test_an_empty_watchlist_lists_every_polled_row_and_disables_none[empty]",
+]
+
+[[mutant]]
+id = "UL4"
+why = "the polling selection loses its verified condition: a source nobody confirmed is listed"
+file = "vedetta/run.py"
+old = 'WHERE s.enabled = 1 AND e.enabled = 1 AND s.verified_on IS NOT NULL'
+new = 'WHERE s.enabled = 1 AND e.enabled = 1'
+kills = [
+    "tests/test_unlisted.py::test_a_disabled_or_unverified_row_absent_from_the_file_is_not_listed",
+    "tests/test_unlisted.py::test_an_empty_watchlist_lists_every_polled_row_and_disables_none[empty]",
+]
+
+[[mutant]]
+id = "UL5"
+why = "compared on employer and platform without the identifier: a second source on the platform hides the deleted one"
+file = "vedetta/run.py"
+old = 'if (employer, source["platform"], source["identifier"]) in sources:'
+new = 'if (employer, source["platform"]) in {(k, p) for k, p, _ in sources}:'
+kills = [
+    "tests/test_unlisted.py::test_a_deleted_source_of_a_kept_employer_is_listed_as_source_missing",
+]
+
+[[mutant]]
+id = "UL6"
+why = "compared on the employer key only: a deleted source of a kept employer is never listed"
+file = "vedetta/run.py"
+old = 'if (employer, source["platform"], source["identifier"]) in sources:'
+new = 'if employer in keys:'
+kills = [
+    "tests/test_unlisted.py::test_a_deleted_source_of_a_kept_employer_is_listed_as_source_missing",
+    "tests/test_unlisted.py::test_rows_are_sorted_by_name_ignoring_case_then_platform_then_identifier",
+]
+
+[[mutant]]
+id = "UL7"
+why = "compared on platform and identifier only: a source moved to another employer is not listed under the old one"
+file = "vedetta/run.py"
+old = 'if (employer, source["platform"], source["identifier"]) in sources:'
+new = 'if (source["platform"], source["identifier"]) in {(p, i) for _, p, i in sources}:'
+kills = [
+    "tests/test_unlisted.py::test_an_employer_moved_source_is_listed_under_the_employer_left",
+]
+
+[[mutant]]
+id = "UL8"
+why = "the file's identifier compared without str(): one written as a number never matches the stored text"
+file = "vedetta/run.py"
+old = 'sources.add((key, stored(platform), text))'
+new = 'sources.add((key, stored(platform), identifier))'
+kills = [
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[identifier-int]",
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[identifier-bool]",
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[identifier-real]",
+    "tests/test_unlisted.py::test_a_complete_file_renders_the_digest_as_before",
+]
+
+[[mutant]]
+id = "UL9"
+why = "the identifier turned into text by SQLite instead of by str(): a boolean or a real reads differently from what the sync stored"
+file = "vedetta/run.py"
+old = 'sources.add((key, stored(platform), text))'
+new = 'sources.add((key, stored(platform), stored(identifier)))'
+kills = [
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[identifier-bool]",
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[identifier-real]",
+]
+
+[[mutant]]
+id = "UL10"
+why = "the key compared as YAML read it: a key written as a number is never in the file"
+file = "vedetta/run.py"
+old = 'key = stored(key)'
+new = 'key = key'
+kills = [
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[key-int]",
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[key-real]",
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[key-bool]",
+]
+
+[[mutant]]
+id = "UL11"
+why = "the key turned into text by Python: a real or a boolean key reads differently from what the sync stored"
+file = "vedetta/run.py"
+old = 'key = stored(key)'
+new = 'key = str(key)'
+kills = [
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[key-real]",
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[key-bool]",
+]
+
+[[mutant]]
+id = "UL12"
+why = "the platform compared without case: a source whose platform changed case is not listed"
+file = "vedetta/run.py"
+old = 'sources.add((key, stored(platform), text))'
+new = 'sources.add((key, str(platform).lower(), text))'
+kills = [
+    "tests/test_unlisted.py::test_a_file_synced_as_it_is_lists_nothing[platform-capitals]",
+]
+
+[[mutant]]
+id = "UL13"
+why = "the employer and source marks swapped"
+file = "vedetta/run.py"
+old = '"missing": MISSING_SOURCE if employer in keys else MISSING_EMPLOYER,'
+new = '"missing": MISSING_EMPLOYER if employer in keys else MISSING_SOURCE,'
+kills = [
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+    "tests/test_unlisted.py::test_a_deleted_source_of_a_kept_employer_is_listed_as_source_missing",
+]
+
+[[mutant]]
+id = "UL14"
+why = "an employer switched off in the file is read as absent from it"
+file = "vedetta/run.py"
+old = 'if not _comparable(key) or not key:'
+new = 'if not _comparable(key) or not key or entry.get("enabled") is False:'
+kills = [
+    "tests/test_unlisted.py::test_an_entry_switched_off_in_the_file_is_in_the_file",
+]
+
+[[mutant]]
+id = "UL15"
+why = "a source switched off in the file is read as absent from it"
+file = "vedetta/run.py"
+old = '''
+            if not platform or not identifier:
+                continue
+            try:'''
+new = '''
+            if not platform or not identifier or source.get("enabled") is False:
+                continue
+            try:'''
+kills = [
+    "tests/test_unlisted.py::test_an_entry_switched_off_in_the_file_is_in_the_file",
+]
+
+[[mutant]]
+id = "UL16"
+why = "the list writes: each row it names is switched off"
+file = "vedetta/run.py"
+old = '''                            str(r["identifier"])))
+    return out'''
+new = '''                            str(r["identifier"])))
+    for r in out:
+        conn.execute("UPDATE source SET enabled = 0 WHERE id = ?", (r["source_id"],))
+    return out'''
+kills = [
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+    "tests/test_unlisted.py::test_an_empty_watchlist_lists_every_polled_row_and_disables_none[empty]",
+    "tests/test_unlisted.py::test_unlisted_writes_nothing",
+]
+
+[[mutant]]
+id = "UL17"
+why = "the sync switches off the sources of every employer the file no longer names"
+file = "vedetta/config.py"
+old = "    conn.commit()\n    return counts"
+new = "    listed = [e.get(\"key\") for e in watchlist.get(\"employers\") or []]\n    conn.execute(\"UPDATE source SET enabled = 0 WHERE employer_id NOT IN (SELECT id FROM employer WHERE key IN (SELECT value FROM json_each(?)))\", (json.dumps(listed),))\n    conn.commit()\n    return counts"
+kills = [
+    "tests/test_unlisted.py::test_an_empty_watchlist_lists_every_polled_row_and_disables_none[empty]",
+    "tests/test_unlisted.py::test_an_empty_watchlist_lists_every_polled_row_and_disables_none[no-employers]",
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+]
+
+[[mutant]]
+id = "UL18"
+why = "the rows sorted with case: a name in small letters goes after every capital"
+file = "vedetta/run.py"
+old = 'out.sort(key=lambda r: (str(r["employer_name"]).lower(), str(r["platform"]),'
+new = 'out.sort(key=lambda r: (str(r["employer_name"]), str(r["platform"]),'
+kills = [
+    "tests/test_unlisted.py::test_rows_are_sorted_by_name_ignoring_case_then_platform_then_identifier",
+    "tests/test_unlisted.py::test_an_empty_watchlist_lists_every_polled_row_and_disables_none[empty]",
+]
+
+[[mutant]]
+id = "UL19"
+why = "the rows sorted without the platform: identifier order wins inside one employer"
+file = "vedetta/run.py"
+old = 'out.sort(key=lambda r: (str(r["employer_name"]).lower(), str(r["platform"]),'
+new = 'out.sort(key=lambda r: (str(r["employer_name"]).lower(),'
+kills = [
+    "tests/test_unlisted.py::test_rows_are_sorted_by_name_ignoring_case_then_platform_then_identifier",
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+]
+
+[[mutant]]
+id = "UL20"
+why = "the gap gains the words for every employer, the ones in the file included"
+file = "vedetta/run.py"
+old = 'if keys is not None and d["key"] not in keys:'
+new = 'if keys is not None:'
+kills = [
+    "tests/test_unlisted.py::test_the_gap_says_not_in_the_watchlist_file_and_the_api_answer_does_not",
+    "tests/test_unlisted.py::test_the_dashboard_gap_says_not_in_the_watchlist_file",
+]
+
+[[mutant]]
+id = "UL21"
+why = "the run's not-watched list is read without the watchlist: the digest's gap loses the words"
+file = "vedetta/run.py"
+old = '"unwatched": unwatched(conn, config.watchlist),'
+new = '"unwatched": unwatched(conn),'
+kills = [
+    "tests/test_unlisted.py::test_the_gap_says_not_in_the_watchlist_file_and_the_api_answer_does_not",
+]
+
+[[mutant]]
+id = "UL22"
+why = "the report names the file every time as watchlist.yaml, whichever was read"
+file = "vedetta/run.py"
+old = '"watchlist_file": config.sources_used.get("watchlist"),'
+new = '"watchlist_file": "watchlist.yaml",'
+kills = [
+    "tests/test_unlisted.py::test_the_example_file_is_named_when_it_is_the_file_read",
+]
+
+[[mutant]]
+id = "UL23"
+why = "the API's not-watched list is given a watchlist: its gaps change"
+file = "vedetta/api/reads.py"
+old = "unwatched = run_mod.unwatched(conn)"
+new = "unwatched = run_mod.unwatched(conn, {})"
+kills = [
+    "tests/test_unlisted.py::test_the_gap_says_not_in_the_watchlist_file_and_the_api_answer_does_not",
+]
+
+[[mutant]]
+id = "UL24"
+why = "the digest block printed with an empty list"
+file = "vedetta/digest/render.py"
+old = 'if report.get("unlisted"):'
+new = 'if True:'
+kills = [
+    "tests/test_unlisted.py::test_a_complete_file_renders_the_digest_as_before",
+    "tests/test_unlisted.py::test_the_block_comes_after_not_watched_and_is_absent_when_empty",
+    "tests/test_unlisted.py::test_a_rebuilt_digest_carries_an_empty_list",
+]
+
+[[mutant]]
+id = "UL25"
+why = "the digest's two reasons swapped"
+file = "vedetta/digest/render.py"
+old = 'why = ("the employer is not in the file" if row["missing"] == "employer"'
+new = 'why = ("the employer is not in the file" if row["missing"] != "employer"'
+kills = [
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+    "tests/test_unlisted.py::test_a_deleted_source_of_a_kept_employer_is_listed_as_source_missing",
+]
+
+[[mutant]]
+id = "UL26"
+why = "the subject bit removed"
+file = "vedetta/digest/render.py"
+old = 'bits.append(f"{unlisted} polled, not in watchlist file")'
+new = 'pass'
+kills = [
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+    "tests/test_unlisted.py::test_the_subject_counts_sources_and_sits_after_the_failing_ones",
+]
+
+[[mutant]]
+id = "UL27"
+why = "the subject bit counts employers, not sources"
+file = "vedetta/digest/render.py"
+old = 'unlisted = len(report.get("unlisted") or [])'
+new = 'unlisted = len({r["employer_key"] for r in report.get("unlisted") or []})'
+kills = [
+    "tests/test_unlisted.py::test_an_employer_deleted_from_the_file_is_still_polled_enabled_and_named",
+    "tests/test_unlisted.py::test_the_subject_counts_sources_and_sits_after_the_failing_ones",
+]
+
+[[mutant]]
+id = "UL28"
+why = "the subject bit placed after the silent sources instead of right after the failing ones"
+file = "vedetta/digest/render.py"
+old = '''    if unlisted:
+        bits.append(f"{unlisted} polled, not in watchlist file")
+    if quiet:
+        bits.append(f"{quiet} source{'s' if quiet > 1 else ''} silent")'''
+new = '''    if quiet:
+        bits.append(f"{quiet} source{'s' if quiet > 1 else ''} silent")
+    if unlisted:
+        bits.append(f"{unlisted} polled, not in watchlist file")'''
+kills = [
+    "tests/test_unlisted.py::test_the_subject_counts_sources_and_sits_after_the_failing_ones",
+]
+
+[[mutant]]
+id = "UL29"
+why = "a rebuilt digest carries a list it cannot know"
+file = "vedetta/digest/rebuild.py"
+old = '"unlisted": [],'
+new = '"unlisted": [{"employer_key": "k", "employer_name": "Rebuilt Co", "platform": "p", "identifier": "i", "missing": "employer", "source_id": 0}],'
+kills = [
+    "tests/test_unlisted.py::test_a_rebuilt_digest_carries_an_empty_list",
+]
+
+[[mutant]]
+id = "UL30"
+why = "the dashboard reads the not-watched list without the watchlist"
+file = "vedetta/web/app.py"
+old = "unwatched = run_mod.unwatched(conn, cfg.watchlist)"
+new = "unwatched = run_mod.unwatched(conn)"
+kills = [
+    "tests/test_unlisted.py::test_the_dashboard_gap_says_not_in_the_watchlist_file",
+]
+
+[[mutant]]
+id = "UL31"
+why = "the dashboard reads the list without the watchlist: a complete file shows every polled row"
+file = "vedetta/web/app.py"
+old = "unlisted = run_mod.unlisted(conn, cfg.watchlist)"
+new = "unlisted = run_mod.unlisted(conn, None)"
+kills = [
+    "tests/test_unlisted.py::test_the_dashboard_shows_no_block_for_a_complete_file",
+    "tests/test_unlisted.py::test_the_dashboard_lists_the_rows_under_their_own_heading",
+]
+
+[[mutant]]
+id = "UL32"
+why = "the dashboard names no file under its table"
+file = "vedetta/web/app.py"
+old = 'watchlist_file=cfg.sources_used.get("watchlist"),'
+new = 'watchlist_file="watchlist.yaml",'
+kills = [
+    "tests/test_unlisted.py::test_the_dashboard_names_the_example_file_when_it_is_read",
+]
+
+[[mutant]]
+id = "UL33"
+why = "the Sources page is handed no rows to tag"
+file = "vedetta/web/app.py"
+old = 'unlisted = {r["source_id"] for r in run_mod.unlisted(conn, cfg.watchlist)}'
+new = 'unlisted = set()'
+kills = [
+    "tests/test_unlisted.py::test_the_sources_page_tags_each_row_the_file_does_not_name",
+]
+
+[[mutant]]
+id = "UL34"
+why = "the dashboard's table shown with an empty list"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if unlisted %}"
+new = "{% if true %}"
+kills = [
+    "tests/test_unlisted.py::test_the_dashboard_shows_no_block_for_a_complete_file",
+]
+
+[[mutant]]
+id = "UL35"
+why = "the dashboard's two reasons swapped"
+file = "vedetta/web/templates/dashboard.html"
+old = "{{ 'employer not in the file' if x.missing == 'employer' else 'source not in the file' }}"
+new = "{{ 'employer not in the file' if x.missing != 'employer' else 'source not in the file' }}"
+kills = [
+    "tests/test_unlisted.py::test_the_dashboard_lists_the_rows_under_their_own_heading",
+]
+
+[[mutant]]
+id = "UL36"
+why = "the dashboard's closing sentence dropped"
+file = "vedetta/web/templates/dashboard.html"
+old = "Deleting an entry from the file switches nothing off. To stop one, put it back with enabled: false."
+new = "Nothing to see here."
+kills = [
+    "tests/test_unlisted.py::test_the_dashboard_lists_the_rows_under_their_own_heading",
+]
+
+[[mutant]]
+id = "UL37"
+why = "every row of the Sources page tagged"
+file = "vedetta/web/templates/sources.html"
+old = "{%- if s.id in unlisted %}"
+new = "{%- if true %}"
+kills = [
+    "tests/test_unlisted.py::test_the_sources_page_tags_each_row_the_file_does_not_name",
+    "tests/test_unlisted.py::test_the_sources_page_tags_nothing_for_a_complete_file",
+]
+
+[[mutant]]
+id = "UL38"
+why = "a watchlist that is not a mapping read as one: the dashboard raises on a hand-broken file"
+file = "vedetta/run.py"
+old = 'employers = watchlist.get("employers") if isinstance(watchlist, dict) else None'
+new = 'employers = watchlist.get("employers")'
+kills = [
+    "tests/test_unlisted.py::test_a_shape_the_sync_would_refuse_raises_nothing_and_mentions_nothing[list]",
+    "tests/test_unlisted.py::test_a_shape_the_sync_would_refuse_raises_nothing_and_mentions_nothing[string]",
+]
+
+[[mutant]]
+id = "UL39"
+why = "a key SQLite cannot store raises instead of mentioning nothing"
+file = "vedetta/run.py"
+old = '''        except (sqlite3.Error, OverflowError, UnicodeEncodeError):
+            continue    # the sync could not have stored it either'''
+new = '''        except ZeroDivisionError:
+            continue    # the sync could not have stored it either'''
+kills = [
+    "tests/test_unlisted.py::test_a_shape_the_sync_would_refuse_raises_nothing_and_mentions_nothing[keys-unstorable]",
+]
+
+[[mutant]]
+id = "UL40"
+why = "sources that are not a list iterated anyway"
+file = "vedetta/run.py"
+old = "for source in listed if isinstance(listed, list) else []:"
+new = "for source in listed or []:"
+kills = [
+    "tests/test_unlisted.py::test_a_shape_the_sync_would_refuse_raises_nothing_and_mentions_nothing[sources-number]",
+]
+
+[[mutant]]
+id = "UL41"
+why = "a key UTF-8 cannot encode (a lone surrogate) raises: the dashboard and the Sources page answer 500"
+file = "vedetta/run.py"
+old = '''        except (sqlite3.Error, OverflowError, UnicodeEncodeError):
+            continue    # the sync could not have stored it either'''
+new = '''        except (sqlite3.Error, OverflowError):
+            continue    # the sync could not have stored it either'''
+kills = [
+    "tests/test_unlisted.py::test_a_value_of_any_family_raises_nothing_and_hides_no_other_row[key-surrogate]",
+    "tests/test_unlisted.py::test_a_value_of_any_family_leaves_both_pages_answering[key-surrogate]",
+]
+
+[[mutant]]
+id = "UL42"
+why = "a platform UTF-8 cannot encode (a lone surrogate) raises: the dashboard and the Sources page answer 500"
+file = "vedetta/run.py"
+old = '''            except (sqlite3.Error, OverflowError, UnicodeEncodeError):
+                continue
+    return keys, sources'''
+new = '''            except (sqlite3.Error, OverflowError):
+                continue
+    return keys, sources'''
+kills = [
+    "tests/test_unlisted.py::test_a_value_of_any_family_raises_nothing_and_hides_no_other_row[platform-surrogate]",
+    "tests/test_unlisted.py::test_a_value_of_any_family_leaves_both_pages_answering[platform-surrogate]",
+]
+
+[[mutant]]
+id = "UL43"
+why = "an identifier that is an integer too long to write as text is not skipped: unlisted raises, and the dashboard and the Sources page answer 500"
+file = "vedetta/run.py"
+old = '''            except ValueError:
+                continue    # an integer too long to write as text: not storable'''
+new = '''            except ZeroDivisionError:
+                continue    # an integer too long to write as text: not storable'''
+kills = [
+    "tests/test_unlisted.py::test_a_value_of_any_family_raises_nothing_and_hides_no_other_row[identifier-int-beyond-str-limit]",
+    "tests/test_unlisted.py::test_a_value_of_any_family_leaves_both_pages_answering[identifier-int-beyond-str-limit]",
+]
+
+[[mutant]]
+id = "UL44"
+why = "the identifier's conversion guard is dropped: the long integer raises"
+file = "vedetta/run.py"
+old = '''            try:
+                text = str(identifier)
+            except ValueError:
+                continue    # an integer too long to write as text: not storable
+'''
+new = '''            text = str(identifier)
+'''
+kills = [
+    "tests/test_unlisted.py::test_a_value_of_any_family_raises_nothing_and_hides_no_other_row[identifier-int-beyond-str-limit]",
+    "tests/test_unlisted.py::test_a_value_of_any_family_leaves_both_pages_answering[identifier-int-beyond-str-limit]",
+]
+
+[[mutant]]
+id = "UL45"
+why = "the key clause is widened to any exception: a fault in the conversion is read as a value mentioning nothing"
+file = "vedetta/run.py"
+old = '''        except (sqlite3.Error, OverflowError, UnicodeEncodeError):
+            continue    # the sync could not have stored it either'''
+new = '''        except Exception:
+            continue    # the sync could not have stored it either'''
+kills = [
+    "tests/test_unlisted.py::test_a_failure_of_the_conversion_outside_the_caught_set_propagates[key]",
+]
+
+[[mutant]]
+id = "UL46"
+why = "the platform clause is widened to any exception: a fault in the conversion is read as a value mentioning nothing"
+file = "vedetta/run.py"
+old = '''            except (sqlite3.Error, OverflowError, UnicodeEncodeError):
+                continue
+    return keys, sources'''
+new = '''            except Exception:
+                continue
+    return keys, sources'''
+kills = [
+    "tests/test_unlisted.py::test_a_failure_of_the_conversion_outside_the_caught_set_propagates[platform]",
+]
+
+[[mutant]]
+id = "UL47"
+why = "a failure of the polling selection inside unlisted gives an empty list instead of stopping the run"
+file = "vedetta/run.py"
+old = "    for source in verified_sources(conn):\n        employer = source[\"employer_key\"]\n        if (employer"
+new = "    try:\n        selection = verified_sources(conn)\n    except Exception:\n        selection = []\n    for source in selection:\n        employer = source[\"employer_key\"]\n        if (employer"
+kills = [
+    "tests/test_unlisted.py::test_a_failure_of_the_polling_selection_propagates_out_of_unlisted",
+]
+
+[[mutant]]
+id = "UL48"
+why = "the key is not tested for a scalar: a container key is tested for truth and bound"
+file = "vedetta/run.py"
+old = 'if not _comparable(key) or not key:'
+new = 'if not key:'
+kills = [
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[key-list]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[key-dict]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[key-set]",
+]
+
+[[mutant]]
+id = "UL49"
+why = "the platform is not tested for a scalar: a container platform is tested for truth and bound"
+file = "vedetta/run.py"
+old = 'if not _comparable(platform) or not _comparable(identifier):'
+new = 'if not _comparable(identifier):'
+kills = [
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[platform-list]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[platform-dict]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[platform-set]",
+]
+
+[[mutant]]
+id = "UL50"
+why = "the identifier is not tested for a scalar: a container identifier is tested for truth and turned into text, and the row the sync stored from it compares as mentioned"
+file = "vedetta/run.py"
+old = 'if not _comparable(platform) or not _comparable(identifier):'
+new = 'if not _comparable(platform):'
+kills = [
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[identifier-list]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[identifier-dict]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[identifier-set]",
+    "tests/test_unlisted.py::test_a_container_identifier_the_sync_stored_is_listed_as_not_in_the_file[list]",
+    "tests/test_unlisted.py::test_a_container_identifier_the_sync_stored_is_listed_as_not_in_the_file[mapping]",
+]
+
+[[mutant]]
+id = "UL51"
+why = "a list counted as a scalar: a list from the file is tested for truth, and a list identifier the sync stored compares as mentioned"
+file = "vedetta/run.py"
+old = "_SCALARS = (str, int, float, date, bytes)"
+new = "_SCALARS = (str, int, float, date, bytes, list)"
+kills = [
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[key-list]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[identifier-list]",
+    "tests/test_unlisted.py::test_a_container_identifier_the_sync_stored_is_listed_as_not_in_the_file[list]",
+]
+
+[[mutant]]
+id = "UL52"
+why = "the identifier tested for truth before its type: a container identifier is used before it is refused"
+file = "vedetta/run.py"
+old = """            if not _comparable(platform) or not _comparable(identifier):
+                continue
+            if not platform or not identifier:
+                continue"""
+new = """            if not platform or not identifier:
+                continue
+            if not _comparable(platform) or not _comparable(identifier):
+                continue"""
+kills = [
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[identifier-list]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[identifier-dict]",
+    "tests/test_unlisted.py::test_a_container_from_the_file_is_never_used_and_mentions_nothing[identifier-set]",
+]
+
+[[mutant]]
+id = "UL53"
+why = "the identifier's str() clause is widened to any exception: a fault in str() is read as a value mentioning nothing"
+file = "vedetta/run.py"
+old = """            except ValueError:
+                continue    # an integer too long to write as text: not storable"""
+new = """            except Exception:
+                continue    # an integer too long to write as text: not storable"""
+kills = [
+    "tests/test_unlisted.py::test_a_failure_of_str_on_an_identifier_other_than_value_error_propagates[int]",
+    "tests/test_unlisted.py::test_a_failure_of_str_on_an_identifier_other_than_value_error_propagates[str]",
+]

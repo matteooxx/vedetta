@@ -24,7 +24,8 @@ you real titles, and you decide.
   <tbody>
   {% for s in sources %}
   <tr>
-    <td>{{ s.employer }}</td>
+    <td>{{ s.employer }}
+      {%- if s.id in unlisted %} <span class="tag warning">not in the watchlist file</span>{% endif %}</td>
     <td class="mono">{{ s.platform }}</td>
     <td class="mono small">{{ s.identifier }}</td>
     {# The profile named by identify_as (ADR-0019), never the string it sends: that
