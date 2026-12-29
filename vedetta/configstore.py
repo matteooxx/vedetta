@@ -50,6 +50,10 @@ except Exception:  # pragma: no cover - the daily run never needs it
 # `CONFIG_NAMES` in `vedetta/api/reads.py`.
 EDITABLE = ("profile", "watchlist", "rules", "settings", "review")
 
+# The values of `interface.cross_site_guard` (ADR-0023), read by the web interface on
+# every request: `enforce` (also when the key is absent), `report` and `off`.
+CROSS_SITE_GUARD_MODES = ("enforce", "report", "off")
+
 
 class ConfigError(ValueError):
     """Raised when a document would not be safe to save."""
@@ -173,6 +177,8 @@ KNOWN_KEYS = {
         "saved_views", "saved_views[].name", "saved_views[].query",
         # The no-route rule's switch (ADR-0022), read by noroute.switched_on.
         "no_route", "no_route.enabled",
+        # The web interface's cross-site request guard (ADR-0023).
+        "interface", "interface.cross_site_guard",
         # Declared in the example and read by nothing yet - the tracker import is
         # backlog item C4. Listed so the shipped example validates, and listed HERE
         # rather than silently tolerated so that whoever implements C4 finds it.
@@ -557,6 +563,18 @@ def _validate_settings(doc: dict) -> None:
         if (isinstance(no_route, dict)
                 and "enabled" in no_route and not isinstance(no_route["enabled"], bool)):
             raise ConfigError("'no_route.enabled' must be true or false")
+
+    # The cross-site request guard's switch (ADR-0023). YAML 1.1 reads a bare `off` as
+    # false, so false is accepted as `off`; the interface reads it the same way.
+    interface = doc.get("interface")
+    if interface is not None:
+        if not isinstance(interface, dict):
+            raise ConfigError("'interface' must be a mapping")
+        guard = interface.get("cross_site_guard")
+        if (guard is not None and guard is not False
+                and guard not in CROSS_SITE_GUARD_MODES):
+            raise ConfigError("'interface.cross_site_guard' must be enforce, report "
+                              "or off")
 
 
 # ------------------------------------------------------------------------- writing

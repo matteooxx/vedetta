@@ -47,6 +47,7 @@ you real titles, and you decide.
     <td class="small {{ 'blocking' if s.health=='error' else ('warning' if s.health in ('empty','partial') else ('positive' if s.health=='ok' else 'info')) }}">{{ 'short' if s.health=='partial' else s.health }}</td>
     <td>
       <form class="inline" method="post" action="{{ url_for('sample', source_id=s.id) }}">
+        {{ form_token_field() }}
         <button class="ghost" type="submit">Sample</button>
       </form>
     </td>

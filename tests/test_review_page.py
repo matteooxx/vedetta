@@ -44,6 +44,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+import form_token
+
 from vedetta.web import health as health_mod
 from vedetta.web import review_page as page_mod
 
@@ -908,7 +910,7 @@ def test_nothing_in_the_review_creates_a_missing_database(tmp_path, offline_conf
     # The buttons, which redirect rather than render, so nothing else in the
     # interface could create the file on their behalf.
     for route in ("/ai-review/queue", "/ai-review/clear", "/ai-review/retry/1"):
-        answer = client.post(route)
+        answer = form_token.post(client, route)
         absent(route)
         assert answer.status_code == 302, route
         said = flashes(client.get("/").data.decode("utf-8", "ignore"))
@@ -1029,7 +1031,8 @@ def test_the_editor_never_shows_the_example_as_the_readers_file(page):
     page.drop_review_yaml()
 
     for method in ("get", "post"):
-        answer = getattr(page.client, method)("/config/review")
+        answer = (page.client.get("/config/review") if method == "get"
+                  else form_token.post(page.client, "/config/review"))
         assert answer.status_code == 404, method
         body = answer.data.decode("utf-8", "ignore")
         assert "review.example.yaml" not in body, method
@@ -1050,7 +1053,7 @@ def test_saving_review_yaml_switched_off_leaves_the_editor_with_a_sentence(page)
     happened while the review was on. So the reader is sent to the dashboard with a
     sentence saying what happened, rather than redirected onto a 404."""
     text = yaml.safe_dump(review_doc(enabled=False))
-    answer = page.client.post("/config/review", data={"text": text,
+    answer = form_token.post(page.client, "/config/review", data={"text": text,
                                                        "action": "save"})
     assert answer.status_code == 302
     assert answer.headers["Location"].endswith("/"), answer.headers["Location"]
@@ -1369,7 +1372,7 @@ def test_the_queue_buttons_are_the_only_writes_and_triage_still_works(page):
     page.posting(3)
     before = page.witness()
 
-    assert page.client.post("/ai-review/queue").status_code == 302
+    assert form_token.post(page.client, "/ai-review/queue").status_code == 302
     rows = page.rows()
     assert len(rows) == 3, rows
     assert {row["outcome"] for row in rows} == {"requested"}
@@ -1381,7 +1384,7 @@ def test_the_queue_buttons_are_the_only_writes_and_triage_still_works(page):
 
     # A triage write, through the interface, in the same cycle as the review's own
     # connection has been used - which is what two connections are for.
-    assert page.client.post("/postings/1/triage",
+    assert form_token.post(page.client, "/postings/1/triage",
                             data={"state": "applied"}).status_code == 302
     assert page.conn.execute("SELECT state FROM triage WHERE posting_id = 1"
                              ).fetchone()[0] == "applied"
@@ -1391,7 +1394,7 @@ def test_the_queue_buttons_are_the_only_writes_and_triage_still_works(page):
         triage_mod.set_stage(page.review_conn, 1, "applied", None)
 
     page.close_posting(2)
-    response = page.client.post("/ai-review/clear", follow_redirects=True)
+    response = form_token.post(page.client, "/ai-review/clear", follow_redirects=True)
     assert response.status_code == 200
     body = response.data.decode("utf-8", "ignore")
     said = re.sub(r"\s+", " ", flashes(body))
@@ -1412,7 +1415,7 @@ def test_queued_and_clearable_are_both_shown(page):
     then cancelled one."""
     page.posting(1)
     page.posting(2)
-    page.client.post("/ai-review/queue")
+    form_token.post(page.client, "/ai-review/queue")
     page.close_posting(2)
 
     state = worker.status(page.review_conn, loaded=page.loaded,
@@ -1575,7 +1578,7 @@ def test_off_every_piece_of_the_review_is_a_plain_404_that_touches_nothing(
         seen = _opens_on(monkeypatch, off.database)
         for method, url, form in REVIEW_REQUESTS:
             answer = (off.client.get(url) if method == "GET"
-                      else off.client.post(url, data=form))
+                      else form_token.post(off.client, url, data=form))
             assert answer.status_code == 404, (method, url, answer.status_code)
             assert answer.data == plain, (method, url)
             assert seen == [], (method, url, seen)
@@ -1639,7 +1642,7 @@ def test_no_review_request_opens_the_database_file_as_a_plain_file(page, monkeyp
     for method, url in (("GET", "/ai-review"), ("GET", "/"), ("POST", "/ai-review/queue"),
                         ("POST", "/ai-review/clear"), ("POST", "/ai-review/retry/1"),
                         ("GET", "/config/review")):
-        answer = (page.client.get(url) if method == "GET" else page.client.post(url))
+        answer = (page.client.get(url) if method == "GET" else form_token.post(page.client, url))
         assert answer.status_code in (200, 302), (url, answer.status_code)
     plain = [entry for entry in seen if entry[0] != "sqlite3.connect"]
     assert plain == [], plain
@@ -1723,7 +1726,7 @@ def test_try_again_writes_one_reader_row_through_store_retry(page, monkeypatch):
     rows_before = len(page.rows())
     before = page.witness()
 
-    answer = page.client.post("/ai-review/retry/2")
+    answer = form_token.post(page.client, "/ai-review/retry/2")
     assert answer.status_code == 302
     assert answer.headers["Location"].endswith("/ai-review")
     assert calls == [2]
@@ -1735,7 +1738,7 @@ def test_try_again_writes_one_reader_row_through_store_retry(page, monkeypatch):
     said = flat(flashes(page.get()))
     assert "Asked again for posting 2" in said, said
 
-    again = page.client.post("/ai-review/retry/2", follow_redirects=True)
+    again = form_token.post(page.client, "/ai-review/retry/2", follow_redirects=True)
     said = flat(flashes(again.data.decode("utf-8", "ignore")))
     assert "already has a requested or running attempt" in said, said
     assert len(page.rows()) == rows_before + 1, "a second press wrote a second row"
@@ -1765,7 +1768,7 @@ def test_every_refusal_of_try_again_is_said_and_writes_nothing(page, monkeypatch
     }
     for pid, reason in cases.items():
         before = page.witness()
-        answer = page.client.post(f"/ai-review/retry/{pid}", follow_redirects=True)
+        answer = form_token.post(page.client, f"/ai-review/retry/{pid}", follow_redirects=True)
         assert answer.status_code == 200, pid
         said = flat(flashes(answer.data.decode("utf-8", "ignore")))
         assert "Nothing was asked for" in said and reason in said, (pid, said)
@@ -1777,7 +1780,7 @@ def test_every_refusal_of_try_again_is_said_and_writes_nothing(page, monkeypatch
     holder = sqlite3.connect(page.cfg.db_path)
     holder.execute("BEGIN IMMEDIATE")
     try:
-        answer = page.client.post("/ai-review/retry/5")
+        answer = form_token.post(page.client, "/ai-review/retry/5")
     finally:
         holder.rollback()
         holder.close()
@@ -1793,7 +1796,7 @@ def test_every_refusal_of_try_again_is_said_and_writes_nothing(page, monkeypatch
     real = sqlite3.connect
     monkeypatch.setattr(sqlite3, "connect",
                         lambda *a, **k: (seen.append(a[:1]), real(*a, **k))[1])
-    answer = page.client.post("/ai-review/retry/5")
+    answer = form_token.post(page.client, "/ai-review/retry/5")
     monkeypatch.setattr(sqlite3, "connect", real)
     assert answer.status_code == 302 and seen == [], seen
     said = flat(flashes(page.get()))
@@ -1802,5 +1805,5 @@ def test_every_refusal_of_try_again_is_said_and_writes_nothing(page, monkeypatch
 
     # The control: with the file usable again, the same press writes its row.
     page.review_yaml()
-    page.client.post("/ai-review/retry/5")
+    form_token.post(page.client, "/ai-review/retry/5")
     assert page.witness()["ai_review"] == before["ai_review"] + 1

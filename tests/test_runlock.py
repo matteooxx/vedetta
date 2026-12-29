@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
+import form_token
+
 from vedetta import db as db_mod
 from vedetta import run as run_mod
 from vedetta import runlock
@@ -368,7 +370,7 @@ def test_a_run_now_that_lost_the_lock_says_so_on_its_progress_page(
     cfg = config_mod.load(tmp_path, offline_config)
     application = app_module.create_app()
     application.config.update(TESTING=True)
-    location = application.test_client().post("/run").headers["Location"]
+    location = form_token.post(application.test_client(), "/run").headers["Location"]
     run_id = int(location.rstrip("/").split("/")[-1])
     conn = db_mod.connect(cfg.db_path)
     deadline = time.time() + 30
@@ -615,7 +617,7 @@ def test_the_interface_relabel_that_lost_the_lock_says_so(
     application = app_module.create_app()
     application.config.update(TESTING=True)
     client = application.test_client()
-    assert client.post("/relabel").status_code == 302
+    assert form_token.post(client, "/relabel").status_code == 302
     with client.session_transaction() as session:
         flashes = session.get("_flashes", [])
     assert [c for c, _ in flashes] == ["error"], flashes

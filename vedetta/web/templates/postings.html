@@ -240,6 +240,7 @@ all your other choices.</p>
 
     {% if sel.active_count or sel.scope != 'workable' %}
     <form method="post" action="{{ url_for('save_view') }}" style="margin-top:16px">
+      {{ form_token_field() }}
       <div class="field">
         <label for="view-name">Save this view</label>
         <input type="text" id="view-name" name="name" autocomplete="off"
@@ -262,6 +263,7 @@ all your other choices.</p>
           <a class="opt-label" href="{{ url_for('postings') }}?{{ v.query }}"
              style="text-decoration:none;color:inherit">{{ v.name }}</a>
           <form method="post" action="{{ url_for('delete_view') }}" style="display:inline">
+            {{ form_token_field() }}
             <input type="hidden" name="name" value="{{ v.name }}">
             <button type="submit" class="chip subtle"
                     style="padding:1px 8px;font-size:.74rem">Remove</button>
@@ -273,6 +275,7 @@ all your other choices.</p>
     {% endif %}
 
     <form method="post" action="{{ url_for('relabel_now') }}" style="margin-top:18px">
+      {{ form_token_field() }}
       <button type="submit" class="ghost" id="relabel-button">Re-apply Rules</button>
       <p class="small muted" style="margin:6px 0 0">Run this after editing
         <a href="{{ url_for('config_edit', name='profile') }}">profile.yaml</a> or
@@ -352,6 +355,7 @@ all your other choices.</p>
         {% set move = (stages | selectattr('key', 'equalto', s)
                               | map(attribute='label') | first) or s %}
         <form method="post" action="{{ url_for('triage', posting_id=p.id) }}">
+          {{ form_token_field() }}
           <input type="hidden" name="state" value="{{ s }}">
           <button type="submit" class="chip{{ ' chosen' if p.triage == s }}"
                   aria-pressed="{{ 'true' if p.triage == s else 'false' }}"
@@ -369,6 +373,7 @@ all your other choices.</p>
            only for the people who were not affected. It is now always there and the
            submit is theirs to make. #}
         <form method="post" action="{{ url_for('triage', posting_id=p.id) }}" class="stage-pick">
+          {{ form_token_field() }}
           <label class="visually-hidden" for="stage-{{ p.id }}">Stage for {{ p.title }}</label>
           <select id="stage-{{ p.id }}" name="state">
             <option value="">Stage…</option>
@@ -380,6 +385,7 @@ all your other choices.</p>
         </form>
         {% if p.triage %}
         <form method="post" action="{{ url_for('triage', posting_id=p.id) }}">
+          {{ form_token_field() }}
           <input type="hidden" name="state" value="clear">
           <button type="submit" class="chip subtle"
                   aria-label="Clear your triage of {{ p.title }}">Clear</button>

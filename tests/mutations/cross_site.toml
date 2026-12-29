@@ -1,0 +1,883 @@
+# Mutants for the cross-site request guard of the web interface (ADR-0023), proven by
+# tests/test_cross_site_guard.py, run by
+#
+#     python tools/mutation-check.py --table tests/mutations/cross_site.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+# The token field is identical in every form, so a row that removes it from one form
+# carries the form's own line, or the line after it, as context.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_cross_site_guard.py", "tests/test_fakesite.py"]
+
+
+[[mutant]]
+id = "CS1"
+why = "the hook lets the review blueprint's routes through without a token"
+file = "vedetta/web/app.py"
+old = "if request.method != \"POST\":\n            return None"
+new = "if request.method != \"POST\" or (request.endpoint or \"\").startswith(\"review_page.\"):\n            return None"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_post_rule_is_refused_without_a_token",
+]
+
+[[mutant]]
+id = "CS2"
+why = "the token field is missing from the Clear form of a triaged posting"
+file = "vedetta/web/templates/postings.html"
+old = "<form method=\"post\" action=\"{{ url_for('triage', posting_id=p.id) }}\">\n          {{ form_token_field() }}\n          <input type=\"hidden\" name=\"state\" value=\"clear\">"
+new = "<form method=\"post\" action=\"{{ url_for('triage', posting_id=p.id) }}\">\n          <input type=\"hidden\" name=\"state\" value=\"clear\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS3"
+why = "a refused request goes through as if the token were there"
+file = "vedetta/web/app.py"
+old = "        return refused_post()\n"
+new = "        return None\n"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_request_writes_nothing",
+    "tests/test_cross_site_guard.py::test_every_post_rule_is_refused_without_a_token",
+    "tests/test_cross_site_guard.py::test_enforce_refuses",
+    "tests/test_cross_site_guard.py::test_an_absent_key_refuses",
+]
+
+[[mutant]]
+id = "CS4"
+why = "a settings file without the interface entry is read as report mode"
+file = "vedetta/web/app.py"
+old = "section = doc.get(\"interface\")\n    if section is None:\n        return \"enforce\", True"
+new = "section = doc.get(\"interface\")\n    if section is None:\n        return \"report\", True"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_absent_key_refuses",
+    "tests/test_cross_site_guard.py::test_the_dashboard_says_nothing_while_enforcing[absent key]",
+]
+
+[[mutant]]
+id = "CS5"
+why = "the hook no longer looks at the method: a GET without a token is refused"
+file = "vedetta/web/app.py"
+old = "if request.method != \"POST\":\n            return None"
+new = "if False:\n            return None"
+kills = [
+    "tests/test_cross_site_guard.py::test_get_is_never_refused[enforce]",
+]
+
+[[mutant]]
+id = "CS6"
+why = "the token is compared with a constant rather than with the session's"
+file = "vedetta/web/app.py"
+old = "return hmac.compare_digest(expected.encode(\"utf-8\"), sent.encode(\"utf-8\"))"
+new = "return hmac.compare_digest(b\"a-constant-token\", sent.encode(\"utf-8\"))"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_valid_token_from_the_page_passes[None]",
+    "tests/test_cross_site_guard.py::test_a_valid_token_from_the_page_passes[http://elsewhere.invalid]",
+]
+
+[[mutant]]
+id = "CS7"
+why = "a refused configuration POST redirects to the editor instead of showing the refused editor page"
+file = "vedetta/web/app.py"
+old = "                return _editor_page(name, refused=True,\n"
+new = "                return redirect(url_for(\"config_edit\", name=name)) or _editor_page(name, refused=True,\n"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-no digest]",
+    "tests/test_cross_site_guard.py::test_the_refused_review_editor_carries_what_its_get_carries",
+]
+
+[[mutant]]
+id = "CS8"
+why = "the token field is missing from the dashboard's Run Now form"
+file = "vedetta/web/templates/dashboard.html"
+old = "<form method=\"post\" action=\"{{ url_for('run_now') }}\" id=\"run-form\">\n  {{ form_token_field() }}"
+new = "<form method=\"post\" action=\"{{ url_for('run_now') }}\" id=\"run-form\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS9"
+why = "the token field is missing from the review's Try again form"
+file = "vedetta/web/templates/review.html"
+old = "    <form method=\"post\" action=\"{{ url_for('review_page.retry', posting_id=card.id) }}\">\n      {{ form_token_field() }}"
+new = "    <form method=\"post\" action=\"{{ url_for('review_page.retry', posting_id=card.id) }}\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS10"
+why = "the token field is missing from the review's queue form"
+file = "vedetta/web/templates/review.html"
+old = "  <form method=\"post\" action=\"{{ url_for('review_page.queue_older') }}\">\n    {{ form_token_field() }}"
+new = "  <form method=\"post\" action=\"{{ url_for('review_page.queue_older') }}\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS11"
+why = "the token field is missing from the review's clear form"
+file = "vedetta/web/templates/review.html"
+old = "  <form method=\"post\" action=\"{{ url_for('review_page.clear_queue') }}\">\n    {{ form_token_field() }}"
+new = "  <form method=\"post\" action=\"{{ url_for('review_page.clear_queue') }}\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS12"
+why = "the token field is missing from the editor's conflict form"
+file = "vedetta/web/templates/config.html"
+old = "  <form method=\"post\" data-dirty-guard>\n    {{ form_token_field() }}"
+new = "  <form method=\"post\" data-dirty-guard>"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS13"
+why = "the token field is missing from the editor's form"
+file = "vedetta/web/templates/config.html"
+old = "<form method=\"post\" data-dirty-guard>\n  {{ form_token_field() }}\n  <div class=\"field\">"
+new = "<form method=\"post\" data-dirty-guard>\n  <div class=\"field\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS14"
+why = "the token field is missing from the Sample form"
+file = "vedetta/web/templates/sources.html"
+old = "      <form class=\"inline\" method=\"post\" action=\"{{ url_for('sample', source_id=s.id) }}\">\n        {{ form_token_field() }}"
+new = "      <form class=\"inline\" method=\"post\" action=\"{{ url_for('sample', source_id=s.id) }}\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS15"
+why = "the token field is missing from the save view form"
+file = "vedetta/web/templates/postings.html"
+old = "    <form method=\"post\" action=\"{{ url_for('save_view') }}\" style=\"margin-top:16px\">\n      {{ form_token_field() }}"
+new = "    <form method=\"post\" action=\"{{ url_for('save_view') }}\" style=\"margin-top:16px\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS16"
+why = "the token field is missing from the remove view form"
+file = "vedetta/web/templates/postings.html"
+old = "          <form method=\"post\" action=\"{{ url_for('delete_view') }}\" style=\"display:inline\">\n            {{ form_token_field() }}"
+new = "          <form method=\"post\" action=\"{{ url_for('delete_view') }}\" style=\"display:inline\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS17"
+why = "the token field is missing from the relabel form"
+file = "vedetta/web/templates/postings.html"
+old = "    <form method=\"post\" action=\"{{ url_for('relabel_now') }}\" style=\"margin-top:18px\">\n      {{ form_token_field() }}"
+new = "    <form method=\"post\" action=\"{{ url_for('relabel_now') }}\" style=\"margin-top:18px\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS18"
+why = "the token field is missing from the quick triage moves"
+file = "vedetta/web/templates/postings.html"
+old = "<form method=\"post\" action=\"{{ url_for('triage', posting_id=p.id) }}\">\n          {{ form_token_field() }}\n          <input type=\"hidden\" name=\"state\" value=\"{{ s }}\">"
+new = "<form method=\"post\" action=\"{{ url_for('triage', posting_id=p.id) }}\">\n          <input type=\"hidden\" name=\"state\" value=\"{{ s }}\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS19"
+why = "the token field is missing from the stage select form"
+file = "vedetta/web/templates/postings.html"
+old = "        <form method=\"post\" action=\"{{ url_for('triage', posting_id=p.id) }}\" class=\"stage-pick\">\n          {{ form_token_field() }}"
+new = "        <form method=\"post\" action=\"{{ url_for('triage', posting_id=p.id) }}\" class=\"stage-pick\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS20"
+why = "the token is rendered in the GET search form, where it would travel in the address"
+file = "vedetta/web/templates/postings.html"
+old = "<form method=\"get\" class=\"field\">"
+new = "<form method=\"get\" class=\"field\">{{ form_token_field() }}"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_search_form_carries_no_token",
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS21"
+why = "an empty field matches a session that holds no token"
+file = "vedetta/web/app.py"
+old = "    if not isinstance(expected, str) or not expected or not sent:\n        return False\n"
+new = "    expected = expected or \"\"\n    sent = sent or \"\"\n    if expected and not sent:\n        return False\n"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[no_session_empty_field]",
+    "tests/test_cross_site_guard.py::test_every_post_rule_is_refused_without_a_token",
+]
+
+[[mutant]]
+id = "CS22"
+why = "the token is also read from the query string"
+file = "vedetta/web/app.py"
+old = "sent = request.form.get(FORM_TOKEN_FIELD)"
+new = "sent = request.form.get(FORM_TOKEN_FIELD) or request.args.get(FORM_TOKEN_FIELD)"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[token_in_the_query_string]",
+]
+
+[[mutant]]
+id = "CS23"
+why = "the token is also read from a header"
+file = "vedetta/web/app.py"
+old = "sent = request.form.get(FORM_TOKEN_FIELD)"
+new = "sent = request.form.get(FORM_TOKEN_FIELD) or request.headers.get(\"X-Form-Token\")"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[token_in_a_header]",
+]
+
+[[mutant]]
+id = "CS24"
+why = "the token is also read from a cookie"
+file = "vedetta/web/app.py"
+old = "sent = request.form.get(FORM_TOKEN_FIELD)"
+new = "sent = request.form.get(FORM_TOKEN_FIELD) or request.cookies.get(FORM_TOKEN_FIELD)"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[token_as_a_cookie]",
+]
+
+[[mutant]]
+id = "CS25"
+why = "any token of the right length passes, another session's included"
+file = "vedetta/web/app.py"
+old = "return hmac.compare_digest(expected.encode(\"utf-8\"), sent.encode(\"utf-8\"))"
+new = "return len(expected) == len(sent)"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[another_sessions_token]",
+]
+
+[[mutant]]
+id = "CS26"
+why = "a new token on every page load, so a second tab's form is refused"
+file = "vedetta/web/app.py"
+old = "    if not isinstance(token, str) or not token:\n        token = secrets.token_urlsafe(32)"
+new = "    if True:\n        token = secrets.token_urlsafe(32)"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_token_does_not_change_between_two_page_loads",
+    "tests/test_cross_site_guard.py::test_every_rendered_post_form_carries_the_token",
+]
+
+[[mutant]]
+id = "CS27"
+why = "a value outside the three is read as off"
+file = "vedetta/web/app.py"
+old = "    return \"enforce\", False\n\n\ndef form_token()"
+new = "    return \"off\", False\n\n\ndef form_token()"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a boolean true]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a number]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[an unknown value]",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[a boolean true]",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[a number]",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[an unknown value]",
+]
+
+[[mutant]]
+id = "CS28"
+why = "a settings file that cannot be read or parsed is read as off"
+file = "vedetta/web/app.py"
+old = "    except Exception:\n        return \"enforce\", False"
+new = "    except Exception:\n        return \"off\", False"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a file that does not parse]",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[a file that does not parse]",
+]
+
+[[mutant]]
+id = "CS29"
+why = "an interface entry that is not a mapping is read as off"
+file = "vedetta/web/app.py"
+old = "    if not isinstance(section, dict):\n        return \"enforce\", False"
+new = "    if not isinstance(section, dict):\n        return \"off\", False"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a bare off on the entry]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[an entry that is not a mapping]",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[a bare off on the entry]",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[an entry that is not a mapping]",
+]
+
+[[mutant]]
+id = "CS30"
+why = "the hook lets every request through while the setting cannot be used"
+file = "vedetta/web/app.py"
+old = "        mode, _ = cross_site_guard_setting(CONFIG_DIR)\n        if mode == \"off\":"
+new = "        mode, _ = cross_site_guard_setting(CONFIG_DIR)\n        if mode == \"off\" or not _:"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a bare off on the entry]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a boolean true]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a number]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[an entry that is not a mapping]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[an unknown value]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a file that does not parse]",
+]
+
+[[mutant]]
+id = "CS31"
+why = "the refusal answers 200"
+file = "vedetta/web/app.py"
+old = "return render_template(\"refused.html\"), 403"
+new = "return render_template(\"refused.html\"), 200"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_post_rule_is_refused_without_a_token",
+    "tests/test_cross_site_guard.py::test_enforce_refuses",
+    "tests/test_cross_site_guard.py::test_the_refusal_page_says_what_failed_and_how_to_switch_it_off",
+]
+
+[[mutant]]
+id = "CS32"
+why = "a refused configuration save writes the sent text before showing the refused editor page"
+file = "vedetta/web/app.py"
+old = "        if (request.endpoint == \"config_edit\" and name in configstore.EDITABLE\n"
+new = "        if request.endpoint == \"config_edit\" and name in configstore.EDITABLE:\n            configstore.save(CONFIG_DIR, name, request.form.get(\"text\", \"\"), None)\n        if (request.endpoint == \"config_edit\" and name in configstore.EDITABLE\n"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-save-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_request_writes_nothing",
+]
+
+[[mutant]]
+id = "CS33"
+why = "the refused editor page is rendered as a plain editor: no notice that nothing was saved, no sent text"
+file = "vedetta/web/app.py"
+old = "refused=True,"
+new = "refused=False,"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_without_text_shows_no_sent_box[no text field]",
+]
+
+[[mutant]]
+id = "CS34"
+why = "report mode refuses"
+file = "vedetta/web/app.py"
+old = "            flash(GUARD_REPORT_FLASH, \"warn\")\n            return None"
+new = "            flash(GUARD_REPORT_FLASH, \"warn\")\n            return refused_post()"
+kills = [
+    "tests/test_cross_site_guard.py::test_report_passes_and_says_it_would_have_refused",
+]
+
+[[mutant]]
+id = "CS35"
+why = "off still checks the token"
+file = "vedetta/web/app.py"
+old = "        if mode == \"off\":\n            return None"
+new = "        if mode == \"off\" and False:\n            return None"
+kills = [
+    "tests/test_cross_site_guard.py::test_off_does_not_check[off]",
+    "tests/test_cross_site_guard.py::test_off_does_not_check['off']",
+    "tests/test_cross_site_guard.py::test_off_does_not_check[\"off\"]",
+    "tests/test_cross_site_guard.py::test_the_refusal_page_says_what_failed_and_how_to_switch_it_off",
+]
+
+[[mutant]]
+id = "CS36"
+why = "a bare off, which YAML 1.1 reads as false, is not read as off"
+file = "vedetta/web/app.py"
+old = "    if value is False:\n        value = \"off\""
+new = "    if value is False:\n        value = \"false\""
+kills = [
+    "tests/test_cross_site_guard.py::test_off_does_not_check[off]",
+    "tests/test_cross_site_guard.py::test_the_refusal_page_says_what_failed_and_how_to_switch_it_off",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_the_three_values_and_the_absent_key",
+]
+
+[[mutant]]
+id = "CS37"
+why = "report mode says nothing"
+file = "vedetta/web/app.py"
+old = "            flash(GUARD_REPORT_FLASH, \"warn\")\n"
+new = "            pass\n"
+kills = [
+    "tests/test_cross_site_guard.py::test_report_passes_and_says_it_would_have_refused",
+]
+
+[[mutant]]
+id = "CS38"
+why = "the dashboard says nothing while the guard is in report mode or off"
+file = "vedetta/web/app.py"
+old = "guard_line = (GUARD_LINES.get(guard_mode) if guard_usable"
+new = "guard_line = (None if guard_usable"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_dashboard_says_when_the_guard_is_not_enforcing[report]",
+    "tests/test_cross_site_guard.py::test_the_dashboard_says_when_the_guard_is_not_enforcing[off]",
+]
+
+[[mutant]]
+id = "CS39"
+why = "the dashboard says nothing while the setting cannot be used"
+file = "vedetta/web/app.py"
+old = "                      else GUARD_UNUSABLE_LINE)"
+new = "                      else None)"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_refuses_no_get_and_the_dashboard_says_so[a bare off on the entry]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_refuses_no_get_and_the_dashboard_says_so[a boolean true]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_refuses_no_get_and_the_dashboard_says_so[a number]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_refuses_no_get_and_the_dashboard_says_so[an entry that is not a mapping]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_refuses_no_get_and_the_dashboard_says_so[an unknown value]",
+]
+
+[[mutant]]
+id = "CS40"
+why = "the dashboard carries a line while the guard enforces"
+file = "vedetta/web/app.py"
+old = "guard_line = (GUARD_LINES.get(guard_mode) if guard_usable"
+new = "guard_line = (GUARD_LINES.get(guard_mode, GUARD_UNUSABLE_LINE) if guard_usable"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_dashboard_says_nothing_while_enforcing[enforce]",
+    "tests/test_cross_site_guard.py::test_the_dashboard_says_nothing_while_enforcing[absent key]",
+    "tests/test_cross_site_guard.py::test_the_dashboard_says_nothing_while_enforcing[no file]",
+]
+
+[[mutant]]
+id = "CS41"
+why = "the refusal page's first sentence changes"
+file = "vedetta/web/templates/refused.html"
+old = "so nothing was changed.</p>"
+new = "so nothing changed.</p>"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_refusal_page_says_what_failed_and_how_to_switch_it_off",
+]
+
+[[mutant]]
+id = "CS42"
+why = "the refusal page's two lines say false rather than off"
+file = "vedetta/web/templates/refused.html"
+old = "  cross_site_guard: off</pre>"
+new = "  cross_site_guard: false</pre>"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_refusal_page_says_what_failed_and_how_to_switch_it_off",
+]
+
+[[mutant]]
+id = "CS43"
+why = "the editor's notice of a refused POST changes"
+file = "vedetta/web/templates/config.html"
+old = "If it is yours, copy it into the editor and save again."
+new = "If it is yours, submit it again."
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_without_text_shows_no_sent_box[an empty text]",
+]
+
+[[mutant]]
+id = "CS44"
+why = "the editor accepts any value of the guard"
+file = "vedetta/configstore.py"
+old = "                and guard not in CROSS_SITE_GUARD_MODES):"
+new = "                and guard not in CROSS_SITE_GUARD_MODES and False):"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_any_other_value[disabled]",
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_any_other_value[on]",
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_any_other_value[true]",
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_any_other_value[1]",
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_any_other_value[Enforce]",
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_any_other_value[[off]]",
+]
+
+[[mutant]]
+id = "CS45"
+why = "the editor refuses a bare off, which YAML 1.1 reads as false"
+file = "vedetta/configstore.py"
+old = "if (guard is not None and guard is not False\n"
+new = "if (guard is not None\n"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_editor_accepts_the_three_values_and_the_absent_key[off]",
+]
+
+[[mutant]]
+id = "CS46"
+why = "the editor accepts an interface entry that is not a mapping"
+file = "vedetta/configstore.py"
+old = "        if not isinstance(interface, dict):\n            raise ConfigError"
+new = "        if False:\n            raise ConfigError"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_an_interface_entry_that_is_not_a_mapping[report]",
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_an_interface_entry_that_is_not_a_mapping[off]",
+    "tests/test_cross_site_guard.py::test_the_editor_refuses_an_interface_entry_that_is_not_a_mapping[[enforce]]",
+]
+
+[[mutant]]
+id = "CS47"
+why = "the guard's key is not among the keys the program reads"
+file = "vedetta/configstore.py"
+old = "\"interface\", \"interface.cross_site_guard\","
+new = "\"interface\","
+kills = [
+    "tests/test_cross_site_guard.py::test_the_editor_accepts_the_three_values_and_the_absent_key[enforce]",
+    "tests/test_cross_site_guard.py::test_the_shipped_example_enforces",
+]
+
+[[mutant]]
+id = "CS48"
+why = "the walk over url_map skips the blueprint's routes"
+file = "tests/test_cross_site_guard.py"
+old = "            if \"POST\" not in rule.methods:\n                continue"
+new = "            if \"POST\" not in rule.methods or \".\" in rule.endpoint:\n                continue"
+kills = [
+    "tests/test_cross_site_guard.py::test_every_post_rule_is_refused_without_a_token",
+]
+
+[[mutant]]
+id = "CS49"
+why = "any piece of the session's token passes, a single character included"
+file = "vedetta/web/app.py"
+old = "return hmac.compare_digest(expected.encode(\"utf-8\"), sent.encode(\"utf-8\"))"
+new = "return sent in expected"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[the_token_less_its_last_character]",
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[the_first_character_of_the_token]",
+]
+
+[[mutant]]
+id = "CS50"
+why = "an empty interface entry, or the key without a value, is read as report mode"
+file = "vedetta/web/app.py"
+old = "value = section.get(\"cross_site_guard\")\n    if value is None:\n        return \"enforce\", True"
+new = "value = section.get(\"cross_site_guard\")\n    if value is None:\n        return \"report\", True"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_absent_key_refuses",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_the_three_values_and_the_absent_key",
+]
+
+[[mutant]]
+id = "CS51"
+why = "only a parse error is caught: a settings file that cannot be read makes the hook raise"
+file = "vedetta/web/app.py"
+old = "    except Exception:\n        return \"enforce\", False"
+new = "    except yaml.YAMLError:\n        return \"enforce\", False"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_unreadable_settings_file_enforces[a directory]",
+    "tests/test_cross_site_guard.py::test_an_unreadable_settings_file_enforces[bytes that are not UTF-8]",
+]
+
+[[mutant]]
+id = "CS52"
+why = "the refused editor page puts the sent text back into the editor's form"
+file = "vedetta/web/app.py"
+old = "text=current.text,"
+new = "text=sent_text if refused else current.text,"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-no digest]",
+    "tests/test_cross_site_guard.py::test_the_refused_page_cannot_be_used_to_save_the_sent_text[file exists]",
+    "tests/test_cross_site_guard.py::test_the_refused_page_cannot_be_used_to_save_the_sent_text[no file]",
+]
+
+[[mutant]]
+id = "CS53"
+why = "the refused editor page takes its digest from the request rather than from the file on disk"
+file = "vedetta/web/app.py"
+old = "digest=current.digest,"
+new = "digest=(request.form.get(\"digest\") or None) if refused else current.digest,"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-save-no digest]",
+]
+
+[[mutant]]
+id = "CS54"
+why = "the read-only box of the sent text sits inside a POST form that carries the token"
+file = "vedetta/web/templates/config.html"
+old = "<h2>The text that was sent (not saved)</h2>\n<textarea readonly spellcheck=\"false\" aria-label=\"The text that was sent, not saved\">{{ sent_text }}</textarea>"
+new = "<form method=\"post\">{{ form_token_field() }}<h2>The text that was sent (not saved)</h2>\n<textarea readonly spellcheck=\"false\" aria-label=\"The text that was sent, not saved\">{{ sent_text }}</textarea></form>"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-another digest]",
+    "tests/test_cross_site_guard.py::test_the_sent_text_is_shown_escaped",
+    "tests/test_cross_site_guard.py::test_the_refused_review_editor_carries_what_its_get_carries",
+]
+
+[[mutant]]
+id = "CS55"
+why = "the read-only box of the sent text is named text, like the editor's field"
+file = "vedetta/web/templates/config.html"
+old = "<textarea readonly spellcheck=\"false\" aria-label=\"The text that was sent, not saved\">"
+new = "<textarea readonly name=\"text\" spellcheck=\"false\" aria-label=\"The text that was sent, not saved\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-another digest]",
+    "tests/test_cross_site_guard.py::test_the_sent_text_is_shown_escaped",
+]
+
+[[mutant]]
+id = "CS56"
+why = "the read-only box of the sent text is tied to a form by a form attribute"
+file = "vedetta/web/templates/config.html"
+old = "<textarea readonly spellcheck=\"false\" aria-label=\"The text that was sent, not saved\">"
+new = "<textarea readonly form=\"editor\" spellcheck=\"false\" aria-label=\"The text that was sent, not saved\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-check-no digest]",
+]
+
+[[mutant]]
+id = "CS57"
+why = "the refused editor page drops the notice that nothing was saved"
+file = "vedetta/web/templates/config.html"
+old = "  Nothing was saved: the form did not carry this session's token. The text that was sent is shown below, read-only, and is not in the form. If it is yours, copy it into the editor and save again.\n"
+new = ""
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_without_text_shows_no_sent_box[no text field]",
+    "tests/test_cross_site_guard.py::test_every_post_rule_is_refused_without_a_token",
+]
+
+[[mutant]]
+id = "CS58"
+why = "the refused editor page answers 200"
+file = "vedetta/web/app.py"
+old = "sent_text=request.form.get(\"text\", \"\")), 403"
+new = "sent_text=request.form.get(\"text\", \"\")), 200"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-no digest]",
+    "tests/test_cross_site_guard.py::test_every_post_rule_is_refused_without_a_token",
+    "tests/test_cross_site_guard.py::test_a_refused_request_writes_nothing",
+]
+
+[[mutant]]
+id = "CS59"
+why = "a file that cannot be read for the refused editor page makes the refusal raise"
+file = "vedetta/web/app.py"
+old = "            try:\n                return _editor_page(name, refused=True,\n                                    sent_text=request.form.get(\"text\", \"\")), 403\n            except Exception:\n                pass\n"
+new = "            if True:\n                return _editor_page(name, refused=True,\n                                    sent_text=request.form.get(\"text\", \"\")), 403\n"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_whose_page_cannot_be_built_gets_the_refusal_page[OSError]",
+]
+
+[[mutant]]
+id = "CS60"
+why = "the sent text is rendered unescaped"
+file = "vedetta/web/templates/config.html"
+old = "{{ sent_text }}</textarea>"
+new = "{{ sent_text | safe }}</textarea>"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_sent_text_is_shown_escaped",
+]
+
+[[mutant]]
+id = "CS61"
+why = "the box of the sent text and its heading render when nothing was sent"
+file = "vedetta/web/templates/config.html"
+old = "{% if sent_text %}\n<h2>"
+new = "{% if true %}\n<h2>"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_without_text_shows_no_sent_box[no text field]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_without_text_shows_no_sent_box[an empty text]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_without_text_shows_no_sent_box[an empty check]",
+]
+
+[[mutant]]
+id = "CS62"
+why = "a settings file with no document in it is read as report mode"
+file = "vedetta/web/app.py"
+old = "if doc is None:\n        return \"enforce\", True"
+new = "if doc is None:\n        return \"report\", True"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_empty_settings_file_enforces_and_the_dashboard_says_nothing[an empty file]",
+    "tests/test_cross_site_guard.py::test_an_empty_settings_file_enforces_and_the_dashboard_says_nothing[a comment line only]",
+]
+
+[[mutant]]
+id = "CS63"
+why = "a settings file with no document in it is read as a setting that cannot be used"
+file = "vedetta/web/app.py"
+old = "if doc is None:\n        return \"enforce\", True"
+new = "if doc is None:\n        return \"enforce\", False"
+kills = [
+    "tests/test_cross_site_guard.py::test_an_empty_settings_file_enforces_and_the_dashboard_says_nothing[an empty file]",
+    "tests/test_cross_site_guard.py::test_an_empty_settings_file_enforces_and_the_dashboard_says_nothing[a comment line only]",
+]
+
+[[mutant]]
+id = "CS64"
+why = "a settings document that is not a mapping is not caught: the guard raises"
+file = "vedetta/web/app.py"
+old = "if not isinstance(doc, dict):\n        return \"enforce\", False"
+new = "if False:\n        return \"enforce\", False"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[a list at the top level]",
+    "tests/test_cross_site_guard.py::test_the_guard_reads_an_unusable_setting_as_enforcing[a bare scalar at the top level]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a list at the top level]",
+    "tests/test_cross_site_guard.py::test_an_unusable_setting_enforces_and_a_valid_token_still_passes[a bare scalar at the top level]",
+]
+
+[[mutant]]
+id = "CS65"
+why = "a refused POST to the review editor while the review is off gets the editor page"
+file = "vedetta/web/app.py"
+old = "                and (name != \"review\" or _review_offered())):"
+new = "                ):"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_post_to_the_review_editor_while_the_review_is_off_is_the_refusal_page",
+]
+
+[[mutant]]
+id = "CS66"
+why = "the refused editor page leaves out the generator prompt a GET shows"
+file = "vedetta/web/app.py"
+old = "**_prompt_context(name))\n\n    @app.route(\"/config/<name>/prompt.txt\")"
+new = "**(_prompt_context(name) if not refused else {}))\n\n    @app.route(\"/config/<name>/prompt.txt\")"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-no digest]",
+]
+
+[[mutant]]
+id = "CS67"
+why = "the refused editor page leaves out the review's tab a GET shows"
+file = "vedetta/web/app.py"
+old = "check=None, refused=refused, sent_text=sent_text,"
+new = "check=None, refused=refused, sent_text=sent_text, **({\"review_link\": False} if refused else {}),"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_refused_review_editor_carries_what_its_get_carries",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-another digest]",
+]
+
+[[mutant]]
+id = "CS68"
+why = "the token is also read from a JSON body"
+file = "vedetta/web/app.py"
+old = "sent = request.form.get(FORM_TOKEN_FIELD)"
+new = "sent = request.form.get(FORM_TOKEN_FIELD) or (request.get_json(silent=True) or {}).get(FORM_TOKEN_FIELD)"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[token_in_a_json_body]",
+]
+
+[[mutant]]
+id = "CS69"
+why = "the token is also read from a body that is not form-encoded"
+file = "vedetta/web/app.py"
+old = "sent = request.form.get(FORM_TOKEN_FIELD)"
+new = "sent = request.form.get(FORM_TOKEN_FIELD) or dict(p.split(\"=\", 1) for p in request.get_data(as_text=True).split(\"&\") if \"=\" in p).get(FORM_TOKEN_FIELD)"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[token_in_a_text_plain_body]",
+]
+
+[[mutant]]
+id = "CS70"
+why = "of two token fields the last one is read"
+file = "vedetta/web/app.py"
+old = "sent = request.form.get(FORM_TOKEN_FIELD)"
+new = "sent = (request.form.getlist(FORM_TOKEN_FIELD) or [None])[-1]"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_request_without_this_sessions_token_in_the_body_is_refused[a_wrong_token_first_then_the_right_one]",
+]
+
+[[mutant]]
+id = "CS71"
+why = "only GET is let through without a token: HEAD and OPTIONS are refused"
+file = "vedetta/web/app.py"
+old = "if request.method != \"POST\":\n            return None"
+new = "if request.method == \"GET\":\n            return None"
+kills = [
+    "tests/test_cross_site_guard.py::test_head_and_options_are_never_refused",
+]
+
+[[mutant]]
+id = "CS72"
+why = "a refused editor page leaves out the example note a GET shows"
+file = "vedetta/web/app.py"
+old = "is_example=current.is_example,"
+new = "is_example=current.is_example and not refused,"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-save-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[no file-check-another digest]",
+]
+
+[[mutant]]
+id = "CS73"
+why = "a refused editor page leaves out the path line a GET shows"
+file = "vedetta/web/app.py"
+old = "path=current.path,"
+new = "path=None if refused else current.path,"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-save-no digest]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_shows_the_file_on_disk_and_the_sent_text_outside_every_form[file exists-check-another digest]",
+]
+
+[[mutant]]
+id = "CS74"
+why = "every editor page is built as a refusal unless told otherwise"
+file = "vedetta/web/app.py"
+old = "refused: bool = False, sent_text: str = \"\""
+new = "refused: bool = True, sent_text: str = \"\""
+kills = [
+    "tests/test_cross_site_guard.py::test_the_notice_and_the_sent_text_appear_only_on_a_refusal",
+]
+
+[[mutant]]
+id = "CS75"
+why = "the notice shows on any POST, not only on a refusal"
+file = "vedetta/web/templates/config.html"
+old = "{% if refused %}\n<div class=\"flash error\">"
+new = "{% if refused or request.method == 'POST' %}\n<div class=\"flash error\">"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_notice_and_the_sent_text_appear_only_on_a_refusal",
+]
+
+[[mutant]]
+id = "CS76"
+why = "the refusal page answers only when reading the file fails with an OSError"
+file = "vedetta/web/app.py"
+old = "            except Exception:\n                pass\n        return render_template(\"refused.html\"), 403"
+new = "            except OSError:\n                pass\n        return render_template(\"refused.html\"), 403"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_whose_page_cannot_be_built_gets_the_refusal_page[ValueError]",
+    "tests/test_cross_site_guard.py::test_a_refused_config_post_whose_page_cannot_be_built_gets_the_refusal_page[RuntimeError]",
+]
+
+[[mutant]]
+id = "CS77"
+why = "a refused POST to a name the editor does not serve answers 404"
+file = "vedetta/web/app.py"
+old = "        name = (request.view_args or {}).get(\"name\")\n        if (request.endpoint == \"config_edit\" and name in configstore.EDITABLE"
+new = "        name = (request.view_args or {}).get(\"name\")\n        if request.endpoint == \"config_edit\" and name not in configstore.EDITABLE:\n            abort(404)\n        if (request.endpoint == \"config_edit\" and name in configstore.EDITABLE"
+kills = [
+    "tests/test_cross_site_guard.py::test_a_refused_post_to_a_name_the_editor_does_not_serve_is_the_refusal_page[elsewhere]",
+    "tests/test_cross_site_guard.py::test_a_refused_post_to_a_name_the_editor_does_not_serve_is_the_refusal_page[a;b]",
+]
+
+[[mutant]]
+id = "CS78"
+why = "the text shown on a refusal is read from the query string as well as the body"
+file = "vedetta/web/app.py"
+old = "sent_text=request.form.get(\"text\", \"\")"
+new = "sent_text=request.values.get(\"text\", \"\")"
+kills = [
+    "tests/test_cross_site_guard.py::test_the_sent_text_is_read_from_the_form_body_only",
+]

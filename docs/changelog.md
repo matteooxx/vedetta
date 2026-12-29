@@ -2184,3 +2184,51 @@ tables and schema objects, so a new table changes them. Mutants in
 `tests/mutations/digest_text.toml`. Checked on a copy of the production database: a
 rebuilt digest queued by `vedetta digest --run N` and the text printed by `--as-sent` are
 byte-identical. Not deployed.
+
+## 2026-12-28 — every POST of the interface carries the session's form token: built, not deployed
+
+The interface has no login of its own, so a page on any other site open in the same
+browser could submit a form to it: overwrite a configuration file, `settings.yaml` and
+its `database` path included, triage a posting, or queue the AI review, with nothing on
+screen. Every POST now has to carry a token kept in the browser session (ADR-0023).
+
+- **The token.** One per session, `secrets.token_urlsafe(32)`, kept in the Flask session
+  and rendered as a hidden `form_token` field in all thirteen POST forms by one template
+  helper, `form_token_field()`. Read from the form body only, compared with
+  `hmac.compare_digest`. Never rendered in a GET form.
+- **The check.** One `before_request` hook in `create_app`, for every POST, the AI
+  review's routes included. A refusal answers 403 with a page that says what failed,
+  to reload and submit again, and which two lines switch the check off. A refused POST
+  to the configuration editor answers 403 with the editor as a GET opens it: the file
+  on disk and its digest in the form, a notice that nothing was saved, and the text the
+  request carried shown once, read-only, outside every form, so a forged text never
+  sits in a form that carries the token. If the file cannot be read for that page, the
+  refusal page answers. GET, HEAD and OPTIONS are never refused; no `Origin` or `Host`
+  value is read.
+- **The switch.** `interface.cross_site_guard` in `settings.yaml`, read on every request:
+  `enforce` (the shipped value, and the meaning of no key), `report` (passes and says it
+  would have refused) and `off`. A value outside the three, a file that cannot be read or
+  parsed, or a document or `interface` entry that is not a mapping enforces, and a valid
+  token still passes so the file can be corrected. A bare `off`, `no` or `false`, which
+  YAML reads as false, counts as `off`. The dashboard carries one line while the check
+  is not enforcing as configured. The editor refuses any other value.
+- **The secret key** (backlog item C6). `VEDETTA_SECRET_KEY` is now named in `README.md`
+  and `.env.example`, with what happens when it is unset: the token and pending messages
+  do not survive a restart, and a form left open across one is refused once.
+- **Unchanged.** The session cookie, the handling of the key, every GET route and
+  `vedetta/api`. No schema change and no data change.
+
+Tests: `tests/test_cross_site_guard.py` (a walk over every POST rule of the url_map,
+the review blueprint included; every rendered POST form carries the token and no GET
+form does; a refused request leaves configuration files, triage, saved views, postings
+and the AI review's queue as they were; the three modes, the absent key and each setting
+that cannot be used, an empty file and a list or scalar document included; GET, HEAD
+and OPTIONS never refused; the token in the query string, a header, a cookie, a JSON or
+text/plain body, after a wrong duplicate, another session's or an empty one refused; a
+refused editor POST shows the file on disk and its digest, keeps the sent text out of
+every form, escaped, and pressing what that page offers does not save the sent text;
+the fixed words; no rule accepts PUT, PATCH or DELETE), 132 tests. The existing tests
+that POST go through a new helper, `tests/form_token.py`, which puts a token into the
+test client's session; none of them switches the check off. 78 mutants in
+`tests/mutations/cross_site.toml`, all killed. Suite 3049 passed, 5 skipped, 4 xfailed.
+Not deployed.

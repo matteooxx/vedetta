@@ -37,6 +37,8 @@ import sqlite3
 import pytest
 import yaml
 
+import form_token
+
 from vedetta import backfill as backfill_mod
 from vedetta import cli as cli_mod
 from vedetta import db as db_mod
@@ -865,7 +867,7 @@ def test_the_interface_says_how_many_had_no_stored_text(stored, monkeypatch):
     application = app_module.create_app()
     application.config.update(TESTING=True)
     client = application.test_client()
-    client.post("/relabel")
+    form_token.post(client, "/relabel")
     with client.session_transaction() as session:
         messages = [m for _, m in session.get("_flashes", [])]
     assert any("2 without a stored text" in m for m in messages), messages

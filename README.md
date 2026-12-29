@@ -130,6 +130,19 @@ Run it behind whatever you already trust. It has no authentication of its own, a
 the author's own deployment binds it to localhost and publishes it over a private
 network only.
 
+Every form it submits carries a token kept in your browser session, and a POST without
+it is refused, so a page on another site cannot change your files or your triage
+(ADR-0023). `interface.cross_site_guard` in `settings.yaml` is `enforce` by default;
+`report` lets such a request through and says so, and `off` switches the check off on
+the next request, without a restart.
+
+`VEDETTA_SECRET_KEY` (in the environment file) is the key that signs that session. Set
+it to a long random value, for example the output of
+`python -c "import secrets; print(secrets.token_hex(32))"`. When it is unset the
+interface makes a new key at every start: the session's token and any message still to
+be shown do not survive a restart, and a form left open across one is refused once.
+Reload the page and submit again.
+
 ## The optional AI review
 
 **It ships off**, and an installation that never switches it on sees no change but
