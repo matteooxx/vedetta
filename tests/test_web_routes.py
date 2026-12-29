@@ -15,6 +15,8 @@ import os
 
 import pytest
 
+import form_token
+
 from vedetta import config as config_mod
 from vedetta import db as db_mod
 
@@ -83,7 +85,7 @@ def test_a_removed_feature_is_gone_rather_than_broken(client):
 
 
 def test_triage_rejects_an_unknown_stage(client):
-    assert client.post("/postings/1/triage", data={"state": "elsewhere"}).status_code == 400
+    assert form_token.post(client, "/postings/1/triage", data={"state": "elsewhere"}).status_code == 400
 
 
 def test_a_run_page_for_an_unknown_run_is_a_404(client):
@@ -94,13 +96,13 @@ def test_run_now_returns_immediately_and_points_at_a_progress_page(client):
     """A run takes anything from a second to an hour, so the request must not wait
     for it. The browser used to sit on a white page with no way to tell a slow run
     from a dead one."""
-    response = client.post("/run")
+    response = form_token.post(client, "/run")
     assert response.status_code == 302
     assert "/runs/" in response.headers["Location"]
 
 
 def test_the_progress_page_renders(client):
-    location = client.post("/run").headers["Location"]
+    location = form_token.post(client, "/run").headers["Location"]
     body = client.get(location).data.decode("utf-8", "ignore")
     assert "What it is doing" in body
 
@@ -135,7 +137,7 @@ def test_check_writes_nothing(client, tmp_path):
     """The whole point of a Check button. It renders a report and leaves the file
     alone, so a candidate file can be weighed before it is believed."""
     before = client.get("/config/profile").data
-    response = client.post("/config/profile", data={
+    response = form_token.post(client, "/config/profile", data={
         "action": "check",
         "text": "locations:\n  acceptable: [Ireland]\n",
     })
@@ -145,7 +147,7 @@ def test_check_writes_nothing(client, tmp_path):
 
 
 def test_check_reports_a_key_nothing_reads_without_saving(client):
-    response = client.post("/config/profile", data={
+    response = form_token.post(client, "/config/profile", data={
         "action": "check",
         "text": "location:\n  acceptable: [Ireland]\n",
     })
@@ -158,7 +160,7 @@ def test_check_reports_a_key_nothing_reads_without_saving(client):
 def test_saving_a_key_nothing_reads_is_refused(client):
     """Refused rather than warned about: it saves cleanly and then does nothing,
     which is the one kind of mistake these files cannot afford."""
-    response = client.post("/config/profile", data={
+    response = form_token.post(client, "/config/profile", data={
         "action": "save",
         "text": "location:\n  acceptable: [Ireland]\n",
     })

@@ -9,14 +9,18 @@ point of this page is to be readable and editable years from now.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import secrets
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
 from flask import (Flask, abort, flash, redirect, render_template, request,
-                   url_for)
+                   session, url_for)
+from markupsafe import Markup
 
 from .. import config as config_mod
 from .. import configstore
@@ -107,6 +111,101 @@ NO_DATABASE_WRITE = (
     "disappeared. Nothing else was touched. Mount the volume and do it again.")
 
 
+# The cross-site request guard (ADR-0023). Every form this interface POSTs carries the
+# session's token in a hidden field; a POST without it, or with another value, is
+# refused before its route runs. The switch is `interface.cross_site_guard` in
+# settings.yaml, read on every request so that `off` needs no deployment.
+FORM_TOKEN_FIELD = "form_token"
+FORM_TOKEN_SESSION_KEY = "_form_token"
+
+GUARD_REPORT_FLASH = (
+    "Cross-site guard, report mode: this request carried no valid form token and "
+    "would have been refused.")
+
+# The dashboard's one line while the guard is not enforcing, or while its setting
+# cannot be used. Nothing is said while it enforces as configured.
+GUARD_LINES = {
+    "report": ("The cross-site request guard is in report mode: a request without the "
+               "form token passes and is only reported (settings.yaml, "
+               "interface.cross_site_guard)."),
+    "off": ("The cross-site request guard is switched off (settings.yaml, "
+            "interface.cross_site_guard)."),
+}
+GUARD_UNUSABLE_LINE = (
+    "The cross-site request guard setting could not be read or holds an unknown "
+    "value: the guard is enforcing.")
+
+
+def cross_site_guard_setting(config_dir) -> tuple[str, bool]:
+    """The guard's mode, and whether the setting could be used as written.
+
+    Never raises: the dashboard asks this on GET, and no page may fail over it. What
+    cannot be used - a file that cannot be read or parsed, a document or an
+    `interface` entry that is not a mapping, a value outside the three - answers
+    `enforce`, so a broken file never opens the interface to a forged POST. A
+    request with a valid token still passes, so the file can be corrected from the
+    editor. An absent file, entry or key is the default, `enforce`, and usable.
+
+    YAML 1.1, which `yaml.safe_load` speaks, reads a bare `off` as false; false is
+    therefore `off`, or the line the refusal page tells the operator to write would
+    not do what it says.
+    """
+    try:
+        path, _ = configstore.resolve(Path(config_dir), "settings")
+        if not path.exists():
+            return "enforce", True
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception:
+        return "enforce", False
+    if doc is None:
+        return "enforce", True
+    if not isinstance(doc, dict):
+        return "enforce", False
+    section = doc.get("interface")
+    if section is None:
+        return "enforce", True
+    if not isinstance(section, dict):
+        return "enforce", False
+    value = section.get("cross_site_guard")
+    if value is None:
+        return "enforce", True
+    if value is False:
+        value = "off"
+    if isinstance(value, str) and value in configstore.CROSS_SITE_GUARD_MODES:
+        return value, True
+    return "enforce", False
+
+
+def form_token() -> str:
+    """This session's form token, made on first need and kept in the session."""
+    token = session.get(FORM_TOKEN_SESSION_KEY)
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session[FORM_TOKEN_SESSION_KEY] = token
+    return token
+
+
+def form_token_field() -> Markup:
+    """The hidden field every POST form carries; never put it in a GET form, where the
+    token would travel in the address."""
+    return Markup('<input type="hidden" name="{}" value="{}">').format(
+        FORM_TOKEN_FIELD, form_token())
+
+
+def form_token_valid() -> bool:
+    """Whether the POSTed body carries this session's token.
+
+    Read from the form body only, never from the query string, a header or a cookie.
+    False when the session holds no token, so an empty field cannot match an empty
+    session.
+    """
+    expected = session.get(FORM_TOKEN_SESSION_KEY)
+    sent = request.form.get(FORM_TOKEN_FIELD)
+    if not isinstance(expected, str) or not expected or not sent:
+        return False
+    return hmac.compare_digest(expected.encode("utf-8"), sent.encode("utf-8"))
+
+
 class NoDatabase(Exception):
     """A route that writes asked for a connection, and there is no database.
 
@@ -136,6 +235,7 @@ def create_app() -> Flask:
     app = Flask(__name__)
     app.secret_key = os.environ.get("VEDETTA_SECRET_KEY") or os.urandom(32)
     app.jinja_env.filters["when"] = humanise
+    app.jinja_env.globals["form_token_field"] = form_token_field
 
     def load_config():
         return config_mod.load(ROOT, str(CONFIG_DIR))
@@ -289,6 +389,9 @@ def create_app() -> Flask:
         configured = [r[0] for r in conn.execute(
             """SELECT DISTINCT platform FROM source
                WHERE enabled=1 AND verified_on IS NOT NULL""")]
+        guard_mode, guard_usable = cross_site_guard_setting(CONFIG_DIR)
+        guard_line = (GUARD_LINES.get(guard_mode) if guard_usable
+                      else GUARD_UNUSABLE_LINE)
         build = {
             "adapters": sorted(run_mod.ADAPTERS),
             "missing": sorted(p for p in configured if p not in run_mod.ADAPTERS),
@@ -310,7 +413,8 @@ def create_app() -> Flask:
                                unseen_view=unseen_view.as_params(), review=review,
                                no_route=no_route, no_route_on=no_route_on,
                                no_route_error=no_route_error,
-                               no_route_batches_shown=noroute.BATCHES_SHOWN)
+                               no_route_batches_shown=noroute.BATCHES_SHOWN,
+                               guard_line=guard_line)
 
     # ------------------------------------------------------------------- postings
     @app.route("/postings")
@@ -508,11 +612,23 @@ def create_app() -> Flask:
                   "ok")
             return redirect(url_for("config_edit", name=name))
 
+        return _editor_page(name)
+
+    def _editor_page(name: str, refused: bool = False, sent_text: str = "") -> str:
+        """The editor as it opens: the file as it is on disk, with that file's digest.
+
+        The page a GET shows, and the page a refused POST shows (`refused_post`), so
+        the two cannot drift apart. Text and digest come from the file and from
+        nothing else: a refused request's text is passed as `sent_text`, which the
+        template shows read-only outside every form, and never reaches the editor's
+        form, which carries this session's token (ADR-0023).
+        """
         current = configstore.read(CONFIG_DIR, name)
         return render_template("config.html", name=name, text=current.text,
                                digest=current.digest, conflict=None,
                                path=current.path, is_example=current.is_example,
-                               check=None, **_prompt_context(name))
+                               check=None, refused=refused, sent_text=sent_text,
+                               **_prompt_context(name))
 
     @app.route("/config/<name>/prompt.txt")
     def config_prompt(name: str):
@@ -757,6 +873,50 @@ def create_app() -> Flask:
                 f"scheduled run, so past {STALE_AFTER_HOURS}h a delivery has failed")
         return (json.dumps(status), 200 if status.get("ok") else 503,
                 {"Content-Type": "application/json"})
+
+    def refused_post():
+        """The answer to a POST the guard refuses: 403, and nothing of the route runs.
+
+        A refused POST to the configuration editor gets the editor exactly as a GET
+        opens it - the file as it is on disk, that file's digest - with a notice that
+        nothing was saved. The text the request carried is shown once, read-only and
+        outside every form, so an edit typed into a tab left open across a restart can
+        be copied back by hand. It is never put into a form: that form carries this
+        session's token, and a page on another site could otherwise choose what one
+        press of Save writes. If the file cannot be read for that page, the refusal
+        page answers instead; a refusal never becomes a 500. Every other route, a name
+        the editor does not serve and `review` while the review is off get the
+        refusal page.
+        """
+        name = (request.view_args or {}).get("name")
+        if (request.endpoint == "config_edit" and name in configstore.EDITABLE
+                and (name != "review" or _review_offered())):
+            try:
+                return _editor_page(name, refused=True,
+                                    sent_text=request.form.get("text", "")), 403
+            except Exception:
+                pass
+        return render_template("refused.html"), 403
+
+    @app.before_request
+    def cross_site_guard():
+        """Refuse a POST that does not carry this session's form token (ADR-0023).
+
+        One hook for the whole application, the review blueprint's routes included,
+        so a POST route added later is guarded without anybody remembering to. GET is
+        never refused. No `Origin` or `Host` value is read.
+        """
+        if request.method != "POST":
+            return None
+        mode, _ = cross_site_guard_setting(CONFIG_DIR)
+        if mode == "off":
+            return None
+        if form_token_valid():
+            return None
+        if mode == "report":
+            flash(GUARD_REPORT_FLASH, "warn")
+            return None
+        return refused_post()
 
     # The optional AI review's page, in a module of its own. Registered whatever the
     # configuration says, so that `url_for('review_page.page')` always resolves; each

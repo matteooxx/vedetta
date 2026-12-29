@@ -63,6 +63,18 @@ ai_worker:
 # no_route:
 #   enabled: true
 
+# The web interface's cross-site request guard: every form the interface submits carries
+# a token kept in your browser session, and a POST without it is refused, so a page on
+# another site cannot change anything here. Read on every request, no restart needed.
+#   enforce - refuse a POST without the token (also the meaning of no key at all).
+#   report  - let it through and say on the page that it would have been refused.
+#   off     - no check. The way back if a button of the interface is ever refused.
+#             An unquoted off, no or false (lower, title or upper case), or "off" in
+#             quotes, switches the guard off.
+# docs/decisions/ADR-0023-cross-site-request-guard.md
+interface:
+  cross_site_guard: enforce
+
 saved_views:
   # Named filter combinations. The postings page writes here when you save a view,
   # and you can equally edit them by hand - same file, same source of truth.

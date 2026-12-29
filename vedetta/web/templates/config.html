@@ -38,6 +38,19 @@ step.</p>
 </div>
 {% endif %}
 
+{# A refused POST (ADR-0023): the editor below holds the file as it is on disk. The
+   text the request carried is shown read-only, with no name and outside every form,
+   so it can be copied but is never submitted by a form that carries the token. #}
+{% if refused %}
+<div class="flash error">
+  Nothing was saved: the form did not carry this session's token. The text that was sent is shown below, read-only, and is not in the form. If it is yours, copy it into the editor and save again.
+</div>
+{% if sent_text %}
+<h2>The text that was sent (not saved)</h2>
+<textarea readonly spellcheck="false" aria-label="The text that was sent, not saved">{{ sent_text }}</textarea>
+{% endif %}
+{% endif %}
+
 {% if conflict %}
 <div class="note">
   <strong>Nothing was overwritten.</strong> The file changed on disk while this form was
@@ -46,6 +59,7 @@ step.</p>
 </div>
 <div class="split">
   <form method="post" data-dirty-guard>
+    {{ form_token_field() }}
     <h2 style="margin-top:0">Yours</h2>
     <label class="field" for="text-mine" style="display:block">
       <span style="position:absolute;left:-9999px">{{ name }}.yaml, your version</span>
@@ -61,6 +75,7 @@ step.</p>
 </div>
 {% else %}
 <form method="post" data-dirty-guard>
+  {{ form_token_field() }}
   <div class="field">
     <label for="text">{{ name }}.yaml</label>
     <textarea id="text" name="text" spellcheck="false" autocomplete="off">{{ text }}</textarea>

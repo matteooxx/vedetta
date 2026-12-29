@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 
 import pytest
 
+import form_token
+
 from vedetta import db as db_mod
 from vedetta import facets
 from vedetta import progress
@@ -1293,7 +1295,7 @@ def _web_check(env, monkeypatch, name, text):
                         lambda message, category="message": flashed.append(message))
     application = app_module.create_app()
     application.config.update(TESTING=True)
-    response = application.test_client().post(
+    response = form_token.post(application.test_client(),
         f"/config/{name}", data={"action": "check", "text": text})
     assert response.status_code == 200
     (context,) = rendered

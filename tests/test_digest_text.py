@@ -26,6 +26,8 @@ import time
 
 import pytest
 
+import form_token
+
 from vedetta import cli
 from vedetta import config as config_mod
 from vedetta import db as db_mod
@@ -714,7 +716,7 @@ def test_every_caller_reaches_dispatch_with_nothing_uncommitted(setup, tmp_path,
 
     # Still recording: the interface calls `dispatch` through the module attribute.
     client = _client(tmp_path, monkeypatch, offline_config)
-    location = client.post("/run").headers["Location"]
+    location = form_token.post(client, "/run").headers["Location"]
     web_run = int(location.rstrip("/").split("/")[-1])
     deadline = time.time() + 30
     while time.time() < deadline:

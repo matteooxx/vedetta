@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+import form_token
+
 from vedetta import config as config_mod
 from vedetta import db as db_mod
 from vedetta import run as run_mod
@@ -172,12 +174,12 @@ def test_the_posts_that_write_nothing_stay_readers_and_create_nothing(
     as they would on an empty database, and they create nothing either."""
     client, database, _ = no_database
     # No source 1 in an empty database: the same 404 an unknown source gets.
-    response = client.post("/sources/1/sample")
+    response = form_token.post(client, "/sources/1/sample")
     _absent(database, "POST /sources/1/sample")
     assert response.status_code == 404
 
     text = (Path(offline_config) / "profile.example.yaml").read_text(encoding="utf-8")
-    response = client.post("/config/profile", data={"action": "check", "text": text})
+    response = form_token.post(client, "/config/profile", data={"action": "check", "text": text})
     _absent(database, "the Check button")
     assert response.status_code == 200
     assert b"What this would do" in response.data
@@ -236,7 +238,7 @@ def test_a_write_is_refused_rather_than_lost_when_there_is_no_database(
     monkeypatch.setattr(app_module.run_mod, "relabel", relabel)
 
     for path, form in WRITING_POSTS:
-        response = client.post(path, data=form, follow_redirects=True)
+        response = form_token.post(client, path, data=form, follow_redirects=True)
         assert calls == [], f"POST {path} {form} went ahead with the write: {calls}"
         _absent(database, f"POST {path}")
         assert response.status_code == 200, (path, response.status_code)
@@ -248,7 +250,7 @@ def test_a_write_is_refused_rather_than_lost_when_there_is_no_database(
     # above is the missing database and not a form these routes reject anyway.
     _make_the_database(database, offline_config).close()
     for path, form in WRITING_POSTS:
-        response = client.post(path, data=form, follow_redirects=True)
+        response = form_token.post(client, path, data=form, follow_redirects=True)
         assert b"Your change was not saved" not in response.data, path
     assert calls == ["triage.set_stage", "triage.clear", "run.relabel"], calls
 
@@ -259,7 +261,7 @@ def test_a_run_still_creates_the_database_on_a_new_installation(no_database):
     synced into a throwaway and the run would find no sources; through the writing
     one it would be refused."""
     client, database, _ = no_database
-    response = client.post("/run")
+    response = form_token.post(client, "/run")
     assert response.status_code == 302
     assert "/runs/" in response.headers["Location"], response.headers["Location"]
     assert database.exists(), "a first run did not create the database"

@@ -146,6 +146,7 @@
   {% if card.retry %}
   <div class="card-actions">
     <form method="post" action="{{ url_for('review_page.retry', posting_id=card.id) }}">
+      {{ form_token_field() }}
       <button type="submit" class="chip"
               aria-label="Try again — {{ card.title }}">Try again</button>
     </form>
@@ -297,9 +298,11 @@ the postings list — that list is unchanged and does not know this page exists.
 
 <div class="row">
   <form method="post" action="{{ url_for('review_page.queue_older') }}">
+    {{ form_token_field() }}
     <button type="submit">Queue {{ view.queue_batch }} older</button>
   </form>
   <form method="post" action="{{ url_for('review_page.clear_queue') }}">
+    {{ form_token_field() }}
     <button type="submit" class="ghost">Clear queue</button>
   </form>
   <span class="small muted">Queueing writes rows and calls no model: the worker takes

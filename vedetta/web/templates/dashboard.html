@@ -26,6 +26,11 @@ find out whether it ran and what it saw.</p>
   unaffected.
 </div>
 {% endif %}
+{#- The cross-site request guard's line (ADR-0023): only while it is not enforcing as
+    configured, so on a normal day not one byte of this page changes. -#}
+{% if guard_line %}
+<div class="flash warn">{{ guard_line }}</div>
+{% endif %}
 {#- The optional AI review's one line (`review_page.glance`), only when the review is
     offered. Written so that without it not one byte of this page changes. -#}
 {% if review and review.show %}
@@ -171,6 +176,7 @@ scheduled run. It runs in the background and takes you to a page that shows how 
 has got &mdash; a run can take a second or an hour, so you can close that page and come
 back to it.</p>
 <form method="post" action="{{ url_for('run_now') }}" id="run-form">
+  {{ form_token_field() }}
   <button type="submit" id="run-button">Run Now</button>
 </form>
 {% endblock %}

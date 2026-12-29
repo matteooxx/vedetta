@@ -15,6 +15,8 @@ import time
 
 import pytest
 
+import form_token
+
 from vedetta import config as config_mod
 from vedetta import db as db_mod
 from vedetta.digest import dispatch, outbox
@@ -105,7 +107,7 @@ def test_a_run_started_from_the_interface_queues_its_digest(tmp_path, monkeypatc
     application.config.update(TESTING=True)
     client = application.test_client()
 
-    location = client.post("/run").headers["Location"]
+    location = form_token.post(client, "/run").headers["Location"]
     run_id = int(location.rstrip("/").split("/")[-1])
     assert _wait_for_the_run_to_finish(conn, run_id) == "finished"
 
@@ -136,7 +138,7 @@ def test_the_run_is_only_marked_finished_once_the_digest_exists(tmp_path, monkey
     application = app_module.create_app()
     application.config.update(TESTING=True)
 
-    location = application.test_client().post("/run").headers["Location"]
+    location = form_token.post(application.test_client(), "/run").headers["Location"]
     run_id = int(location.rstrip("/").split("/")[-1])
     assert _wait_for_the_run_to_finish(conn, run_id) == "finished"
     # Finished is the last thing that happens, so by now the digest is already there.

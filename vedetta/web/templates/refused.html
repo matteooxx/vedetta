@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Request refused · Vedetta{% endblock %}
+{% block body %}
+{# The cross-site request guard's refusal (ADR-0023), answered with 403. #}
+<h1>Request refused</h1>
+<p>This form did not carry this session's token, so nothing was changed.</p>
+<p>Reload the page and submit again. This happens once after the interface restarts without VEDETTA_SECRET_KEY set, or when a page was left open across a restart.</p>
+<p>To switch this check off without a deployment, write in settings.yaml:</p>
+<pre>interface:
+  cross_site_guard: off</pre>
+{% endblock %}
