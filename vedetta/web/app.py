@@ -373,7 +373,10 @@ def create_app() -> Flask:
         # selection the figure links to, so the number and the list cannot disagree.
         unseen_view = facets.Selection(scope="all", unseen=True)
         counts["unseen"] = facets.total(conn, unseen_view)
-        unwatched = run_mod.unwatched(conn)
+        # Given the watchlist, as the run's own calls are: the page and the digest
+        # name the same employers and sources the same way.
+        unwatched = run_mod.unwatched(conn, cfg.watchlist)
+        unlisted = run_mod.unlisted(conn, cfg.watchlist)
         # The postings the no-route rule is waiting to end, and what it ended (ADR-0022).
         no_route = noroute.status(conn)
         # A settings value the rule cannot read stops the rule's run at its restore
@@ -408,6 +411,8 @@ def create_app() -> Flask:
             review = None
         return render_template("dashboard.html", last=last, polls=polls,
                                counts=counts, unwatched=unwatched, cfg=cfg,
+                               unlisted=unlisted,
+                               watchlist_file=cfg.sources_used.get("watchlist"),
                                build=build, silent=silent,
                                silent_after=run_mod.SILENT_AFTER,
                                unseen_view=unseen_view.as_params(), review=review,
@@ -464,8 +469,10 @@ def create_app() -> Flask:
             """SELECT s.*, e.display_name AS employer, e.careers_url
                FROM source s JOIN employer e ON e.id = s.employer_id
                ORDER BY (s.verified_on IS NULL) DESC, e.display_name""").fetchall()]
+        # Polled, but no longer named by the file: tagged, never switched off.
+        unlisted = {r["source_id"] for r in run_mod.unlisted(conn, cfg.watchlist)}
         conn.close()
-        return render_template("sources.html", sources=rows)
+        return render_template("sources.html", sources=rows, unlisted=unlisted)
 
     @app.post("/sources/<int:source_id>/sample")
     def sample(source_id: int):

@@ -11,6 +11,7 @@ and are commented where they happen:
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from datetime import date, datetime, timezone
 
@@ -71,7 +72,124 @@ GAP_SWITCHED_OFF = "route switched off"
 GAP_NEVER_CONFIRMED = "never confirmed"
 
 
-def unwatched(conn) -> list[dict]:
+# What the watchlist file mentions, read the way `config.sync_watchlist` reads it.
+# A TEXT column's affinity, as the sync's INSERT applies it to the key and the
+# platform: an integer or a real becomes text, anything else is kept as it is.
+_AS_TEXT_COLUMN = ("SELECT CASE WHEN typeof(?1) IN ('integer', 'real')"
+                   " THEN CAST(?1 AS TEXT) ELSE ?1 END")
+
+# The values the comparison uses: the scalars YAML loads (a bool is an int, a timestamp
+# a date). A list, a mapping, a set or any other object is never looked into.
+_SCALARS = (str, int, float, date, bytes)
+
+
+def _comparable(value) -> bool:
+    return isinstance(value, _SCALARS)
+
+
+def _in_file(conn, watchlist) -> tuple[set, set]:
+    """The employer keys and the (key, platform, identifier) sources the file names.
+
+    Every entry the sync would write counts, `enabled: false` included: an entry
+    switched off is in the file. The sync's own reading, rule for rule: the key is
+    `entry.get("key")` and a falsy one is skipped; a source without a platform or an
+    identifier is skipped; the identifier is `str(identifier)`. The key and the
+    platform are stored as given into TEXT columns, where SQLite turns a number into
+    text; here they are turned into text by the same rule, by SQLite, so a key YAML
+    read as a number compares with what the sync wrote.
+
+    Scalars only: a key, a platform or an identifier is compared only when it is a
+    str, an int (a bool included), a float, a date (a timestamp included) or bytes,
+    and the type is tested before anything else touches the value. Anything else - a
+    list, a mapping, a set, any other object - is never turned into text, never bound,
+    never tested for truth, and mentions nothing: a key that is not a scalar skips its
+    whole entry, sources included; a platform or an identifier that is not one skips
+    its source. So a container identifier the sync stored, as its text, is not
+    mentioned by its own file and is listed: the error falls towards listing.
+
+    Never raises, for any value yaml.safe_load can produce. A run reaches this only
+    after the sync accepted the file, but the dashboard reads it unsynced: a shape the
+    sync would refuse (not a mapping, an entry that is not one) mentions nothing. Three
+    guards keep a scalar from raising, each catching only what says the sync could not
+    have stored the value either, which then mentions nothing. The key's and the
+    platform's catch what binding raises for a value SQLite cannot bind
+    (sqlite3.Error), an integer beyond 64 bits (OverflowError) and a string UTF-8
+    cannot encode, such as a lone surrogate (UnicodeEncodeError); a key caught takes
+    its entry's sources with it. The identifier's catches str() refusing an integer
+    too long to write as text (more than 4300 digits, ValueError). Any other failure
+    propagates.
+    """
+    def stored(value):
+        return conn.execute(_AS_TEXT_COLUMN, (value,)).fetchone()[0]
+
+    employers = watchlist.get("employers") if isinstance(watchlist, dict) else None
+    keys, sources = set(), set()
+    for entry in employers if isinstance(employers, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("key")
+        if not _comparable(key) or not key:
+            continue
+        try:
+            key = stored(key)
+        except (sqlite3.Error, OverflowError, UnicodeEncodeError):
+            continue    # the sync could not have stored it either
+        keys.add(key)
+        listed = entry.get("sources")
+        for source in listed if isinstance(listed, list) else []:
+            if not isinstance(source, dict):
+                continue
+            platform, identifier = source.get("platform"), source.get("identifier")
+            if not _comparable(platform) or not _comparable(identifier):
+                continue
+            if not platform or not identifier:
+                continue
+            try:
+                text = str(identifier)
+            except ValueError:
+                continue    # an integer too long to write as text: not storable
+            try:
+                sources.add((key, stored(platform), text))
+            except (sqlite3.Error, OverflowError, UnicodeEncodeError):
+                continue
+    return keys, sources
+
+
+MISSING_EMPLOYER = "employer"
+MISSING_SOURCE = "source"
+
+
+def unlisted(conn, watchlist) -> list[dict]:
+    """Polled sources the watchlist file no longer mentions. Reported, never acted on.
+
+    The sync only inserts and updates: deleting an entry from the file leaves its
+    rows enabled and verified, so they are still polled. Each row of the polling
+    selection (`verified_sources`, whose rule this shares by calling it) that the
+    file does not name is returned with `missing`: "employer" when the employer's key
+    is not in the file, "source" when the employer is and this source is not.
+    Sorted by employer name (ignoring case), platform, identifier. Writes nothing.
+    """
+    keys, sources = _in_file(conn, watchlist)
+    out = []
+    for source in verified_sources(conn):
+        employer = source["employer_key"]
+        if (employer, source["platform"], source["identifier"]) in sources:
+            continue
+        out.append({
+            "source_id": source["id"], "employer_key": employer,
+            "employer_name": source["employer_name"],
+            "platform": source["platform"], "identifier": source["identifier"],
+            "missing": MISSING_SOURCE if employer in keys else MISSING_EMPLOYER,
+        })
+    out.sort(key=lambda r: (str(r["employer_name"]).lower(), str(r["platform"]),
+                            str(r["identifier"])))
+    return out
+
+
+GAP_NOT_IN_FILE = ", not in the watchlist file"
+
+
+def unwatched(conn, watchlist=None) -> list[dict]:
     """Employers with no usable route.
 
     Reported in the digest. An employer we cannot watch must appear as 'unwatched',
@@ -83,6 +201,10 @@ def unwatched(conn) -> list[dict]:
     None if there are none), ``last_polled`` (the date of the latest poll of any of
     its sources, None if none was ever polled) and ``gap``: "route switched off" when
     a source is verified but disabled, "never confirmed" otherwise. One query.
+
+    Given the watchlist, an employer whose key the file does not mention has
+    ", not in the watchlist file" added to its gap (`_in_file`). Without it - the
+    API's call - the rows are exactly as they were.
     """
     rows = conn.execute(
         """SELECT e.key AS key, e.display_name, e.careers_url,
@@ -109,10 +231,13 @@ def unwatched(conn) -> list[dict]:
                  AND s.verified_on IS NOT NULL)
            ORDER BY e.display_name"""
     ).fetchall()
+    keys = _in_file(conn, watchlist)[0] if watchlist is not None else None
     out = []
     for r in rows:
         d = dict(r)
         d["gap"] = GAP_SWITCHED_OFF if d.pop("switched_off") else GAP_NEVER_CONFIRMED
+        if keys is not None and d["key"] not in keys:
+            d["gap"] += GAP_NOT_IN_FILE
         out.append(d)
     return out
 
@@ -653,7 +778,12 @@ def _execute_in(conn, config, run_id: int, reporter=None,
         "run_id": run_id, "seeding": seeding, "polls": [], "new": [],
         "seeded": [], "excluded": [], "excluded_reasons": {},
         "closed": 0, "sources": len(sources),
-        "unwatched": unwatched(conn),
+        "unwatched": unwatched(conn, config.watchlist),
+        # Before any poll and unguarded: a failure here stops the run loudly, before
+        # anything is recorded, where a guard would show a broken check as an empty
+        # list. Read-only either way.
+        "unlisted": unlisted(conn, config.watchlist),
+        "watchlist_file": config.sources_used.get("watchlist"),
     }
 
     for index, source in enumerate(sources, 1):

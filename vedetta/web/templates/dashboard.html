@@ -119,6 +119,25 @@ visible &mdash; leaving them out would look exactly like having nothing to repor
 </table>
 {% endif %}
 
+{# Its own block: an employer can be watched and still have a source the file no
+   longer names. The digest's STILL POLLED block, row for row. #}
+{% if unlisted %}
+<h2>Still polled, not in the watchlist file</h2>
+<table>
+  <thead><tr><th>Employer</th><th>Platform</th><th>Identifier</th><th>Missing</th></tr></thead>
+  <tbody>
+  {% for x in unlisted %}
+  <tr class="unlisted"><td>{{ x.employer_name }}</td>
+      <td class="mono">{{ x.platform }}</td>
+      <td class="mono small">{{ x.identifier }}</td>
+      <td class="small">{{ 'employer not in the file' if x.missing == 'employer' else 'source not in the file' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="small">Deleting an entry from the file switches nothing off. To stop one, put it back with enabled: false.
+File read: <code>{{ watchlist_file }}</code>.</p>
+{% endif %}
+
 {# Shown when there is something to list, and also when the settings cannot be read. #}
 {% set no_route_block = no_route_error %}
 {% if no_route.pending or no_route.batches %}{% set no_route_block = true %}{% endif %}

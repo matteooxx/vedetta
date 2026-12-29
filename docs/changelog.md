@@ -2232,3 +2232,65 @@ that POST go through a new helper, `tests/form_token.py`, which puts a token int
 test client's session; none of them switches the check off. 78 mutants in
 `tests/mutations/cross_site.toml`, all killed. Suite 3049 passed, 5 skipped, 4 xfailed.
 Not deployed.
+
+## 2026-12-29 — a polled source the watchlist file no longer names is reported every day: built, not deployed
+
+The sync only inserts and updates, so an employer or a source deleted from the watchlist
+file stayed enabled and verified, and every run still polled it without a word. Each run
+now names such rows before it polls, and nothing is switched off (ADR-0024).
+
+- **The list.** `run.unlisted` keeps the rows of the polling selection (`verified_sources`,
+  called, not copied) whose employer key, platform and identifier the file does not
+  mention, each marked "employer" or "source" missing, sorted by employer name ignoring
+  case, platform, identifier. The file is read as the sync reads it; the key and the
+  platform are turned into text by SQLite's own rule, so a key written as a number
+  compares with what the sync stored. An entry with `enabled: false` is in the file.
+  Only scalars are compared: a key, a platform or an identifier counts only when it is a
+  string, an integer, a boolean, a real, a date, a timestamp or binary data, tested
+  before anything else touches it. A list, a mapping, a set or any other object is never
+  turned into text, never handed to SQLite and never tested for truth, so an alias chain
+  YAML loads cheaply cannot cost its exponential text; it mentions nothing, a key taking
+  its entry's sources with it. As a consequence, accepted, a container identifier the
+  sync stored as its text is listed every day as not in the file: the error falls
+  towards listing. It never raises, whatever value YAML loaded: the dashboard reads the
+  file unsynced. Each of these mentions nothing: a shape the sync would refuse; a scalar
+  key or platform SQLite cannot bind (an integer beyond 64 bits, or a string UTF-8
+  cannot encode, such as a lone surrogate); an identifier that is an integer too long to
+  write as text (more than 4300 digits, from hex, binary or octal text in the file). Any
+  other error in the conversion propagates. The run's call is not guarded.
+- **The digest.** After NOT WATCHED, "STILL POLLED, NOT IN THE WATCHLIST FILE (read:
+  <file>)", one line per source, closed by a note that deleting an entry switches nothing
+  off and that `enabled: false` stops one. The subject gains "N polled, not in watchlist
+  file", N counting sources, right after the failing sources. NOT WATCHED adds ", not in
+  the watchlist file" to the gap of an employer the file does not name. A complete file
+  renders the digest as before, byte for byte; a rebuilt digest carries an empty list.
+- **The interface.** The dashboard shows the same rows in a table after "Not watched",
+  with the sentence and the file read, and its Not watched gaps match the digest's. The
+  Sources page tags each such row "not in the watchlist file". No control is added.
+- **Unchanged.** `sync_watchlist`, the no-route rule, `vedetta/api` (its `unwatched` is
+  read without the watchlist, and every golden file is identical) and every write of
+  `enabled`. No schema change and no data change. A guard against the example watchlist
+  being synced into a populated database is recorded as backlog D50, not built.
+
+Tests: `tests/test_unlisted.py` (an employer deleted, still polled, still enabled and
+named in the block and the subject; a deleted source of a kept employer, beside a second
+source on the same platform; a source moved under another employer; switched-off and
+unconfirmed rows not listed; an empty, comment-only or employer-less file listing every
+polled row and disabling none; the complete file's digest and subject identical to a
+report without the list; the subject bit counting sources and its place; the gap words
+in the digest and on the dashboard and never in the API's answer; the example file
+named; the order; a rebuilt digest's empty list; nothing written; every scalar the sync
+accepts compared against itself, a string, an integer, a boolean, a real, a date, a
+timestamp and binary data, each as key, platform and identifier, a platform in
+capitals, duplicates; a container identifier the sync stored, a list and a mapping,
+listed; every shape the sync refuses raising nothing; every family of value YAML loads,
+as key, platform and identifier, an integer too long to write as text and surrogates
+in three forms among them, raising nothing in the list, the gaps, the dashboard and
+the Sources page and hiding no other row; a list, a mapping and a set that raise on any
+use, as key, platform and identifier, never used and mentioning nothing; an alias
+chain 22 levels deep at each place, listed right with both pages answering; an error
+of the conversion outside the caught set, for a key and for a platform, a failure of
+str() on an identifier other than ValueError, and a failure of the polling selection,
+all propagating; the dashboard table, its file name and its absence; the Sources tag
+present and absent), 175 tests. 53 mutants in `tests/mutations/unlisted.toml`, all
+killed. Suite 3224 passed, 5 skipped, 4 xfailed. Not deployed.

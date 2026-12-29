@@ -3158,6 +3158,22 @@ Not known: how often this happens, from one event in 96 runs; how real adapters 
 since every case ran with fake boards; and what each platform means by its date, first
 publication or last change, which is not verified and which no test fixes.
 
+### D50 — Nothing stops the example watchlist being synced into a populated database **open, recorded 2026-12-29, not built**
+
+With no `watchlist.yaml` in the configuration directory, the program reads the shipped
+`watchlist.example.yaml` instead (`_pick` in `vedetta/config.py`), and every run syncs
+it before polling. On a database that already holds the real employers this adds the
+example's employers and sources, two of them verified, and they are polled from the next
+run on, while every real row stays polled too: the sync only inserts and updates. A
+deleted or renamed `watchlist.yaml` is enough to get there.
+
+Since ADR-0024 the digest names every real row as STILL POLLED, NOT IN THE WATCHLIST FILE
+under "(read: watchlist.example.yaml)", so the case is visible on the first run. It is
+not prevented. A guard would refuse to sync the example into a database that holds
+employers the example does not name, and say why. Not built: what the refusal should
+stop (the sync, or the whole run), and how a fresh installation that starts from the
+example passes it, are still open.
+
 ## Deliberately not doing
 
 | Not doing | Why |

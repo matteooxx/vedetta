@@ -62,6 +62,11 @@ def subject(report: dict, prefix: str = "Vedetta") -> str:
         bits.append(f"{seeded} seeded ({workable} workable)")
     if broken:
         bits.append(f"{broken} source{'s' if broken > 1 else ''} failing")
+    # One per source, as the block lists them: an employer deleted with two sources
+    # is two sources still polled.
+    unlisted = len(report.get("unlisted") or [])
+    if unlisted:
+        bits.append(f"{unlisted} polled, not in watchlist file")
     if quiet:
         bits.append(f"{quiet} source{'s' if quiet > 1 else ''} silent")
     # The no-route rule (ADR-0022): what it ended or restored, a run it held back, the
@@ -402,6 +407,20 @@ def render_text(report: dict, config=None) -> str:
             if detail:
                 lines.append(f"      {detail}")
         lines.append("  (listed so the gap is visible; absence here would look like silence)")
+    # Deleting an entry from the file does not stop its polls (the sync only inserts
+    # and updates), so a deleted row is named here every day until the file names it
+    # again. Nothing is switched off for it.
+    if report.get("unlisted"):
+        lines.append("")
+        lines.append("STILL POLLED, NOT IN THE WATCHLIST FILE"
+                     f" (read: {report.get('watchlist_file')})")
+        for row in report["unlisted"]:
+            why = ("the employer is not in the file" if row["missing"] == "employer"
+                   else "this source is not in the file, the employer is")
+            lines.append(f"  {row['employer_name']} ({row['platform']}"
+                         f" {row['identifier']}): {why}")
+        lines.append("  (deleting an entry switches nothing off; to stop one, put it back with")
+        lines.append("  enabled: false; nothing was changed)")
     # Listed before anything is ended: an employer is ended only after this block has
     # named it on `wait_days` run days, so an ending is never the first word of it.
     if rule.get("pending"):
