@@ -1292,3 +1292,148 @@ def test_d4_a_forged_cut_cell_is_counted_unreadable_by_backfill(
     assert report.unreadable == 1
     assert report.with_text == 0
     assert report.by_platform["greenhouse"]["unreadable"] == 1
+
+
+# --- how many postings changed side ----------------------------------------------------
+#
+# `to_excluded` and `to_workable` count the postings whose verdict a relabel turned
+# over, against `workable` as stored before it. One collection serves every case:
+# a posting excluded by `needs-clearance`, two workable ones that `platform-track`
+# would exclude (one of them without a stored text, whose body label is kept), and one
+# that no change here touches. The changed profile swaps `needs-clearance` for
+# `platform-track` in `exclude_if`: 2 move to excluded, 1 to workable, 1 stays.
+
+SIDES = {"Gated Engineer": "Candidates must hold an active security clearance.",
+         "Cluster Engineer": "You will run Kubernetes clusters for our customers.",
+         "Textless Engineer": "You will run Kubernetes clusters for our customers.",
+         "Support Engineer": "You will answer questions from customers by phone."}
+SWAPPED = {**copy.deepcopy(PROFILE), "exclude_if": ["platform-track", "level-too-senior"]}
+
+
+def _collect_sides(conn, cfg, monkeypatch) -> dict:
+    _watch(conn, "workday")
+    _serve(monkeypatch, "workday", [_workday_item(t, b) for t, b in SIDES.items()])
+    _run(conn, cfg)
+    ids = {title: _id(conn, title) for title in SIDES}
+    _forget_text(conn, ids["Textless Engineer"])
+    _precondition(_workable(conn) == {"Gated Engineer": 0, "Cluster Engineer": 1,
+                                      "Textless Engineer": 1, "Support Engineer": 1},
+                  f"first sight excluded the gated posting alone, got {_workable(conn)}")
+    return ids
+
+
+def _workable(conn) -> dict:
+    return {r["title"]: r["workable"] for r in conn.execute(
+        "SELECT title, workable FROM posting ORDER BY id")}
+
+
+def test_relabel_counts_the_postings_that_changed_side_each_way(
+        conn, tmp_path, monkeypatch):
+    _collect_sides(conn, _config(tmp_path), monkeypatch)
+    before = _workable(conn)
+    stats = run_mod.relabel(conn, _config(tmp_path, SWAPPED))
+    after = _workable(conn)
+    assert after == {"Gated Engineer": 1, "Cluster Engineer": 0,
+                     "Textless Engineer": 0, "Support Engineer": 1}
+    assert stats["to_excluded"] == 2
+    assert stats["to_workable"] == 1
+    # The same counts taken from the database, posting by posting.
+    assert stats["to_excluded"] == sum(1 for t in before if before[t] and not after[t])
+    assert stats["to_workable"] == sum(1 for t in before if not before[t] and after[t])
+    assert (stats["postings"], stats["workable"], stats["excluded"],
+            stats["without_text"]) == (4, 2, 2, 1)
+
+
+def test_a_second_relabel_right_after_moves_nothing(conn, tmp_path, monkeypatch):
+    _collect_sides(conn, _config(tmp_path), monkeypatch)
+    run_mod.relabel(conn, _config(tmp_path, SWAPPED))
+    stats = run_mod.relabel(conn, _config(tmp_path, SWAPPED))
+    assert (stats["to_excluded"], stats["to_workable"]) == (0, 0)
+    assert (stats["workable"], stats["excluded"]) == (2, 2)
+
+
+def test_the_moved_counts_are_present_and_zero_at_unchanged_configuration(
+        conn, tmp_path, monkeypatch):
+    """Read with [], so counts created only when something moves fail here: the
+    command line and the flash print both on every relabel. An excluded posting that
+    stays excluded and three workable ones that stay workable are not counted."""
+    _collect_sides(conn, _config(tmp_path), monkeypatch)
+    stats = run_mod.relabel(conn, _config(tmp_path))
+    assert stats["to_excluded"] == 0
+    assert stats["to_workable"] == 0
+    assert (stats["workable"], stats["excluded"]) == (3, 1)
+
+
+def test_without_a_configured_profile_nothing_changes_side(conn, tmp_path, monkeypatch):
+    """With no profile, label_posting writes no verdict: the stored `workable` stands,
+    so the excluded posting is still excluded in the database and has not moved,
+    whatever the `workable` count says."""
+    _collect_sides(conn, _config(tmp_path), monkeypatch)
+    bare = Config(root=tmp_path, settings={}, rules=copy.deepcopy(RULES), profile_doc={})
+    _precondition(not bare.profile.configured, "an empty profile is not configured")
+    stats = run_mod.relabel(conn, bare)
+    assert _workable(conn)["Gated Engineer"] == 0
+    assert stats["workable"] == 4
+    assert (stats["to_excluded"], stats["to_workable"]) == (0, 0)
+
+
+def _sides_on_disk(tmp_path, monkeypatch) -> tuple:
+    """A root and a config directory with the sides collected, and the swapped
+    profile written to disk for the relabel that follows."""
+    root, cfgdir = tmp_path / "root", tmp_path / "cfg"
+    cfgdir.mkdir()
+    (cfgdir / "rules.yaml").write_text(yaml.safe_dump(RULES), encoding="utf-8")
+    cfg = Config(root=root, settings={}, rules=copy.deepcopy(RULES),
+                 profile_doc=copy.deepcopy(PROFILE))
+    connection = db_mod.connect(cfg.db_path)
+    connection.execute(
+        "INSERT INTO employer (id, key, display_name) VALUES (1, 'acme', 'Acme')")
+    _collect_sides(connection, cfg, monkeypatch)
+    connection.close()
+    (cfgdir / "profile.yaml").write_text(yaml.safe_dump(SWAPPED), encoding="utf-8")
+    return root, cfgdir
+
+
+def test_the_command_line_prints_the_moved_counts_after_the_excluded_line(
+        tmp_path, monkeypatch, capsys):
+    root, cfgdir = _sides_on_disk(tmp_path, monkeypatch)
+    assert cli_mod.main(["--root", str(root), "--config-dir", str(cfgdir), "relabel"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    at = lines.index("  excluded : 2 (folded out of the default view, not deleted)")
+    assert lines[at + 1] == ("  moved    : 2 from workable to excluded, "
+                             "1 from excluded to workable")
+
+
+def test_the_interface_says_how_many_changed_side(tmp_path, monkeypatch):
+    root, cfgdir = _sides_on_disk(tmp_path, monkeypatch)
+    monkeypatch.setenv("VEDETTA_ROOT", str(root))
+    monkeypatch.setenv("VEDETTA_CONFIG_DIR", str(cfgdir))
+    import importlib
+    importlib.reload(app_module)   # app.py reads the two variables at import
+    application = app_module.create_app()
+    application.config.update(TESTING=True)
+    client = application.test_client()
+    form_token.post(client, "/relabel")
+    with client.session_transaction() as session:
+        messages = [m for _, m in session.get("_flashes", [])]
+    assert any(m.startswith(
+        "Re-evaluated 4 postings: 2 workable, 2 excluded and still listed. "
+        "Changed side: 2 from workable to excluded, 1 from excluded to workable. "
+        "1 without a stored text: ") for m in messages), messages
+
+
+def test_a_posting_without_a_stored_text_that_turns_workable_is_counted(
+        conn, tmp_path, monkeypatch):
+    """Excluded by a body rule whose label is kept (no text to judge it on), and
+    workable once that rule leaves `exclude_if`: it moved, text or not."""
+    _watch(conn, "workday")
+    _serve(monkeypatch, "workday", [_workday_item("Gated Engineer",
+                                                  SIDES["Gated Engineer"])])
+    _run(conn, _config(tmp_path))
+    gated = _id(conn, "Gated Engineer")
+    _forget_text(conn, gated)
+    _precondition(_workable(conn) == {"Gated Engineer": 0}, "first sight excluded it")
+    stats = run_mod.relabel(conn, _config(tmp_path, SWAPPED))
+    assert _workable(conn) == {"Gated Engineer": 1}
+    assert stats["without_text"] == 1
+    assert (stats["to_excluded"], stats["to_workable"]) == (0, 1)

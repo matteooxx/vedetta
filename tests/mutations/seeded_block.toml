@@ -169,11 +169,13 @@ id = "SB14"
 why = "the block printed after EXCLUDED"
 file = "vedetta/digest/render.py"
 old = '''
-            lines.append(f"  ... and {len(excluded) - 40} more, all visible in the interface")
-        lines.append("")'''
+            lines.append(f"  ... and {len(others) - 40} more, all visible in the interface")
+        if others:
+            lines.append("")'''
 new = '''
-            lines.append(f"  ... and {len(excluded) - 40} more, all visible in the interface")
-        lines.append("")
+            lines.append(f"  ... and {len(others) - 40} more, all visible in the interface")
+        if others:
+            lines.append("")
         top = [i for i, line in enumerate(lines) if line.startswith("SEEDED AND WORKABLE (")]
         if top:
             end = lines.index(f"EXCLUDED BY YOUR PROFILE ({len(excluded)})")

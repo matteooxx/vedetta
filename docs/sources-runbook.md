@@ -571,6 +571,60 @@ stores them: a platform whose case changed, or a source moved under another empl
 is a new row to the sync, and the old one stays polled and listed. A rebuilt digest
 carries no such list.
 
+### 3.5 A rule that reads a figure: label first, exclude later
+
+A rule with an `extract` reads figures from the advert and labels the posting when the
+largest of them, at or under its `ignore_above`, passes its `compare`; the example is
+`seniority-far-above` in `config/rules.example.yaml`. Its label excludes nothing until
+its id is listed under `exclude_if` in profile.yaml (`profile.blocked_by`). Adding such
+a rule in two moves lets you read every posting the second move will fold before it
+folds them.
+
+- **The Check reads titles only.** The Check of rules.yaml matches a new or
+  changed rule against the titles of the open postings only (`predict.rules_effect`): it
+  never reads the advert's text, so a figure written there is not seen. The Check of
+  profile.yaml compares location verdicts only (`predict.profile_effect`) and does not
+  read `exclude_if`, so adding the id there shows nothing that would stop being
+  workable.
+- **Label first.** Add the rule to rules.yaml with its id left out of `exclude_if`, then
+  relabel (`vedetta relabel`, or Re-apply Rules on the Postings page). A label whose id
+  is not under `exclude_if` changes no posting's side unless its `kind` is `cluster` (a
+  cluster label can lift `no-target-track`). So for any other kind the relabel's moved
+  counts ("moved" on the command line, "Changed side" in the interface's message) are 0
+  and 0; whatever they count was moved by something else, such as another edit or
+  verdicts older than the configuration. A posting without a stored text is never given
+  the label of a rule that reads the body, as this one does (`field: body`): on these,
+  relabel judges only the profile and the `field: title` rules (`run.relabel`, point 2).
+- **Read the postings that carry it.** On the Postings page, choose the rule's label in
+  the Labels filter (or put `label=<rule id>` in the address: the filter lists the most
+  frequent labels first), with Everything as the scope and Open and closed as the state.
+  The count beside the label is then how many postings carry it; with Workable as the
+  scope it is how many the next move will fold when nothing else changes. The page
+  shows at most 200 of them, newest first ("capped at 200" above the list when there
+  are more), so past 200 the count is the only full figure. Save View keeps the
+  filter, not the list: opened later, it shows whatever carries the label then, with
+  the same cap.
+- **Exclude later.** Add the id to `exclude_if` and relabel again. The first moved count
+  is how many postings went from workable to excluded, closed ones included. When
+  nothing else changed, it is the label's count less the postings another reason
+  already excluded. A view saved with Everything as the scope still shows the label's
+  postings, the folded ones included, at most 200 of them; with the default scope,
+  Workable, the folded ones no longer show.
+- **Which digest lists them.** A digest's EXCLUDED BY YOUR PROFILE block holds only
+  postings its run saw first (`posting.first_seen_run`), and none the run recorded as
+  seeded. The second move folds postings already stored. The digests already sent do not
+  change, and no later run sees those postings first, so no later run's digest lists
+  them in that block: read them as in "Read the postings that carry it" above, with
+  Workable as the scope, before the second move. A digest rebuilt afterwards (`vedetta
+  digest --run N --stdout`) reads the verdicts as they stand now, so its block counts
+  the folded postings that run N saw first and did not record as seeded, and names them
+  up to its caps. Within that block a digest names first, under "Excluded only by a
+  figure read from the advert", up to 40 postings, each with the figure and, when it has
+  one, the link: those with at least one blocking label (a label whose `explain` is one
+  of the posting's reasons), every blocking label made by a rule and carrying a value,
+  and every reason carried by one of them. A rebuilt digest does not put under that
+  heading a rule whose `explain` contains `; `: it splits the stored reasons there.
+
 ## 4. The invariant: a key already recorded stays byte-identical
 
 `reconcile` matches a posting on `(source, platform_key)` first (`run.py:346-355`). A key

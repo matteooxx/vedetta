@@ -323,6 +323,8 @@ def cmd_relabel(args) -> int:
     print(f"re-evaluated {stats['postings']} postings against the current configuration")
     print(f"  workable : {stats['workable']}")
     print(f"  excluded : {stats['excluded']} (folded out of the default view, not deleted)")
+    print(f"  moved    : {stats['to_excluded']} from workable to excluded, "
+          f"{stats['to_workable']} from excluded to workable")
     print(f"  {stats['without_text']} without a stored text: the profile and the "
           f"`field: title` rules judged on the title; rules that read the body NOT "
           f"re-evaluated on these - their stored verdicts stay (labels and their "

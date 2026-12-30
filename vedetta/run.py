@@ -1130,12 +1130,16 @@ def relabel(conn, config) -> dict:
     # Ids first and texts one at a time: this loop writes to `posting`, which an open
     # SELECT over it should not be reading at the same time.
     rows = conn.execute(
-        """SELECT p.id, p.title, p.location, e.display_name AS employer
+        """SELECT p.id, p.title, p.location, p.workable, e.display_name AS employer
            FROM posting p JOIN employer e ON e.id = p.employer_id
            ORDER BY p.id""").fetchall()
 
+    # `to_excluded` and `to_workable` count the postings that changed side, against
+    # `workable` as stored before the posting was relabelled: read with the ids
+    # above, before its labels are deleted.
     stats = {"postings": 0, "workable": 0, "excluded": 0, "without_text": 0,
-             "dropped_by_compare": 0, "kept_uncompared": 0, "kept_above_ceiling": 0}
+             "dropped_by_compare": 0, "kept_uncompared": 0, "kept_above_ceiling": 0,
+             "to_excluded": 0, "to_workable": 0}
     for row in rows:
         runlock.tick()      # a sign of life, throttled: a long relabel keeps its lock
         stored = conn.execute("SELECT text FROM posting_text WHERE posting_id=?",
@@ -1186,10 +1190,18 @@ def relabel(conn, config) -> dict:
                                    employer=row["employer"], kept=kept)
             stats["without_text"] += 1                                    # 6
         stats["postings"] += 1
-        if profile.configured and profile.blocked_by(labels):
+        blocked = bool(profile.configured and profile.blocked_by(labels))
+        if blocked:
             stats["excluded"] += 1
         else:
             stats["workable"] += 1
+        # Without a configured profile label_posting writes no verdict, so the stored
+        # `workable` stands and nothing changes side.
+        was_workable = bool(row["workable"])
+        if profile.configured and was_workable and blocked:
+            stats["to_excluded"] += 1
+        elif profile.configured and not was_workable and not blocked:
+            stats["to_workable"] += 1
     conn.commit()
     stats["places"] = placetree_mod.rebuild(conn)
     return stats

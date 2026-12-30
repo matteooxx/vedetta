@@ -2358,3 +2358,72 @@ it does not list once the silent one is switched off, the employer never under t
 no-route rule; unseen postings none of them workable, shown as the linked count with
 "(0 workable)"). 46 mutants in `tests/mutations/silent_stakes.toml`, all killed. Suite
 3262 passed, 5 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-30 — the digest names the postings a figure alone excluded, and a relabel says how many changed side: built, not deployed
+
+A rule that reads a figure from the advert (an `extract` rule, such as the example's
+`seniority-far-above`) folds a posting away once its id is under `exclude_if`, and a
+posting a misread figure folded was one line of the digest's plain excluded list
+(employer, title and location, up to 40), with nothing on it saying that a figure
+excluded it, which figure, or where the advert is. And a relabel said how many postings
+were workable and excluded afterwards, never how many it had turned over.
+
+- **The digest.** In EXCLUDED BY YOUR PROFILE, after the paragraph "Listed in full below
+  ...", the excluded postings that pass the test below are named first, under "Excluded
+  only by a figure read from the advert (K). A misread / figure hides a posting: check
+  each against its advert." Each entry is the plain list's line, the blocking labels
+  through the usual reason line ("[blocks] asks for 5 or more years of experience -
+  figure read: 6"), and the link when the posting has one. A posting qualifies when it
+  has at least one blocking label (a label whose `explain` is one of its `blocked_by`
+  reasons) and every one of them was produced by `rules` and carries a value, and every
+  reason in its `blocked_by` is the `explain` of one of its labels (a reason no label
+  carries, left behind by a relabel with a profile that is not configured or split from
+  a longer one in a rebuilt row, means something other than a figure may have excluded
+  it, and it is not named); no rule id is named in the code. Reasons are matched by
+  their text, so a posting whose figure label shares its `explain` word for word with a
+  label that has no value is not named either. At most 40, then "... and N more of
+  these, all visible in the interface". The plain list after it holds the other excluded
+  postings, the 41st qualifying one and later included, capped at 40 as before, and its
+  remainder counts what is left of that list. The block's count, the per-reason counts
+  and the subject are unchanged, and the block ends with one blank line in every case.
+  With nothing that qualifies the digest is byte for byte what it was, live and rebuilt
+  (`vedetta/api`'s golden digest included). The rows come from the run's report and,
+  rebuilt, from the database (`digest/rebuild.py`, unchanged).
+- **The relabel.** `run.relabel` reads each posting's stored `workable` with its id,
+  before its labels are deleted, and returns two more counts: `to_excluded` (workable
+  before, excluded after) and `to_workable` (the reverse), always present, 0 when
+  nothing moved. Without a configured profile no verdict is written, so nothing is
+  counted as moved. The existing keys keep their names and meanings. The command line
+  prints "  moved    : A from workable to excluded, B from excluded to workable" after
+  the excluded line; the interface's message says "Changed side: A from workable to
+  excluded, B from excluded to workable." after "... excluded and still listed."
+- **The runbook.** Section 3.5, "A rule that reads a figure: label first, exclude
+  later": the Check reads titles only and why, what the moved counts and the label
+  filter say, and which digest lists the postings folded when the id joins `exclude_if`.
+- **Unchanged.** `run.label_posting`, `profile.blocked_by`, `digest/rebuild.py`,
+  `vedetta/api` (every golden file identical). No schema change and no data change.
+  `tests/mutations/seeded_block.toml` SB14 anchors the plain list's last lines, which
+  changed: its anchor is updated, the mutant is the same. The stub relabel of
+  `tests/test_web_no_database.py` returns the two new keys, which the message reads.
+
+Tests: `tests/test_excluded_by_figure.py`, new, 22 (the heading and the three lines of
+an entry word for word, and its first line without a location as the plain list's; a
+posting also excluded by its location, one excluded by a profile label with a value, one
+by a rules label without a value or with an empty one, and one with no blocking label,
+none of them named; two blocking rules labels with values named, with only the blocking
+labels on the reason line; an entry without a link; 41 qualifying beside a plain list of
+46, with both remainder lines and their numbers; exactly 40 with no remainder, and a
+plain list of exactly 40 beside a named one with none; a figure posting with no reason
+at all and one with a reason no label carries, through a relabel with a profile that is
+not configured and through a reason containing "; ", live and rebuilt, not named; the
+digest rebuilt for the run that saw a folded posting first naming it, and not the
+seeding run's nor a later run's; every excluded posting named, with one blank line at
+the end; a live and a rebuilt report with nothing to name, byte for byte as before; the
+subject; a run made through `run.execute` with fake boards and rebuilt, naming the same
+postings with the same entries). `tests/test_relabel.py` gains 7 (postings moving each
+way, one with no stored text, one staying; one with no stored text turning workable; a
+second relabel at once giving 0 and 0; both keys present and 0 at an unchanged
+configuration; no move counted without a configured profile; the command line's exact
+line after the excluded line; the interface's exact sentence). 35 mutants in
+`tests/mutations/years_sublist.toml`, all killed. Suite 3291 passed, 5 skipped, 4
+xfailed. Not deployed.
