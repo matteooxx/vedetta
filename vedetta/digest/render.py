@@ -121,6 +121,49 @@ def _unwatched_detail(row: dict) -> str:
     return f"{n} open {noun} still counted{seen}{tail}"
 
 
+def _silent_stakes_lines(entry: dict, no_route_off: bool) -> list[str]:
+    """The lines under one SILENT entry that say what is at stake behind it.
+
+    Only for an entry `run.silent_stakes` completed: without its keys (the stakes
+    failed in the run, or an older report) the entry prints as it always did. The
+    count line is left out when no open posting of the employer is unseen; the lines
+    on switching the source off are always there, worded for the entry's case.
+    `no_route_off` is whether the report says the no-route rule is switched off.
+    The counts are the employer's, so two silent sources of one employer show the
+    same: each entry prints its employer's counts, not its own source's. Both
+    thresholds are read from their modules at each call, never copied.
+    """
+    if "open_unseen" not in entry or "other_source" not in entry:
+        return []
+    from .. import noroute
+    from .. import run as run_mod
+    indent = " " * 10
+    lines = []
+    unseen = entry["open_unseen"]
+    if unseen:
+        lines.append(f"{indent}{_plural(unseen, 'open posting')} of this employer"
+                     f" unseen for {run_mod.SILENT_AFTER} runs or more,"
+                     f" {entry['workable_unseen']} workable")
+    lines.append(f"{indent}to stop watching it, set enabled: false on this source in the"
+                 " watchlist file;")
+    if entry["other_source"]:
+        lines.append(f"{indent}the employer keeps another source and is not listed under"
+                     " TO BE ENDED, but")
+        lines.append(f"{indent}postings its remaining sources do not list can then be"
+                     " closed")
+    elif no_route_off:
+        lines.append(f"{indent}until then its postings stay open and counted. With it off"
+                     " the employer has no")
+        lines.append(f"{indent}route to poll and, with the no-route rule switched off,"
+                     " they stay open")
+    else:
+        lines.append(f"{indent}until then its postings stay open and counted. With it off"
+                     " the employer has no")
+        lines.append(f"{indent}route to poll: they are listed under TO BE ENDED and ended"
+                     f" after {noroute.WAIT_DAYS} run days")
+    return lines
+
+
 def render_text(report: dict, config=None) -> str:
     lines: list[str] = []
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -372,6 +415,8 @@ def render_text(report: dict, config=None) -> str:
             lines.append(f"          last reason: {reason}")
         if _mailed(poll):
             lines.append(f"          {_mailed(poll)}")
+        lines.extend(_silent_stakes_lines(
+            entry, (report.get("no_route") or {}).get("state") == "off"))
     if quiet:
         # Indented like the NOT WATCHED note below and not like a reason above, because
         # it belongs to the section and not to whichever source happens to be last.

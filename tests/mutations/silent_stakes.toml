@@ -1,0 +1,543 @@
+# Mutants for what is at stake behind a silent source (`run.silent_stakes`, the lines
+# under a SILENT entry of the digest, the dashboard's column), proven by
+# tests/test_silent_sources.py, run by
+#
+#     python tools/mutation-check.py --table tests/mutations/silent_stakes.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_silent_sources.py", "tests/test_fakesite.py"]
+
+
+# --- the counts ------------------------------------------------------------------------
+
+[[mutant]]
+id = "SS1"
+why = "the unseen rule compares with > instead of >=: a posting exactly SILENT_AFTER runs behind is missed"
+file = "vedetta/facets.py"
+old = '{_RUNS_UNSEEN} >= ?)"'
+new = '{_RUNS_UNSEEN} > ?)"'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_counts_and_nothing_else[False]",
+]
+
+[[mutant]]
+id = "SS2"
+why = "the unseen rule loses closed_run IS NULL: a closed posting is counted"
+file = "vedetta/facets.py"
+old = '(p.closed_run IS NULL AND {_RUNS_UNSEEN} >= ?)'
+new = '({_RUNS_UNSEEN} >= ?)'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_the_counts_agree_with_the_postings_filter",
+]
+
+[[mutant]]
+id = "SS3"
+why = "the threshold one run lower: a posting SILENT_AFTER - 1 runs behind is counted"
+file = "vedetta/facets.py"
+old = '[run_mod.SILENT_AFTER])'
+new = '[run_mod.SILENT_AFTER - 1])'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_the_counts_agree_with_the_postings_filter",
+]
+
+[[mutant]]
+id = "SS4"
+why = "the threshold one run higher: a posting exactly SILENT_AFTER runs behind is missed"
+file = "vedetta/facets.py"
+old = '[run_mod.SILENT_AFTER])'
+new = '[run_mod.SILENT_AFTER + 1])'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_the_counts_agree_with_the_postings_filter",
+]
+
+[[mutant]]
+id = "SS5"
+why = "the open count joins sighting: a posting is counted once per sighting"
+file = "vedetta/run.py"
+old = 'WHERE p.employer_id = s.employer_id AND {unseen}) AS open_unseen'
+new = 'JOIN sighting g ON g.posting_id = p.id WHERE p.employer_id = s.employer_id AND {unseen}) AS open_unseen'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_the_counts_agree_with_the_postings_filter",
+]
+
+[[mutant]]
+id = "SS6"
+why = "the workable count joins label: a posting is counted once per label"
+file = "vedetta/run.py"
+old = 'WHERE p.employer_id = s.employer_id AND p.workable = 1 AND {unseen})'
+new = 'JOIN label l ON l.posting_id = p.id WHERE p.employer_id = s.employer_id AND p.workable = 1 AND {unseen})'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_the_counts_agree_with_the_postings_filter",
+]
+
+[[mutant]]
+id = "SS7"
+why = "the open count loses its employer: another employer's unseen posting is counted"
+file = "vedetta/run.py"
+old = 'WHERE p.employer_id = s.employer_id AND {unseen}) AS open_unseen'
+new = 'WHERE {unseen}) AS open_unseen'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_the_counts_agree_with_the_postings_filter",
+]
+
+[[mutant]]
+id = "SS8"
+why = "the workable count loses p.workable = 1: it counts every unseen posting"
+file = "vedetta/run.py"
+old = 'AND p.workable = 1 AND {unseen})'
+new = 'AND {unseen})'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_the_counts_agree_with_the_postings_filter",
+]
+
+# --- the other route -----------------------------------------------------------------
+
+[[mutant]]
+id = "SS9"
+why = "the other-route test accepts the silent source itself"
+file = "vedetta/run.py"
+old = 'AND o.id != s.id'
+new = ''
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_another_route_counts_only_when_enabled_verified_and_the_employers[none-False]",
+]
+
+[[mutant]]
+id = "SS10"
+why = "the other-route test accepts a switched-off source"
+file = "vedetta/run.py"
+old = 'AND o.enabled = 1 AND'
+new = 'AND'
+kills = [
+    "tests/test_silent_sources.py::test_another_route_counts_only_when_enabled_verified_and_the_employers[switched off-False]",
+]
+
+[[mutant]]
+id = "SS11"
+why = "the other-route test accepts a source nobody confirmed"
+file = "vedetta/run.py"
+old = 'AND o.verified_on IS NOT NULL) AS other_source'
+new = ') AS other_source'
+kills = [
+    "tests/test_silent_sources.py::test_another_route_counts_only_when_enabled_verified_and_the_employers[not verified-False]",
+    "tests/test_silent_sources.py::test_an_other_source_enabled_but_not_verified_is_no_route",
+]
+
+[[mutant]]
+id = "SS12"
+why = "the other-route test accepts another employer's source"
+file = "vedetta/run.py"
+old = 'WHERE o.employer_id = s.employer_id AND'
+new = 'WHERE 1 = 1 AND'
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_for_a_silent_source_with_stale_postings",
+    "tests/test_silent_sources.py::test_another_route_counts_only_when_enabled_verified_and_the_employers[of another employer-False]",
+]
+
+# --- silent_sources and the run ---------------------------------------------------------
+
+[[mutant]]
+id = "SS13"
+why = "silent_sources returns its rows through silent_stakes: its seven keys gain four"
+file = "vedetta/run.py"
+old = """    return silent
+
+
+# What is at stake"""
+new = """    return silent_stakes(conn, silent)
+
+
+# What is at stake"""
+kills = [
+    "tests/test_silent_sources.py::test_silent_sources_keeps_its_seven_keys[0]",
+    "tests/test_silent_sources.py::test_silent_sources_keeps_its_seven_keys[10]",
+]
+
+[[mutant]]
+id = "SS14"
+why = "the run never attaches the stakes: no count line and no lever after ten failing runs"
+file = "vedetta/run.py"
+old = 'report["silent"] = silent_stakes(conn, report["silent"])'
+new = 'pass'
+kills = [
+    "tests/test_silent_sources.py::test_replay_ten_failing_runs_close_nothing_and_print_the_line",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_counts_and_nothing_else[False]",
+]
+
+[[mutant]]
+id = "SS15"
+why = "the run's guard catches nothing: a failing stakes query stops the run before its digest is queued"
+file = "vedetta/run.py"
+old = 'except Exception as exc:  # the silent stakes'
+new = 'except () as exc:  # the silent stakes'
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_counts_and_nothing_else[True]",
+]
+
+[[mutant]]
+id = "SS16"
+why = "the reporter's note loses its words"
+file = "vedetta/run.py"
+old = 'reporter.note(f"silent stakes not computed, SILENT entries carry no counts: {exc}")'
+new = 'reporter.note(f"{exc}")'
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_counts_and_nothing_else[True]",
+]
+
+# --- the digest's lines ----------------------------------------------------------------
+
+[[mutant]]
+id = "SS17"
+why = "the count line is printed at zero"
+file = "vedetta/digest/render.py"
+old = '    if unseen:'
+new = '    if True:'
+kills = [
+    "tests/test_silent_sources.py::test_no_count_line_at_zero_and_the_lever_stays",
+    "tests/test_silent_sources.py::test_a_second_route_that_resighted_the_postings_gives_zero_and_no_line",
+]
+
+[[mutant]]
+id = "SS18"
+why = "the lines on switching off are dropped with the count line at zero"
+file = "vedetta/digest/render.py"
+old = '    lines.append(f"{indent}to stop watching it, set enabled: false on this source in the"'
+new = '''    if not unseen:
+        return lines
+    lines.append(f"{indent}to stop watching it, set enabled: false on this source in the"'''
+kills = [
+    "tests/test_silent_sources.py::test_no_count_line_at_zero_and_the_lever_stays",
+    "tests/test_silent_sources.py::test_a_second_route_that_resighted_the_postings_gives_zero_and_no_line",
+]
+
+[[mutant]]
+id = "SS19"
+why = "the other-source lines and the no-route lines swapped: the employer with another source is told it is listed under TO BE ENDED, the one without any is told it keeps one"
+file = "vedetta/digest/render.py"
+old = '    if entry["other_source"]:'
+new = '    if not entry["other_source"]:'
+kills = [
+    "tests/test_silent_sources.py::test_the_count_line_and_the_lever_for_an_employer_with_no_other_route",
+    "tests/test_silent_sources.py::test_the_lever_follows_the_case_of_each_entry",
+    "tests/test_silent_sources.py::test_replay_ten_failing_runs_close_nothing_and_print_the_line",
+]
+
+[[mutant]]
+id = "SS20"
+why = "the no-route lines printed whatever the case: the employer with another route is told it will be listed under TO BE ENDED"
+file = "vedetta/digest/render.py"
+old = '    if entry["other_source"]:'
+new = '    if False:'
+kills = [
+    "tests/test_silent_sources.py::test_the_lever_follows_the_case_of_each_entry",
+    "tests/test_silent_sources.py::test_a_second_route_that_resighted_the_postings_gives_zero_and_no_line",
+]
+
+[[mutant]]
+id = "SS21"
+why = "the threshold in the count line is the literal 10"
+file = "vedetta/digest/render.py"
+old = 'f" unseen for {run_mod.SILENT_AFTER} runs or more,"'
+new = 'f" unseen for 10 runs or more,"'
+kills = [
+    "tests/test_silent_sources.py::test_the_threshold_in_the_line_is_read_from_the_run_module",
+]
+
+[[mutant]]
+id = "SS22"
+why = "the day count in the no-route lines is the literal 28"
+file = "vedetta/digest/render.py"
+old = 'f" after {noroute.WAIT_DAYS} run days")'
+new = '" after 28 run days")'
+kills = [
+    "tests/test_silent_sources.py::test_the_day_count_in_the_lever_is_read_from_the_rule",
+]
+
+[[mutant]]
+id = "SS23"
+why = "the count line is always plural"
+file = "vedetta/digest/render.py"
+old = "_plural(unseen, 'open posting')"
+new = "f\"{unseen} open postings\""
+kills = [
+    "tests/test_silent_sources.py::test_the_exact_words_singular_and_plural",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_counts_and_nothing_else[False]",
+]
+
+[[mutant]]
+id = "SS24"
+why = "the count line prints the open count where the workable one goes"
+file = "vedetta/digest/render.py"
+old = "f\" {entry['workable_unseen']} workable\")"
+new = "f\" {entry['open_unseen']} workable\")"
+kills = [
+    "tests/test_silent_sources.py::test_the_count_line_and_the_lever_for_an_employer_with_no_other_route",
+    "tests/test_silent_sources.py::test_replay_ten_failing_runs_close_nothing_and_print_the_line",
+]
+
+[[mutant]]
+id = "SS25"
+why = "an entry without the stakes is read as if it had them: a run whose stakes failed breaks its digest"
+file = "vedetta/digest/render.py"
+old = '''    if "open_unseen" not in entry or "other_source" not in entry:
+        return []'''
+new = ''
+kills = [
+    "tests/test_silent_sources.py::test_an_entry_without_the_counts_prints_as_before",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_counts_and_nothing_else[True]",
+]
+
+[[mutant]]
+id = "SS26"
+why = "the lines go at the section's indent instead of the entry's"
+file = "vedetta/digest/render.py"
+old = '    indent = " " * 10'
+new = '    indent = " " * 2'
+kills = [
+    "tests/test_silent_sources.py::test_the_count_line_and_the_lever_for_an_employer_with_no_other_route",
+]
+
+# --- the dashboard ---------------------------------------------------------------------
+
+[[mutant]]
+id = "SS27"
+why = "the dashboard's guard catches nothing: a failing stakes query is a 500"
+file = "vedetta/web/app.py"
+old = """        except Exception:
+            silent_counted = False"""
+new = """        except ():
+            silent_counted = False"""
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[RuntimeError]",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[OperationalError]",
+]
+
+[[mutant]]
+id = "SS28"
+why = "the dashboard's try removed: a failing stakes query is a 500"
+file = "vedetta/web/app.py"
+old = """        try:
+            silent = run_mod.silent_stakes(conn, silent)
+            silent_counted = True
+        except Exception:
+            silent_counted = False"""
+new = """        silent = run_mod.silent_stakes(conn, silent)
+        silent_counted = True"""
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[RuntimeError]",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[OperationalError]",
+]
+
+[[mutant]]
+id = "SS29"
+why = "the link loses scope=all: the reader lands on the workable postings only"
+file = "vedetta/web/templates/dashboard.html"
+old = "unseen='1', scope='all')"
+new = "unseen='1')"
+kills = [
+    "tests/test_silent_sources.py::test_the_dashboard_shows_the_counts_linked_to_the_list",
+    "tests/test_silent_sources.py::test_the_dashboard_link_finds_the_counted_postings",
+]
+
+[[mutant]]
+id = "SS30"
+why = "the link loses unseen=1: the reader lands on every open posting of the employer"
+file = "vedetta/web/templates/dashboard.html"
+old = "employer=[s.employer_key], unseen='1',"
+new = "employer=[s.employer_key],"
+kills = [
+    "tests/test_silent_sources.py::test_the_dashboard_shows_the_counts_linked_to_the_list",
+]
+
+[[mutant]]
+id = "SS31"
+why = "a count of 0 is linked too"
+file = "vedetta/web/templates/dashboard.html"
+old = "<td>{% if s.open_unseen %}<a"
+new = "<td>{% if true %}<a"
+kills = [
+    "tests/test_silent_sources.py::test_the_dashboard_shows_the_counts_linked_to_the_list",
+]
+
+[[mutant]]
+id = "SS32"
+why = "the notice is never printed: a missing column is not explained"
+file = "vedetta/web/templates/dashboard.html"
+old = '<p class="small">The unseen counts could not be computed.</p>'
+new = ''
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[RuntimeError]",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[OperationalError]",
+]
+
+[[mutant]]
+id = "SS33"
+why = "the notice printed when the counts were computed"
+file = "vedetta/web/templates/dashboard.html"
+old = '{% if not silent_counted %}<p class="small">'
+new = '{% if true %}<p class="small">'
+kills = [
+    "tests/test_silent_sources.py::test_the_dashboard_shows_the_counts_linked_to_the_list",
+]
+
+[[mutant]]
+id = "SS34"
+why = "the column's header shown when the counts could not be computed"
+file = "vedetta/web/templates/dashboard.html"
+old = "{% if silent_counted %}<th>Open postings unseen</th>{% endif %}"
+new = "<th>Open postings unseen</th>"
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[RuntimeError]",
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[OperationalError]",
+]
+
+[[mutant]]
+id = "SS35"
+why = "the link names the employer by its display name, not its key"
+file = "vedetta/web/templates/dashboard.html"
+old = "employer=[s.employer_key]"
+new = "employer=[s.employer]"
+kills = [
+    "tests/test_silent_sources.py::test_the_dashboard_shows_the_counts_linked_to_the_list",
+    "tests/test_silent_sources.py::test_the_dashboard_link_finds_the_counted_postings",
+]
+
+[[mutant]]
+id = "SS36"
+why = "silent_stakes writes into the rows it is given: a failure half way leaves the run's rows changed"
+file = "vedetta/run.py"
+old = 'out.append({**row,'
+new = 'out.append(row); row.update({**row,'
+kills = [
+    "tests/test_silent_sources.py::test_the_rows_given_are_not_changed",
+]
+
+[[mutant]]
+id = "SS37"
+why = "the count line and the lines on switching off go before the poll's note instead of after the entry's existing lines"
+file = "vedetta/digest/render.py"
+old = """        if _mailed(poll):
+            lines.append(f"          {_mailed(poll)}")
+        lines.extend(_silent_stakes_lines(
+            entry, (report.get("no_route") or {}).get("state") == "off"))"""
+new = """        lines.extend(_silent_stakes_lines(
+            entry, (report.get("no_route") or {}).get("state") == "off"))
+        if _mailed(poll):
+            lines.append(f"          {_mailed(poll)}")"""
+kills = [
+    "tests/test_silent_sources.py::test_the_counts_and_the_lever_come_after_the_polls_note",
+]
+
+[[mutant]]
+id = "SS38"
+why = "the no-route rule's state off is ignored: the entry still promises a listing under TO BE ENDED"
+file = "vedetta/digest/render.py"
+old = '.get("state") == "off"))'
+new = '.get("state") == "never"))'
+kills = [
+    "tests/test_silent_sources.py::test_no_other_source_and_the_rule_off_says_the_postings_stay_open",
+]
+
+[[mutant]]
+id = "SS39"
+why = "any state is taken for off: an entry with the rule at work is told its postings stay open"
+file = "vedetta/digest/render.py"
+old = '.get("state") == "off"))'
+new = '.get("state") != "never"))'
+kills = [
+    "tests/test_silent_sources.py::test_no_other_source_and_the_rule_at_work_lists_the_employer_under_to_be_ended[None]",
+    "tests/test_silent_sources.py::test_no_other_source_and_the_rule_at_work_lists_the_employer_under_to_be_ended[failed]",
+    "tests/test_silent_sources.py::test_no_other_source_and_the_rule_at_work_lists_the_employer_under_to_be_ended[held]",
+    "tests/test_silent_sources.py::test_the_count_line_and_the_lever_for_an_employer_with_no_other_route",
+]
+
+[[mutant]]
+id = "SS40"
+why = "the state off outranks another source: the employer with another source is told its postings stay open"
+file = "vedetta/digest/render.py"
+old = '    if entry["other_source"]:'
+new = '    if entry["other_source"] and not no_route_off:'
+kills = [
+    "tests/test_silent_sources.py::test_another_source_says_the_employer_keeps_it_and_promises_no_ending",
+]
+
+[[mutant]]
+id = "SS41"
+why = "the state off read the wrong way round: the rule at work is told its postings stay open, the rule off is told of a listing"
+file = "vedetta/digest/render.py"
+old = '    elif no_route_off:'
+new = '    elif not no_route_off:'
+kills = [
+    "tests/test_silent_sources.py::test_no_other_source_and_the_rule_off_says_the_postings_stay_open",
+    "tests/test_silent_sources.py::test_no_other_source_and_the_rule_at_work_lists_the_employer_under_to_be_ended[None]",
+]
+
+[[mutant]]
+id = "SS42"
+why = "the zero cell prints its parentheses: 0 (0 workable)"
+file = "vedetta/web/templates/dashboard.html"
+old = '</a> ({{ s.workable_unseen }} workable){% else %}0{% endif %}</td>'
+new = '</a>{% else %}0{% endif %} ({{ s.workable_unseen }} workable)</td>'
+kills = [
+    "tests/test_silent_sources.py::test_the_dashboard_shows_the_counts_linked_to_the_list",
+]
+
+# --- what the guards catch, other pages and other sources --------------------------------
+
+[[mutant]]
+id = "SS43"
+why = "the run's guard narrowed to RuntimeError: a sqlite error from the stakes query stops the run before its digest is queued"
+file = "vedetta/run.py"
+old = 'except Exception as exc:  # the silent stakes'
+new = 'except RuntimeError as exc:  # the silent stakes'
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_counts_and_nothing_else[sqlite]",
+]
+
+[[mutant]]
+id = "SS44"
+why = "the dashboard's guard narrowed to RuntimeError: a sqlite error from the stakes query is a 500"
+file = "vedetta/web/app.py"
+old = """        except Exception:
+            silent_counted = False"""
+new = """        except RuntimeError:
+            silent_counted = False"""
+kills = [
+    "tests/test_silent_sources.py::test_a_failing_stakes_query_costs_the_column_not_the_dashboard[OperationalError]",
+]
+
+[[mutant]]
+id = "SS45"
+why = "the cell is chosen by the workable count: unseen postings none of them workable show a bare 0"
+file = "vedetta/web/templates/dashboard.html"
+old = "<td>{% if s.open_unseen %}<a"
+new = "<td>{% if s.workable_unseen %}<a"
+kills = [
+    "tests/test_silent_sources.py::test_unseen_postings_none_of_them_workable_still_show_the_linked_count",
+]
+
+[[mutant]]
+id = "SS46"
+why = "the other-source check is always false: the entry with a second route that lists other postings is told it will be listed under TO BE ENDED"
+file = "vedetta/run.py"
+old = 'AND o.id != s.id'
+new = 'AND o.id != s.id AND 0'
+kills = [
+    "tests/test_silent_sources.py::test_another_source_listing_other_postings_closes_what_it_does_not_list",
+]

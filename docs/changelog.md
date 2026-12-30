@@ -2294,3 +2294,67 @@ str() on an identifier other than ValueError, and a failure of the polling selec
 all propagating; the dashboard table, its file name and its absence; the Sources tag
 present and absent), 175 tests. 53 mutants in `tests/mutations/unlisted.toml`, all
 killed. Suite 3224 passed, 5 skipped, 4 xfailed. Not deployed.
+
+## 2026-12-30 — each SILENT entry says what is at stake and what switching it off does: built, not deployed
+
+A SILENT entry said for how many runs a source had not answered, and nothing of what that
+cost: how many of the employer's postings had gone unseen meanwhile, and whether
+switching the source off would leave the employer a route or put it under the no-route
+rule (ADR-0022). Nothing is closed or switched off by this change.
+
+- **The counts.** `run.silent_stakes` copies the rows of `silent_sources` and adds the
+  employer key, the employer's open postings matched by `facets.unseen_clause` (unseen
+  for `SILENT_AFTER` runs or more), the same with `workable = 1`, and whether the
+  employer has another enabled, verified source. Counted in `posting` alone, never
+  joined to `sighting` or `label`, so a posting counts once. The counts are per
+  employer: two silent sources of one employer show the same. `silent_sources` is
+  unchanged, its rows keep their seven keys, and the API does not call the new function.
+- **The digest.** Under each SILENT entry, after its lines and at their indent: "N open
+  postings of this employer unseen for T runs or more, W workable", left out when N is
+  0; then, said per entry and always, "to stop watching it, set enabled: false on this
+  source in the watchlist file;" and what that does in the entry's case. With no other
+  enabled, verified source and the no-route rule at work: its postings stay open and
+  counted until then, and with it off the employer has no route to poll, so they are
+  listed under TO BE ENDED and ended after D run days. With no other source and the
+  rule switched off (`no_route.enabled: false`): the employer has no route to poll and
+  its postings stay open. With another enabled, verified source (it may be silent
+  itself): the employer keeps it and is not listed under TO BE ENDED, but postings its
+  remaining sources do not list can then be closed, since their complete polls close
+  what they do not list. An enabled source that is not verified is not another source
+  here. T is `run.SILENT_AFTER` and D is `noroute.WAIT_DAYS`, both read at each call. The
+  section's closing note is unchanged.
+- **The run.** The call sits after the polls are committed, beside the same-run note,
+  guarded the same way: on an exception the entries print as before, without counts or
+  sentence, and the reporter says "silent stakes not computed, SILENT entries carry no
+  counts: ...". Only SELECTs, so nothing to roll back.
+- **The dashboard.** The Silent table gains "Open postings unseen": "N (W workable)", N
+  linking to the employer's unseen postings at scope all, a plain 0 when none. Guarded:
+  on an exception the table shows as before, without the column, under "The unseen
+  counts could not be computed." The sentence on switching off is not on the page.
+- **Unchanged.** `close_missing`, `silent_sources`, `verified_sources`, the no-route rule,
+  `facets` and `vedetta/api` (every golden file identical). No schema change and no data
+  change. The runbook describes the new lines under section 3's table.
+
+Tests: `tests/test_silent_sources.py` gains 38 (the counts with postings at the threshold,
+one run short of it, closed, of another employer, with several sightings and labels; the
+counts equal to the postings filter at scope all and workable; the rows given left
+unchanged; `silent_sources` keeping its seven keys at threshold 0 and by default; the
+other route counted only when enabled, verified and the same employer's, never the silent
+source itself; two silent sources of one employer, each printing the other-source lines;
+a second route that re-sighted the postings giving zero and no count line; the exact
+words, singular and plural, the threshold and the day count read from their modules; no
+count line at zero with the lines on switching off kept; each entry's own case; the
+no-route lines with the rule's state absent, failed, held, deferred or not scheduled, and
+the lines of the rule switched off, with no TO BE ENDED in them; the other-source lines
+whatever the state; an employer whose other source is enabled but not verified, through
+`run.silent_stakes` and the render; the count line and those lines after a poll's own
+note; an entry without counts printed as before; ten failing runs through `run.execute`
+closing nothing and printing the lines; a failing query in the run, with the digest
+queued and the reporter's note, and its unbroken control; the dashboard's linked and
+bare-zero cells, the exact query string, the link followed, and the failing query giving
+the notice without the column; both guards also against a sqlite error, which is no
+RuntimeError; a second source that lists other postings, whose complete poll closes what
+it does not list once the silent one is switched off, the employer never under the
+no-route rule; unseen postings none of them workable, shown as the linked count with
+"(0 workable)"). 46 mutants in `tests/mutations/silent_stakes.toml`, all killed. Suite
+3262 passed, 5 skipped, 4 xfailed. Not deployed.
