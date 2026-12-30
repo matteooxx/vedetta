@@ -2427,3 +2427,59 @@ configuration; no move counted without a configured profile; the command line's 
 line after the excluded line; the interface's exact sentence). 35 mutants in
 `tests/mutations/years_sublist.toml`, all killed. Suite 3291 passed, 5 skipped, 4
 xfailed. Not deployed.
+
+## 2026-12-30 — a poll writes one note for its retried requests, not one per request: built, not deployed
+
+D9. `retrying` appended one note for every request it had to ask again, and since the
+SmartRecruiters detail read goes through it as Workday's and Eightfold's do, a board
+that flaps wrote one note per advert read: at the production detail budget of 150, about
+150 notes and 16 KB in a single `source_poll.note`. `refused()` and `deferred()` already
+sum their requests into one note; the retry note now does the same.
+
+- **The note.** `Adapter._retried` (`vedetta/adapters/base.py`) records each retried
+  request `retrying` would have noted and keeps ONE note for the poll, created at the
+  end of `notes` by the first such request and rewritten at that index afterwards; notes
+  written before or after it are not moved or touched. With one request recorded, the
+  note is that request's sentence from `_retry_note`, byte for byte as before. With two
+  or more it reads "N retried requests are summed here: R answered 200 on a retry, K
+  kept an answer that was not 200. For example: ...", both counts always printed, 0
+  included, followed by the sentence of the first request whose last answer was 200 and
+  that of the first request that kept another answer, each only when its count is not 0,
+  joined by "; ". The two kinds are never merged into one count, and "the retry is what
+  produced this listing" appears only inside the quoted sentence of a request whose last
+  answer was 200. A summed note is its fixed words, two counts and one or two quoted
+  sentences however many requests it counts, so its length depends on the references it
+  quotes: on 150 retried adverts whose quoted description ("the advert at ...") is 39
+  characters long it is one line of 244 characters when all answered 200 on their third
+  attempt, 383 when a third of them ran out.
+- **What it holds.** Only the requests recorded there: a request refused on a bare 429
+  is in the refusal note, one whose last attempt raised leaves no retry note, and the
+  poll's first re-ask after a bare 429 that was answered 200 stays unsaid and is not
+  counted (`_worth_saying`, unchanged).
+- **Unchanged.** `_retry_note`, `refused`, `deferred`, `note`, `client`, `RETRY_ON`, the
+  waits, what `retrying` returns or raises, and `incomplete`, which a retry still never
+  sets. No adapter module changed; the change reaches every adapter through `retrying`.
+  No code reads a note's wording. `vedetta/api` unchanged (every golden file identical).
+- **A known limit, left as it is.** `_retry_note`'s second sentence says "the attempts
+  were spent" also when a retried request ends on a status that is not retried with
+  attempts left (a 503, then a 404). This change quotes that sentence and does not touch
+  it.
+
+Tests: `tests/test_retry_note.py`, new, 14 (150 retried requests, 100 answered 200 and
+50 not, leaving one note of under 600 characters with both counts and the first of each
+kind word for word; three requests that all ran out, with no rescue phrase in any note;
+four that all answered 200, with no "attempts were spent"; the examples the first of
+each kind whatever order they came in; a 200 first and five spent after, counted 1 and
+5; a 503 then 404 and a 503 then 403, which stop with attempts left, counted with the
+answers that were not 200; a 503 then 204 and a 503 then 201, which are not 200, counted
+the same way; a single request of each kind leaving its old sentence byte for byte; the
+note keeping its index after an identity note and before a refusal note and a plain
+note, all three untouched; the unsaid first bare-429 re-ask not counted and a second one
+counted; an unsaid re-ask lending no 200 example to a poll of spent requests;
+`incomplete` False; a 20-advert flapping board read through the SmartRecruiters and the
+Workday detail reads, leaving one note that the backlog's query still matches). The
+Eightfold test of a detail that answers 503 every time asserted two retry notes for its
+two adverts; it now asserts the one summed note, with 0 answered 200. 14 mutants in
+`tests/mutations/retry_note.toml`, all killed; `tests/mutations/sitemap_fetch.toml`,
+whose two anchors in `adapters/base.py` are unchanged, all killed. Suite 3305 passed, 5
+skipped, 4 xfailed. Not deployed.

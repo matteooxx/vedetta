@@ -1604,9 +1604,13 @@ def test_a_detail_that_fails_keeps_the_posting_on_its_listing_text(failure, slee
     assert items[0].url == f"https://{HOST}/careers/job/2"
     assert not adapter.incomplete
     if failure == "503 every time":
-        # The retry helper's own account, as on every adapter; nothing else.
-        assert [n.endswith("this is the answer we kept") for n in adapter.notes] == [
-            True, True], adapter.notes
+        # The retry helper's own account, as on every adapter; nothing else. One
+        # note for the poll sums both adverts, and claims no rescue for either.
+        assert len(adapter.notes) == 1, adapter.notes
+        assert adapter.notes[0].startswith(
+            "2 retried requests are summed here: 0 answered 200 on a retry, 2 kept "
+            "an answer that was not 200."), adapter.notes
+        assert adapter.notes[0].endswith("this is the answer we kept"), adapter.notes
     else:
         assert adapter.notes == []
 

@@ -190,6 +190,11 @@ class Adapter:
         self.challenges: list[str] = []
         self.deferrals: list[str] = []
         self._deferral_note: int | None = None
+        # The `_retry_note` sentences of the requests `retrying` recorded, by how they
+        # ended: last answer 200, or another answer kept. See `_retried`.
+        self.retries_200: list[str] = []
+        self.retries_other: list[str] = []
+        self._retry_note_at: int | None = None
         # Which profile of IDENTITIES this adapter's requests go out under. None until
         # `identify(source)` is called, and `client()` refuses to build anything
         # while it is None: forgetting the call is a loud poll error, never a quiet
@@ -352,6 +357,41 @@ class Adapter:
         return (f"{what} answered {tried} and then {response.status_code}; "
                 f"the attempts were spent and this is the answer we kept")
 
+    def _retried(self, sentence: str, answered_200: bool) -> None:
+        """A retried request `retrying` recorded, summed up into ONE note per poll.
+
+        Built like `refused()` and for its reasons. A detail read goes through
+        `retrying` for every new posting, so a board that flaps wrote one note per
+        advert: about 150 notes and 16 KB in a single `source_poll.note` at the
+        production budget, a notice nobody finishes reading. And it lands in
+        `self.notes` because that is the whole surface the caller reads.
+
+        One request reads as its own `_retry_note` sentence, as it always did. Two or
+        more are counted, and the two kinds `_retry_note` tells apart are counted
+        apart and never merged: the claim that a retry produced the answer is made
+        only inside the quoted sentence of a request whose last answer was 200, the
+        first of that kind, never as a count of requests that all ran out. The note
+        holds only what was recorded here: a refusal has its own note, a request
+        whose last attempt raised leaves no retry note, and the unsaid re-ask is not
+        counted.
+        """
+        (self.retries_200 if answered_200 else self.retries_other).append(sentence)
+        r, k = len(self.retries_200), len(self.retries_other)
+        n = r + k
+        if n == 1:
+            line = sentence
+        else:
+            examples = "; ".join(kind[0] for kind in (self.retries_200,
+                                                      self.retries_other) if kind)
+            line = (f"{n} retried requests are summed here: {r} answered 200 on a "
+                    f"retry, {k} kept an answer that was not 200. For example: "
+                    f"{examples}")
+        if self._retry_note_at is None:
+            self._retry_note_at = len(self.notes)
+            self.notes.append(line)
+        else:
+            self.notes[self._retry_note_at] = line
+
     def retrying(self, send, what: str, retries: int = RETRIES) -> httpx.Response:
         """Call ``send()`` again if what came back looks transient.
 
@@ -367,9 +407,14 @@ class Adapter:
         What it deliberately does NOT do:
 
         * It does not retry a status that will not change. See ``RETRY_ON``.
-        * It does not hide what happened. A request that only succeeded on a later
-          attempt leaves a note, so "that board is flaky" is something the record can
-          show rather than something the reader has to remember.
+        * It does not hide what happened. A request that took more than one attempt
+          and came back with an answer is recorded in the poll's one retry note
+          (`_retried`), which counts those that answered 200 apart from those that
+          kept another answer, so "that board is flaky" is something the record can
+          show rather than something the reader has to remember. Two exceptions: the
+          poll's first re-ask after a bare 429 that was answered 200 goes unsaid
+          (`_worth_saying`), and a request refused on a bare 429 is in the refusal
+          note (`refused`) instead.
         * It does not mark the listing incomplete. A retry that worked produced the
           whole answer, and setting ``incomplete`` would stop this source ever
           closing a posting again.
@@ -400,7 +445,8 @@ class Adapter:
             else:
                 if last or response.status_code not in RETRY_ON:
                     if shrugged_off and self._worth_saying(shrugged_off, response):
-                        self.note(self._retry_note(what, shrugged_off, response))
+                        self._retried(self._retry_note(what, shrugged_off, response),
+                                      response.status_code == 200)
                     return response
                 asked_to_wait = _retry_after(response)
                 if response.status_code == 429 and asked_to_wait is None:
