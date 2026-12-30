@@ -386,6 +386,13 @@ def create_app() -> Flask:
         except ValueError as exc:
             no_route_on, no_route_error = False, str(exc)
         silent = run_mod.silent_sources(conn)
+        # The column of unseen postings beside each silent source. Supplementary, so a
+        # failure here costs that column and says so on the page, never the dashboard.
+        try:
+            silent = run_mod.silent_stakes(conn, silent)
+            silent_counted = True
+        except Exception:
+            silent_counted = False
         # Which platforms this build can actually speak to, and which configured
         # sources it cannot. A stale container is otherwise invisible: its Run Now
         # writes errors that read like failures at the employer's end.
@@ -414,6 +421,7 @@ def create_app() -> Flask:
                                unlisted=unlisted,
                                watchlist_file=cfg.sources_used.get("watchlist"),
                                build=build, silent=silent,
+                               silent_counted=silent_counted,
                                silent_after=run_mod.SILENT_AFTER,
                                unseen_view=unseen_view.as_params(), review=review,
                                no_route=no_route, no_route_on=no_route_on,

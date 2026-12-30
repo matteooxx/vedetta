@@ -311,6 +311,53 @@ def silent_sources(conn, threshold: int = SILENT_AFTER) -> list[dict]:
     return silent
 
 
+# What is at stake behind one silent source, asked per employer. Counted in `posting`
+# alone, which carries the employer: no join to `sighting` or `label`, each of which
+# holds several rows per posting and would count one posting several times.
+_SILENT_STAKES = """SELECT e.key AS employer_key,
+  (SELECT count(*) FROM posting p
+    WHERE p.employer_id = s.employer_id AND {unseen}) AS open_unseen,
+  (SELECT count(*) FROM posting p
+    WHERE p.employer_id = s.employer_id AND p.workable = 1 AND {unseen})
+    AS workable_unseen,
+  EXISTS (SELECT 1 FROM source o
+    WHERE o.employer_id = s.employer_id AND o.id != s.id
+      AND o.enabled = 1 AND o.verified_on IS NOT NULL) AS other_source
+FROM source s JOIN employer e ON e.id = s.employer_id
+WHERE s.id = ?"""
+
+
+def silent_stakes(conn, rows: list[dict]) -> list[dict]:
+    """The rows of `silent_sources`, each copied with what is at stake behind it.
+
+    Four keys are added: `employer_key`, for the dashboard's link; `open_unseen`, the
+    employer's open postings no run has seen for `SILENT_AFTER` runs or more, by the
+    one rule of `facets.unseen_clause`; `workable_unseen`, the same with
+    `workable = 1`; and `other_source`, whether the employer has another enabled,
+    verified source. That last one decides what switching this source off does: with
+    one, the employer keeps a route and the no-route rule (ADR-0022) does not apply.
+
+    The counts are per employer, not per source: `posting` has no source. Two silent
+    sources of one employer each carry the same, whole-employer counts.
+
+    The rows given are not changed, and nothing is written: on an exception the caller
+    still holds `silent_sources`' rows exactly as they were.
+    """
+    # Here, not at the top: `facets` imports this module.
+    from .facets import unseen_clause
+    clause, values = unseen_clause()
+    query = _SILENT_STAKES.format(unseen=clause)
+    out = []
+    for row in rows:
+        found = conn.execute(query, [*values, *values, row["source_id"]]).fetchone()
+        out.append({**row,
+                    "employer_key": found["employer_key"],
+                    "open_unseen": found["open_unseen"],
+                    "workable_unseen": found["workable_unseen"],
+                    "other_source": bool(found["other_source"])})
+    return out
+
+
 def known_keys(conn, source_id: int) -> set[str]:
     return {r[0] for r in conn.execute(
         "SELECT DISTINCT platform_key FROM sighting WHERE source_id=?", (source_id,))}
@@ -928,6 +975,15 @@ def _execute_in(conn, config, run_id: int, reporter=None,
             posting["same_run_established"] = False
         if reporter is not None:
             reporter.note(f"same-run note not computed, no seeded posting marked: {exc}")
+    # What is at stake behind each SILENT entry. Guarded for the same reason as the
+    # note above: the polls are committed, and a failure here must not cost the
+    # digest. On one, `report["silent"]` keeps its rows as they were and the entries
+    # print without counts. Only SELECTs, so nothing to roll back.
+    try:
+        report["silent"] = silent_stakes(conn, report["silent"])
+    except Exception as exc:  # the silent stakes: LockLost is a BaseException and passes
+        if reporter is not None:
+            reporter.note(f"silent stakes not computed, SILENT entries carry no counts: {exc}")
     report["new"].sort(key=lambda p: (-p["score"], p["employer"], p["title"]))
     # Split for the digest. Both halves are reported; only the prominence differs.
     report["excluded"] = [p for p in report["new"] if not p.get("workable", True)]

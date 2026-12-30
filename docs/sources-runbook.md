@@ -345,6 +345,23 @@ postings not seen this run: it skips an employer with any `error` or `partial` p
 | SILENT "no ok or short poll for N runs in a row" | The last 10 polls hold no `ok` and no `partial` (SHORT) - errors, or empty boards (`run.py:99`, backlog D16 as changed by D27); the line prints the last reason | As the last reason | The last reason it prints | The row of that reason |
 | (nothing: fewer or poorer postings than the site shows) | A change the guard cannot see: a value's format, a key whose meaning changed, an advert body that is never missing from the text (SmartRecruiters, backlog D28) | Recorded | A manual comparison with the site, and the capture | Section 4, then 3.1 |
 
+**Under a SILENT entry**, after its own lines, a count and what switching the source off
+does. The count, left out at zero, is of the employer's open postings no run has seen
+for `SILENT_AFTER` runs or more, and how many of them are workable (`run.silent_stakes`;
+the counts are the employer's, so two silent sources of one employer show the same).
+Then the lever: `enabled: false` on that source in the watchlist file, and what it does,
+said for each entry. With no other enabled, verified source and the no-route rule at
+work, the employer has no route to poll once it is off, so it is listed under TO BE
+ENDED and its postings are ended after `noroute.WAIT_DAYS` run days; until then they
+stay open and counted. With no other source and `no_route.enabled: false`, nothing is
+listed and the postings stay open. With another enabled, verified source (it may be
+silent too) the employer is not listed under TO BE ENDED, but the polls of its
+remaining sources can close the postings they do not list, as every complete poll does.
+An enabled source that is not verified is not another source here: with only that one
+left, switching the silent one off lists the employer at once.
+The dashboard's Silent table shows the counts in a column that links to those postings;
+the lever is not on the dashboard.
+
 **R3, "none of the N keys ... on record".** The guard fires when a source has keys on
 record, the poll returns at least two distinct keys and none is on record
 (`boundary.py:123`, `:201-238`). Three things cause it; look at them in this order:
