@@ -1,0 +1,174 @@
+# Mutants for the one retry note per poll (D9, tests/test_retry_note.py), run by
+#
+#     python tools/mutation-check.py --table tests/mutations/retry_note.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+paths = ["tests/test_retry_note.py", "tests/test_retry_and_user_agent.py",
+         "tests/test_fakesite.py"]
+
+[[mutant]]
+id = "RN1"
+why = "the two kinds merged into one count: every retried request counted as answered 200"
+file = "vedetta/adapters/base.py"
+old = '(self.retries_200 if answered_200 else self.retries_other).append(sentence)'
+new = 'self.retries_200.append(sentence)'
+kills = [
+    "tests/test_retry_note.py::test_150_retried_requests_leave_one_note_stating_both_counts",
+    "tests/test_retry_note.py::test_with_no_200_the_rescue_phrase_appears_nowhere",
+    "tests/test_retry_note.py::test_the_two_kinds_are_never_merged_whatever_came_first",
+]
+
+[[mutant]]
+id = "RN2"
+why = "the two counts swapped"
+file = "vedetta/adapters/base.py"
+old = 'r, k = len(self.retries_200), len(self.retries_other)'
+new = 'k, r = len(self.retries_200), len(self.retries_other)'
+kills = [
+    "tests/test_retry_note.py::test_150_retried_requests_leave_one_note_stating_both_counts",
+    "tests/test_retry_note.py::test_with_no_200_the_rescue_phrase_appears_nowhere",
+    "tests/test_retry_note.py::test_with_only_200s_nothing_says_the_attempts_were_spent",
+]
+
+[[mutant]]
+id = "RN3"
+why = "a second retry note appended instead of the one rewritten in place"
+file = "vedetta/adapters/base.py"
+old = 'self.notes[self._retry_note_at] = line'
+new = 'self.notes.append(line)'
+kills = [
+    "tests/test_retry_note.py::test_150_retried_requests_leave_one_note_stating_both_counts",
+    "tests/test_retry_note.py::test_the_note_keeps_its_index_among_other_notes",
+]
+
+[[mutant]]
+id = "RN4"
+why = "a single retried request summarised instead of left as its own sentence"
+file = "vedetta/adapters/base.py"
+old = '''if n == 1:
+            line = sentence'''
+new = '''if n == 0:
+            line = sentence'''
+kills = [
+    "tests/test_retry_note.py::test_a_single_retried_request_leaves_its_own_sentence[answered-200]",
+    "tests/test_retry_note.py::test_a_single_retried_request_leaves_its_own_sentence[attempts-spent]",
+    "tests/test_retry_note.py::test_the_unsaid_re_ask_is_not_counted_and_a_second_one_is",
+]
+
+[[mutant]]
+id = "RN5"
+why = "each request filed under the wrong kind, so the example quoted for each kind is of the other"
+file = "vedetta/adapters/base.py"
+old = 'response.status_code == 200)'
+new = 'response.status_code != 200)'
+kills = [
+    "tests/test_retry_note.py::test_150_retried_requests_leave_one_note_stating_both_counts",
+    "tests/test_retry_note.py::test_the_examples_are_the_first_of_each_kind_verbatim",
+    "tests/test_retry_note.py::test_with_no_200_the_rescue_phrase_appears_nowhere",
+]
+
+[[mutant]]
+id = "RN6"
+why = "the poll's first bare-429 re-ask, which goes unsaid, counted anyway"
+file = "vedetta/adapters/base.py"
+old = 'if shrugged_off and self._worth_saying(shrugged_off, response):'
+new = 'if shrugged_off and (self._worth_saying(shrugged_off, response) or True):'
+kills = [
+    "tests/test_retry_note.py::test_the_unsaid_re_ask_is_not_counted_and_a_second_one_is",
+    "tests/test_retry_note.py::test_an_unsaid_re_ask_never_lends_its_200_to_a_poll_of_spent_requests",
+]
+
+[[mutant]]
+id = "RN7"
+why = "the total off by one"
+file = "vedetta/adapters/base.py"
+old = 'n = r + k'
+new = 'n = r + k + 1'
+kills = [
+    "tests/test_retry_note.py::test_150_retried_requests_leave_one_note_stating_both_counts",
+    "tests/test_retry_note.py::test_the_examples_are_the_first_of_each_kind_verbatim",
+]
+
+[[mutant]]
+id = "RN8"
+why = "merged the other way: 0 answered 200 printed over a quoted example whose last answer was 200"
+file = "vedetta/adapters/base.py"
+old = '(self.retries_200 if answered_200 else self.retries_other).append(sentence)'
+new = 'self.retries_other.append(sentence)'
+kills = [
+    "tests/test_retry_note.py::test_with_only_200s_nothing_says_the_attempts_were_spent",
+    "tests/test_retry_note.py::test_the_two_kinds_are_never_merged_whatever_came_first",
+    "tests/test_retry_note.py::test_a_flapping_board_of_many_adverts_leaves_one_note[smartrecruiters]",
+    "tests/test_retry_note.py::test_a_flapping_board_of_many_adverts_leaves_one_note[workday]",
+]
+
+[[mutant]]
+id = "RN9"
+why = "the examples quote the last request of each kind, not the first"
+file = "vedetta/adapters/base.py"
+old = 'kind[0] for kind'
+new = 'kind[-1] for kind'
+kills = [
+    "tests/test_retry_note.py::test_150_retried_requests_leave_one_note_stating_both_counts",
+    "tests/test_retry_note.py::test_the_examples_are_the_first_of_each_kind_verbatim",
+]
+
+[[mutant]]
+id = "RN10"
+why = "a retried request sets incomplete, which would stop the source closing postings"
+file = "vedetta/adapters/base.py"
+old = 'self._retry_note_at = len(self.notes)'
+new = 'self.incomplete = True; self._retry_note_at = len(self.notes)'
+kills = [
+    "tests/test_retry_note.py::test_150_retried_requests_leave_one_note_stating_both_counts",
+    "tests/test_retry_note.py::test_a_single_retried_request_leaves_its_own_sentence[answered-200]",
+    "tests/test_retry_note.py::test_a_flapping_board_of_many_adverts_leaves_one_note[workday]",
+]
+
+[[mutant]]
+id = "RN11"
+why = "an empty kind is quoted anyway: retrying raises IndexError on a poll whose retries all ended one way"
+file = "vedetta/adapters/base.py"
+old = 'self.retries_other) if kind)'
+new = 'self.retries_other))'
+kills = [
+    "tests/test_retry_note.py::test_with_no_200_the_rescue_phrase_appears_nowhere",
+    "tests/test_retry_note.py::test_with_only_200s_nothing_says_the_attempts_were_spent",
+]
+
+[[mutant]]
+id = "RN12"
+why = "a request that ends on a status it does not retry (a 503 and then a 404) counted as answered 200"
+file = "vedetta/adapters/base.py"
+old = 'response.status_code == 200)'
+new = 'response.status_code < 500)'
+kills = [
+    "tests/test_retry_note.py::test_a_request_that_ends_on_a_status_not_retried_is_not_counted_as_a_200",
+]
+
+[[mutant]]
+id = "RN13"
+why = "a request that ends on a 404 it does not retry counted as answered 200"
+file = "vedetta/adapters/base.py"
+old = 'response.status_code == 200)'
+new = 'response.status_code in (200, 404))'
+kills = [
+    "tests/test_retry_note.py::test_a_request_that_ends_on_a_status_not_retried_is_not_counted_as_a_200",
+]
+
+[[mutant]]
+id = "RN14"
+why = "a 2xx that is not 200 (a 503 and then a 204) counted as answered 200"
+file = "vedetta/adapters/base.py"
+old = 'response.status_code == 200)'
+new = '200 <= response.status_code < 300)'
+kills = [
+    "tests/test_retry_note.py::test_a_2xx_that_is_not_200_is_not_counted_as_a_200",
+]

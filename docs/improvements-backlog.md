@@ -1477,7 +1477,7 @@ The budget itself - 150 on a source seen before, `None` while seeding (`run.py:1
 is out of scope of
 Window 1 and unchanged. See D3 for the rest of what is still open there.
 
-### D9 — A retried advert writes one note per advert, undeduplicated: ~150 notes and ~16 KB in a single `source_poll.note`
+### D9 — A retried advert writes one note per advert, undeduplicated: ~150 notes and ~16 KB in a single `source_poll.note` **built 2026-12-30, not deployed: one note per poll sums the retried requests**
 
 Found in the review of D3 Window 2. `retrying` writes its retry note with `self.note(...)`
 (`vedetta/adapters/base.py:403`), which **appends**. Its neighbour `refused()`
@@ -1527,6 +1527,10 @@ So nothing has to be moved. What is **missing** is the other thing: **no test in
 asserts the note *count***. Removing the retry-note write turns eight tests red, every one of
 them on the note's *text*, and none on how many notes there are - which is exactly why the
 flood could arrive unnoticed. That window has to **add** such an assertion, not move one.
+*(2026-12-30: added. `tests/test_retry_note.py` asserts one retry note for 150 retried
+requests and for a flapping board read through both detail reads. One existing test did
+pin the count: the Eightfold detail that answers 503 every time asserted two retry notes
+for two adverts, and now asserts the one summed note.)*
 
 And one constraint on its implementation, since the shape is load-bearing: the 503 case of
 `test_an_advert_that_answers_a_non_200_keeps_that_status` asserts that one note exists, that
@@ -1542,10 +1546,37 @@ we kept`, which **cannot find the scenario this entry is built on**: `_retry_not
 branches (`base.py:349-353`), and a 503, 503, 200 advert writes the other one - "before
 answering 200; the retry is what produced this listing". Both branches share
 `f"{what} answered {tried}"`, so the anchor above catches either.
+*(2026-12-30: on polls written after the change below, the anchor finds the one summed
+note only when one of its quoted examples is an advert's, since the note quotes the first
+request of each kind and the listing may come first. A poll's summed note is found
+whatever it quotes with `source_poll.note LIKE '%retried requests are summed here%'`; a
+poll with a single retried request still writes the old sentence, which the anchor above
+finds as before.)*
 
 Out of scope here, and noted so it is not mistaken for part of the fix: whether an advert
 should be retried at all, or only the listing, is a question about politeness and poll
 duration rather than about the record. See D3 for the rest of what Window 2 left open.
+
+*(2026-12-30: built, `refused()`'s pattern as prescribed above, in `Adapter._retried`
+(`vedetta/adapters/base.py`); not deployed. `retrying` records each retried request it would
+have noted, and the poll keeps ONE note for them, created at the end of `notes` by the first
+and rewritten at that index afterwards. One request recorded: its `_retry_note` sentence,
+byte for byte as before, so the three assertions of
+`test_an_advert_that_answers_a_non_200_keeps_that_status` hold untouched. Two or more: "N
+retried requests are summed here: R answered 200 on a retry, K kept an answer that was not
+200. For example: ...", both counts always printed, then the verbatim sentence of the first
+request of each kind whose count is not 0. The two kinds are never merged, and "the retry is
+what produced this listing" appears only inside the sentence of a request whose last answer
+was 200. A refusal keeps its own note, a request whose last attempt raised leaves no retry
+note, and the poll's first bare-429 re-ask answered 200 stays unsaid and uncounted
+(`_worth_saying`, unchanged); `incomplete` is still never set by a retry. The change sits in
+`base.py` alone, so it reaches every caller of `retrying`: the Ashby, Eightfold,
+SmartRecruiters and Workday adapters. A summed note is its fixed words, two counts and one or
+two quoted sentences however many requests it counts, so its length depends on the references
+it quotes: on 150 retried adverts whose quoted description ("the advert at ...") is 39
+characters long it is 244 characters when all answered 200 on their third attempt and 383
+when a third ran out. The sleeping this entry measures is unchanged: the change is about the
+record, not the requests.)*
 
 ### D10 — The digest cannot tell "new to the world" from "new to us because the source was down"
 

@@ -501,9 +501,8 @@ def test_an_advert_that_answers_a_non_200_keeps_that_status(reads, status, reque
     #
     # What is asserted is only what survives the fix for D9 in
     # docs/improvements-backlog.md: ONE retried advert leaves ONE note, naming itself.
-    # How many notes N retried adverts leave is the flood D9 is about - 150 notes and
-    # ~16 KB in a single `source_poll.note` at the production budget - and pinning
-    # that number here would pin the behaviour we intend to change.
+    # How many notes N retried adverts leave is pinned in tests/test_retry_note.py:
+    # one, since D9 was built.
     if got == 503:
         assert len(adapter.notes) == 1, adapter.notes
         assert "503" in adapter.notes[0], adapter.notes[0]
