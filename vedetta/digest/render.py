@@ -38,6 +38,29 @@ def _labels_line(labels: list[dict]) -> str:
     return " | ".join(parts)
 
 
+def _blocking_labels(posting: dict) -> list[dict]:
+    """The labels of an excluded posting that exclude it: those whose `explain` is
+    one of the posting's `blocked_by` reasons, which the run writes from the labels
+    `profile.blocked_by` returns."""
+    reasons = posting.get("blocked_by") or []
+    return [label for label in posting["labels"] if label["explain"] in reasons]
+
+
+def _excluded_only_by_a_figure(posting: dict) -> bool:
+    """Whether every label that excludes the posting is a rule's, with a value (the
+    figure a rule read), and there is at least one. Without "at least one", a
+    posting none of whose labels match its reasons would qualify, since `all` of
+    nothing is true. The value test is `_labels_line`'s, so whatever qualifies prints
+    a figure. Every reason in `blocked_by` must also be carried by one of its labels:
+    a reason left behind by a relabel, or split from a longer one in a rebuilt row,
+    may be what excluded it, and then a figure alone did not."""
+    reasons = posting.get("blocked_by") or []
+    blocking = _blocking_labels(posting)
+    carried = {label["explain"] for label in blocking}
+    return (bool(blocking) and all(reason in carried for reason in reasons)
+            and all(label.get("produced_by") == "rules" and label.get("value") for label in blocking))
+
+
 def subject(report: dict, prefix: str = "Vedetta") -> str:
     count = len(report["new"])
     seeded = len(report.get("seeded") or [])
@@ -293,12 +316,34 @@ def render_text(report: dict, config=None) -> str:
         lines.append("  Listed in full below, not dropped. If any of these should have")
         lines.append("  reached you, the fix is one line in profile.yaml.")
         lines.append("")
-        for posting in excluded[:40]:
+        # The postings a figure read from the advert excluded and nothing else did,
+        # named first with the figure and the link: otherwise a posting a misread
+        # figure excluded is one line of the plain list, with no reason, figure or
+        # link. Not repeated in the list after them.
+        by_figure = [p for p in excluded if _excluded_only_by_a_figure(p)]
+        by_figure_named = by_figure[:40]
+        if by_figure:
+            lines.append(f"  Excluded only by a figure read from the advert"
+                         f" ({len(by_figure)}). A misread")
+            lines.append("  figure hides a posting: check each against its advert.")
+            for posting in by_figure_named:
+                where = posting.get("location") or "location not stated"
+                lines.append(f"  - {posting['employer']} - {posting['title']} | {where}")
+                lines.append(f"    {_labels_line(_blocking_labels(posting))}")
+                if posting.get("url"):
+                    lines.append(f"    {posting['url']}")
+            if len(by_figure) > 40:
+                lines.append(f"  ... and {len(by_figure) - 40} more of these, all visible"
+                             " in the interface")
+            lines.append("")
+        others = [p for p in excluded if not any(p is q for q in by_figure_named)]
+        for posting in others[:40]:
             where = posting.get("location") or "location not stated"
             lines.append(f"  - {posting['employer']} - {posting['title']} | {where}")
-        if len(excluded) > 40:
-            lines.append(f"  ... and {len(excluded) - 40} more, all visible in the interface")
-        lines.append("")
+        if len(others) > 40:
+            lines.append(f"  ... and {len(others) - 40} more, all visible in the interface")
+        if others:
+            lines.append("")
 
     if report.get("closed"):
         lines.append(f"CLOSED SINCE LAST RUN: {report['closed']}")

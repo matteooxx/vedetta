@@ -789,6 +789,8 @@ def create_app() -> Flask:
         conn.close()
         flash(f"Re-evaluated {stats['postings']} postings: {stats['workable']} workable, "
               f"{stats['excluded']} excluded and still listed. "
+              f"Changed side: {stats['to_excluded']} from workable to excluded, "
+              f"{stats['to_workable']} from excluded to workable. "
               f"{stats['without_text']} without a stored text: on these only the "
               f"profile and the title rules were re-evaluated; rules that read the "
               f"body were not re-evaluated, so their stored verdicts, labels and "

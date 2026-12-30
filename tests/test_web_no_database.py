@@ -234,7 +234,8 @@ def test_a_write_is_refused_rather_than_lost_when_there_is_no_database(
 
     def relabel(*a, **k):
         calls.append("run.relabel")
-        return {"postings": 0, "workable": 0, "excluded": 0, "without_text": 0}
+        return {"postings": 0, "workable": 0, "excluded": 0, "without_text": 0,
+                "to_excluded": 0, "to_workable": 0}
     monkeypatch.setattr(app_module.run_mod, "relabel", relabel)
 
     for path, form in WRITING_POSTS:

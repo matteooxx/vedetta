@@ -1,0 +1,438 @@
+# Mutants for the EXCLUDED block's list of the postings excluded only by a figure read
+# from the advert (`render._excluded_only_by_a_figure`, the list in `render_text`), and
+# for the counts of postings a relabel moved from one side to the other
+# (`run.relabel`, `cli.cmd_relabel`, the interface's `relabel_now`), proven by
+# tests/test_excluded_by_figure.py and tests/test_relabel.py, run by
+#
+#     python tools/mutation-check.py --table tests/mutations/years_sublist.toml
+#
+# Each row breaks the code on purpose, in a temporary copy, and names the test nodes
+# that must catch it. A mutant counts as killed ONLY if every named node fails in its
+# CALL phase and at least one other test passes. `old` must occur EXACTLY ONCE in
+# `file`; the tool checks it before applying each mutant. Literal strings throughout.
+
+[settings]
+# `tests/test_fakesite.py` is here because the tool refuses a run that did not import
+# `fakesite` from inside the copy, and this is the module that imports it.
+# `tests/test_api_reads.py` holds the golden digest of `vedetta/api`, whose excluded
+# posting has no blocking label and must not qualify.
+paths = ["tests/test_excluded_by_figure.py", "tests/test_relabel.py",
+         "tests/test_api_reads.py", "tests/test_fakesite.py"]
+
+
+# --- who qualifies ---------------------------------------------------------------------
+
+[[mutant]]
+id = "YS1"
+why = "the link line left out of every entry"
+file = "vedetta/digest/render.py"
+old = '''
+                if posting.get("url"):
+                    lines.append(f"    {posting['url']}")'''
+new = ''
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_excluded_only_by_a_figure_is_named_with_figure_and_link",
+    "tests/test_excluded_by_figure.py::test_an_entry_without_a_link_has_two_lines",
+    "tests/test_excluded_by_figure.py::test_the_live_and_the_rebuilt_digest_name_the_same_postings",
+]
+
+[[mutant]]
+id = "YS2"
+why = "any blocking label from a rule with a value qualifies, not every one: a posting also excluded by its location is named"
+file = "vedetta/digest/render.py"
+old = 'and all(label.get("produced_by") == "rules"'
+new = 'and any(label.get("produced_by") == "rules"'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_also_excluded_by_its_location_is_not_named",
+    "tests/test_excluded_by_figure.py::test_a_live_digest_with_nothing_to_name_is_unchanged",
+    "tests/test_excluded_by_figure.py::test_the_live_and_the_rebuilt_digest_name_the_same_postings",
+]
+
+[[mutant]]
+id = "YS3"
+why = "who produced the label is not asked: a profile label with a value qualifies"
+file = "vedetta/digest/render.py"
+old = 'label.get("produced_by") == "rules" and label.get("value") for label in blocking)'
+new = 'label.get("value") for label in blocking)'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_profile_label_with_a_value_does_not_qualify",
+]
+
+[[mutant]]
+id = "YS4"
+why = "an excluded posting with no reason at all qualifies, since all() of nothing is true"
+file = "vedetta/digest/render.py"
+old = 'return (bool(blocking) and all(reason in carried for reason in reasons)'
+new = 'return (all(reason in carried for reason in reasons)'
+kills = [
+    "tests/test_excluded_by_figure.py::test_an_excluded_posting_with_no_reason_at_all_is_not_named",
+]
+
+[[mutant]]
+id = "YS5"
+why = "a rules label without a value qualifies: a gate that read no figure is named"
+file = "vedetta/digest/render.py"
+old = 'label.get("produced_by") == "rules" and label.get("value") for label in blocking)'
+new = 'label.get("produced_by") == "rules" for label in blocking)'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_rules_label_without_a_value_does_not_qualify",
+    "tests/test_excluded_by_figure.py::test_a_live_digest_with_nothing_to_name_is_unchanged",
+]
+
+[[mutant]]
+id = "YS6"
+why = "every label of the row is taken as blocking, not those its reasons name: a row's own preferred-location label stops it qualifying"
+file = "vedetta/digest/render.py"
+old = 'return [label for label in posting["labels"] if label["explain"] in reasons]'
+new = 'return list(posting["labels"])'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_excluded_only_by_a_figure_is_named_with_figure_and_link",
+    "tests/test_excluded_by_figure.py::test_the_live_and_the_rebuilt_digest_name_the_same_postings",
+]
+
+[[mutant]]
+id = "YS7"
+why = "the reason line prints every label of the row, not the blocking ones"
+file = "vedetta/digest/render.py"
+old = 'lines.append(f"    {_labels_line(_blocking_labels(posting))}")'
+new = '''lines.append(f"    {_labels_line(posting['labels'])}")'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_excluded_only_by_a_figure_is_named_with_figure_and_link",
+    "tests/test_excluded_by_figure.py::test_two_figure_rules_both_with_values_qualify_and_print_only_the_blocking_labels",
+]
+
+[[mutant]]
+id = "YS31"
+why = "a value is asked to exist, not to be truthy: a rules label with an empty value qualifies"
+file = "vedetta/digest/render.py"
+old = 'and label.get("value") for label in blocking)'
+new = 'and label.get("value") is not None for label in blocking)'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_rules_label_with_an_empty_value_does_not_qualify",
+]
+
+
+# --- the wording and the layout ----------------------------------------------------------
+
+[[mutant]]
+id = "YS8"
+why = "the heading loses the count"
+file = "vedetta/digest/render.py"
+old = '''f" ({len(by_figure)}). A misread")'''
+new = '''f". A misread")'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_excluded_only_by_a_figure_is_named_with_figure_and_link",
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+]
+
+[[mutant]]
+id = "YS9"
+why = "the heading's second line, the one that says what to do, left out"
+file = "vedetta/digest/render.py"
+old = '''            lines.append("  figure hides a posting: check each against its advert.")
+'''
+new = ''
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_excluded_only_by_a_figure_is_named_with_figure_and_link",
+    "tests/test_excluded_by_figure.py::test_the_live_and_the_rebuilt_digest_name_the_same_postings",
+]
+
+[[mutant]]
+id = "YS10"
+why = "the heading printed with nothing to name: a digest with no such posting changes"
+file = "vedetta/digest/render.py"
+old = '''        if by_figure:
+'''
+new = '''        if excluded:
+'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_live_digest_with_nothing_to_name_is_unchanged",
+    "tests/test_excluded_by_figure.py::test_a_rebuilt_digest_with_nothing_to_name_is_unchanged",
+    "tests/test_api_reads.py::test_each_second_half_verb_answers_its_golden_file[digest-preview]",
+]
+
+[[mutant]]
+id = "YS11"
+why = "no blank line between the list and the plain list after it"
+file = "vedetta/digest/render.py"
+old = '''
+                             " in the interface")
+            lines.append("")'''
+new = '''
+                             " in the interface")'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_excluded_only_by_a_figure_is_named_with_figure_and_link",
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+]
+
+[[mutant]]
+id = "YS12"
+why = "the block ends with two blank lines when every excluded posting is named above"
+file = "vedetta/digest/render.py"
+old = '''
+        if others:
+            lines.append("")'''
+new = '''
+        lines.append("")'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_every_excluded_posting_named_above_leaves_one_blank_line_at_the_end",
+    "tests/test_excluded_by_figure.py::test_two_figure_rules_both_with_values_qualify_and_print_only_the_blocking_labels",
+]
+
+[[mutant]]
+id = "YS13"
+why = "a link line printed under an entry that has no link"
+file = "vedetta/digest/render.py"
+old = '''
+                if posting.get("url"):
+                    lines.append(f"    {posting['url']}")'''
+new = '''
+                lines.append(f"    {posting.get('url') or ''}")'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_an_entry_without_a_link_has_two_lines",
+    "tests/test_excluded_by_figure.py::test_the_live_and_the_rebuilt_digest_name_the_same_postings",
+]
+
+[[mutant]]
+id = "YS32"
+why = "an entry without a location prints another fallback than the plain list's line"
+file = "vedetta/digest/render.py"
+old = '''for posting in by_figure_named:
+                where = posting.get("location") or "location not stated"'''
+new = '''for posting in by_figure_named:
+                where = posting.get("location") or "not stated"'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_an_entry_without_a_location_says_so_as_the_plain_list_does",
+]
+
+
+# --- the caps ----------------------------------------------------------------------------
+
+[[mutant]]
+id = "YS14"
+why = "the cap 40 becomes 41: 41 entries"
+file = "vedetta/digest/render.py"
+old = 'by_figure_named = by_figure[:40]'
+new = 'by_figure_named = by_figure[:41]'
+kills = [
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+]
+
+[[mutant]]
+id = "YS15"
+why = "the postings named above are not removed from the plain list: named twice"
+file = "vedetta/digest/render.py"
+old = 'others = [p for p in excluded if not any(p is q for q in by_figure_named)]'
+new = 'others = list(excluded)'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_posting_excluded_only_by_a_figure_is_named_with_figure_and_link",
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+    "tests/test_excluded_by_figure.py::test_the_live_and_the_rebuilt_digest_name_the_same_postings",
+]
+
+[[mutant]]
+id = "YS16"
+why = "every qualifying posting is removed from the plain list, the 41st too: it is named nowhere"
+file = "vedetta/digest/render.py"
+old = 'others = [p for p in excluded if not any(p is q for q in by_figure_named)]'
+new = 'others = [p for p in excluded if not any(p is q for q in by_figure)]'
+kills = [
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+]
+
+[[mutant]]
+id = "YS17"
+why = "the remainder line printed at exactly 40"
+file = "vedetta/digest/render.py"
+old = 'if len(by_figure) > 40:'
+new = 'if len(by_figure) >= 40:'
+kills = [
+    "tests/test_excluded_by_figure.py::test_exactly_40_qualifying_print_no_remainder_line",
+]
+
+[[mutant]]
+id = "YS18"
+why = "the remainder of the list counts one too many"
+file = "vedetta/digest/render.py"
+old = '{len(by_figure) - 40} more of these'
+new = '{len(by_figure) - 39} more of these'
+kills = [
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+]
+
+[[mutant]]
+id = "YS19"
+why = "the plain list's remainder counts every excluded posting, not what is left of that list"
+file = "vedetta/digest/render.py"
+old = '{len(others) - 40} more, all visible'
+new = '{len(excluded) - 40} more, all visible'
+kills = [
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+]
+
+[[mutant]]
+id = "YS20"
+why = "the plain list is no longer capped at 40"
+file = "vedetta/digest/render.py"
+old = 'for posting in others[:40]:'
+new = 'for posting in others:'
+kills = [
+    "tests/test_excluded_by_figure.py::test_41_qualifying_name_40_and_the_41st_stays_in_a_long_plain_list",
+]
+
+[[mutant]]
+id = "YS21"
+why = "the link left out of a rebuilt digest only: the live and the rebuilt list differ"
+file = "vedetta/digest/render.py"
+old = '''
+                if posting.get("url"):
+                    lines.append(f"    {posting['url']}")'''
+new = '''
+                if posting.get("url") and not report.get("rebuilt"):
+                    lines.append(f"    {posting['url']}")'''
+kills = [
+    "tests/test_excluded_by_figure.py::test_the_live_and_the_rebuilt_digest_name_the_same_postings",
+]
+
+
+# --- relabel: how many changed side ------------------------------------------------------
+
+[[mutant]]
+id = "YS22"
+why = "workable is read after relabelling in place of before: every count is 0"
+file = "vedetta/run.py"
+old = 'was_workable = bool(row["workable"])'
+new = 'was_workable = bool(conn.execute("SELECT workable FROM posting WHERE id=?", (row["id"],)).fetchone()[0])'
+kills = [
+    "tests/test_relabel.py::test_relabel_counts_the_postings_that_changed_side_each_way",
+    "tests/test_relabel.py::test_the_command_line_prints_the_moved_counts_after_the_excluded_line",
+    "tests/test_relabel.py::test_the_interface_says_how_many_changed_side",
+]
+
+[[mutant]]
+id = "YS23"
+why = "a posting that stays workable is counted as moved to excluded"
+file = "vedetta/run.py"
+old = 'if profile.configured and was_workable and blocked:'
+new = 'if profile.configured and was_workable:'
+kills = [
+    "tests/test_relabel.py::test_relabel_counts_the_postings_that_changed_side_each_way",
+    "tests/test_relabel.py::test_a_second_relabel_right_after_moves_nothing",
+    "tests/test_relabel.py::test_the_moved_counts_are_present_and_zero_at_unchanged_configuration",
+]
+
+[[mutant]]
+id = "YS24"
+why = "a posting that stays excluded is counted as moved to workable"
+file = "vedetta/run.py"
+old = 'elif profile.configured and not was_workable and not blocked:'
+new = 'elif profile.configured and not blocked:'
+kills = [
+    "tests/test_relabel.py::test_relabel_counts_the_postings_that_changed_side_each_way",
+    "tests/test_relabel.py::test_a_second_relabel_right_after_moves_nothing",
+    "tests/test_relabel.py::test_the_moved_counts_are_present_and_zero_at_unchanged_configuration",
+]
+
+[[mutant]]
+id = "YS25"
+why = "without a configured profile, an excluded posting whose verdict nobody wrote is counted as moved to workable"
+file = "vedetta/run.py"
+old = 'elif profile.configured and not was_workable and not blocked:'
+new = 'elif not was_workable and not blocked:'
+kills = [
+    "tests/test_relabel.py::test_without_a_configured_profile_nothing_changes_side",
+]
+
+[[mutant]]
+id = "YS26"
+why = "the two counts exist only once something moved: a relabel that moves nothing has neither key"
+file = "vedetta/run.py"
+old = '''"kept_above_ceiling": 0,
+             "to_excluded": 0, "to_workable": 0}'''
+new = '''"kept_above_ceiling": 0}'''
+kills = [
+    "tests/test_relabel.py::test_the_moved_counts_are_present_and_zero_at_unchanged_configuration",
+]
+
+[[mutant]]
+id = "YS27"
+why = "the command line's moved line left out"
+file = "vedetta/cli.py"
+old = '''    print(f"  moved    : {stats['to_excluded']} from workable to excluded, "
+          f"{stats['to_workable']} from excluded to workable")
+'''
+new = ''
+kills = [
+    "tests/test_relabel.py::test_the_command_line_prints_the_moved_counts_after_the_excluded_line",
+]
+
+[[mutant]]
+id = "YS28"
+why = "the command line prints the two counts the other way round"
+file = "vedetta/cli.py"
+old = '''    print(f"  moved    : {stats['to_excluded']} from workable to excluded, "
+          f"{stats['to_workable']} from excluded to workable")'''
+new = '''    print(f"  moved    : {stats['to_workable']} from workable to excluded, "
+          f"{stats['to_excluded']} from excluded to workable")'''
+kills = [
+    "tests/test_relabel.py::test_the_command_line_prints_the_moved_counts_after_the_excluded_line",
+]
+
+[[mutant]]
+id = "YS29"
+why = "the flash's new sentence left out"
+file = "vedetta/web/app.py"
+old = '''              f"Changed side: {stats['to_excluded']} from workable to excluded, "
+              f"{stats['to_workable']} from excluded to workable. "
+'''
+new = ''
+kills = [
+    "tests/test_relabel.py::test_the_interface_says_how_many_changed_side",
+]
+
+[[mutant]]
+id = "YS30"
+why = "the flash prints the two counts the other way round"
+file = "vedetta/web/app.py"
+old = '''              f"Changed side: {stats['to_excluded']} from workable to excluded, "
+              f"{stats['to_workable']} from excluded to workable. "'''
+new = '''              f"Changed side: {stats['to_workable']} from workable to excluded, "
+              f"{stats['to_excluded']} from excluded to workable. "'''
+kills = [
+    "tests/test_relabel.py::test_the_interface_says_how_many_changed_side",
+]
+
+
+# --- a reason no label carries; the plain list at its cap; a posting with no text ---------
+
+[[mutant]]
+id = "YS34"
+why = "a reason that no label carries no longer keeps a posting out of the named list"
+file = "vedetta/digest/render.py"
+old = 'return (bool(blocking) and all(reason in carried for reason in reasons)'
+new = 'return (bool(blocking)'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_reason_no_label_carries_keeps_a_figure_posting_out_of_the_named_list",
+    "tests/test_excluded_by_figure.py::test_a_reason_left_behind_by_a_relabel_without_a_profile_names_nothing",
+    "tests/test_excluded_by_figure.py::test_a_reason_containing_a_semicolon_is_split_by_a_rebuild_and_names_nothing",
+]
+
+[[mutant]]
+id = "YS35"
+why = "a plain list of exactly 40 says 'and 0 more'"
+file = "vedetta/digest/render.py"
+old = '        if len(others) > 40:'
+new = '        if len(others) >= 40:'
+kills = [
+    "tests/test_excluded_by_figure.py::test_a_plain_list_of_exactly_40_beside_a_named_one_has_no_remainder_line",
+]
+
+[[mutant]]
+id = "YS36"
+why = "a posting with no stored text that turns workable is not counted"
+file = "vedetta/run.py"
+old = 'elif profile.configured and not was_workable and not blocked:'
+new = 'elif profile.configured and not was_workable and not blocked and stored is not None:'
+kills = [
+    "tests/test_relabel.py::test_a_posting_without_a_stored_text_that_turns_workable_is_counted",
+]
